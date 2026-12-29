@@ -1,0 +1,44 @@
+/// Small helpers, and the numbers that more than one file needs.
+namespace game
+
+fn abs(x: f32) -> f32 { std.f32.abs(x) }
+fn sin(x: f32) -> f32 { std.f32.sin(x) }
+fn cos(x: f32) -> f32 { std.f32.cos(x) }
+fn floor(x: f32) -> f32 { std.f32.floor(x) }
+fn hyp(x: f32, y: f32) -> f32 { std.f32.hypot(x, y) }
+fn sign(x: f32) -> f32 { if x < 0.0 { -1.0 } else { 1.0 } }
+fn col(c: u32) -> b2d.Color { b2d.hex(c) }
+fn white() -> b2d.Color { b2d.hex(0xFFFFFF) }
+fn ink() -> b2d.Color { b2d.hex(rk.INK) }
+/// Move a number to another one, at most `by` far.
+fn near_to(x: f32, to: f32, by: f32) -> f32 { if x < to { rk.min(to, x + by) } else { rk.max(to, x - by) } }
+/// A number from 0 to 1 that depends only on `n`: the same place always looks the same.
+fn luck(n: f32) -> f32 { std.f32.fract(abs(sin(n * 12.9898 + 4.1) * 43758.547)) }
+/// How far `t` is on its way from `a` to `b`, from 0 to 1.
+fn part_of(t: f32, a: f32, b: f32) -> f32 { rk.clamp((t - a) / (b - a), 0.0, 1.0) }
+
+/// How far the ball flies.
+const REACH: f32 = 640.0
+/// How much thread is on the full ball.
+const LONG: f32 = 1500.0
+/// The pull down on the kitten: while it rises with the button down, without the button, and when it falls.
+const RISE: f32 = 2050.0
+const SHORT: f32 = 4700.0
+const FALL: f32 = 2650.0
+const JUMP: f32 = 850.0
+const RUN: f32 = 345.0
+/// Half its width, and its height.
+const HALF: f32 = 20.0
+const TALL: f32 = 58.0
+/// One column of a land is so wide: two stitches.
+const COL: f32 = 32.0
+
+const LEVELS: u64 = 16
+
+/// A spring for one number: `x` goes to `to` and swings.
+@derive(Copy)
+struct Spring { x: f32 = 0.0, v: f32 = 0.0 }
+fn Spring.go(mut s: Spring, to: f32, hard: f32, damp: f32, dt: f32) {
+    s.v += ((to - s.x) * hard - s.v * damp) * dt
+    s.x += s.v * dt
+}

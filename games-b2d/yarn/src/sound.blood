@@ -1,0 +1,101 @@
+/// All sounds and the music. The world only says what happened and where: this plays it.
+namespace game
+
+const FILES: [str; 36] = ["jump", "land", "step", "tick", "throw", "hook", "tight", "twang", "wind", "home", "snap", "whoosh", "weave", "done", "bump", "boing", "baa", "crab", "snip", "moth", "shoo", "squeak", "gift", "bell", "bead", "star", "open", "fall", "bird", "flip", "splash", "mew1", "mew2", "mew3", "roll", "m_win"]
+/// The steps of a scale, so that a row of beads is a small tune.
+const SCALE: [f32; 8] = [1.0, 1.122, 1.26, 1.498, 1.682, 2.0, 1.682, 1.498]
+
+struct Band { sounds: Map<str, b2d.Sound>, roll: b2d.Loop, song: str, want: str, quiet: f32 }
+
+fn Band.load(mut g: b2d.Game) -> Band needs { b2d.Host } fails { b2d.Error } {
+    let sounds: Map<str, b2d.Sound> = Map.new()
+    for n in FILES { sounds.insert(n.clone(), g.load_sound("${n}.ogg")?) }
+    let low = g.load_sound("roll.ogg")?
+    Band { sounds, roll: g.play_loop(low, b2d.Play { volume: 0.0 }), song: "", want: "", quiet: 0.0 }
+}
+fn Band.play(b: Band, mut g: b2d.Game, name: str, volume: f32, pitch: f32, pan: f32) needs { b2d.Host } {
+    if b.sounds.lookup(name) is .Some(s) { g.play_with(s, b2d.Play { volume, pitch, pan }) }
+}
+/// One thing that happened. `k` is a number that the world gives with it.
+fn Band.note(b: Band, mut g: b2d.Game, what: Did, k: f32, volume: f32, pan: f32) needs { b2d.Host } {
+    let p = g.random(0.93, 1.07)
+    let (name, loud, pitch): (str, f32, f32) = match what {
+        .Jump => ("jump", 0.42, p)
+        .Land => ("land", 0.30 + 0.25 * rk.min(1.0, k), p)
+        .Step => ("step", 0.13, p)
+        .Tick => ("tick", 0.40, p)
+        .Throw => ("throw", 0.60, p)
+        .Hook => ("hook", 0.65, p)
+        .Tight => ("tight", 0.60, p)
+        .Twang => ("twang", 0.40, p)
+        .Wind => ("wind", 0.50, p)
+        .Home => ("home", 0.45, p)
+        .Snap => ("snap", 0.75, p)
+        .Whoosh => ("whoosh", 0.45, p)
+        .Weave => ("weave", 0.50, p)
+        .Done => ("done", 0.55, 1.0)
+        .Bump => ("bump", 0.60, p)
+        .Sheep => ("boing", 0.60, p)
+        .Crab => ("crab", 0.50, p)
+        .Snip => ("snip", 0.65, p)
+        .Moth => ("moth", 0.40, p)
+        .Shoo => ("shoo", 0.55, p)
+        .Squeak => ("squeak", 0.55, p)
+        .Gift => ("gift", 0.60, 1.0)
+        .Bell => ("bell", 0.75, 1.0)
+        .Bead => ("bead", 0.34, SCALE[(k.to_u32() % 8).to_u64()])
+        .Star => ("star", 0.55, 1.0 + 0.06 * rk.min(8.0, k))
+        .Open => ("open", 0.65, 1.0)
+        .Fall => ("fall", 0.50, 1.0)
+        .Splash => ("splash", 0.70, p)
+        .Bird => ("bird", 0.30 * rk.max(0.4, k), p)
+        .Flip => ("flip", 0.55, p)
+        .Win => ("m_win", 0.90, 1.0)
+        .Roll => ("bump", 0.40, 0.7)
+        .Dive => ("splash", 0.45, 0.8)
+        .No => return
+    }
+    b.play(mut g, name, loud * volume, pitch, pan)
+    // The voice of the kitten and of the sheep.
+    match what {
+        .Fall | .Splash => b.play(mut g, "mew3", 0.55 * volume, p, pan)
+        .Bell | .Win => b.play(mut g, "mew2", 0.40 * volume, p, pan)
+        .Snap => b.play(mut g, "mew3", 0.45 * volume, p * 1.1, pan)
+        .Sheep => b.play(mut g, "baa", 0.45 * volume, p * 1.05, pan)
+        .Throw => { if g.chance(0.22) { b.play(mut g, "mew1", 0.32 * volume, p, pan) } }
+        _ => {}
+    }
+}
+/// All that happened in the level in this frame, from where it happened.
+fn Band.world(b: Band, mut g: b2d.Game, w: World, volume: f32) needs { b2d.Host } {
+    if volume <= 0.0 { return }
+    for e in w.evs {
+        let far = (e.x - w.cx) / 640.0
+        let k = rk.clamp(1.5 - abs(far) * 0.6, 0.0, 1.0)
+        if k > 0.0 { b.note(mut g, e.what, e.k, k * volume, rk.clamp(far * 0.5, -0.6, 0.6)) }
+    }
+}
+/// The sounds of the menus.
+fn Band.menu(b: Band, mut g: b2d.Game, mut out: Vec<Did>) needs { b2d.Host } {
+    for d in out { b.note(mut g, d, 0.0, 1.0, 0.0) }
+    out.clear()
+}
+/// The large pompom.
+fn Band.rumble(b: Band, mut g: b2d.Game, w: World, on: bool) needs { b2d.Host } {
+    let k = if on && w.pom.on && !w.pom.sleeps { rk.clamp(1.3 - abs(w.pom.x - w.c.x) / 700.0, 0.0, 1.0) } else { 0.0 }
+    g.change_loop(b.roll, b2d.Play { volume: k * 0.7, pitch: 1.0 })
+}
+/// Ask for a song. `music` starts it when it is read.
+fn Band.tune(mut b: Band, name: str) { b.want = name.clone() }
+/// The song is silent while the short tune of a win plays.
+fn Band.hush(mut b: Band, mut g: b2d.Game, on: bool, dt: f32) needs { b2d.Host } {
+    b.quiet = rk.clamp(b.quiet + (if on { dt * 5.0 } else { dt * -1.2 }), 0.0, 1.0)
+    g.music_volume(0.5 * (1.0 - b.quiet))
+}
+/// Call this in each frame. A song is read in the background first, so that no frame gets long.
+fn Band.music(mut b: Band, mut g: b2d.Game) needs { b2d.Host } {
+    if b.song == b.want || b.want == "" || !g.prepare_music("m_${b.want}.ogg") { return }
+    b.song = b.want.clone()
+    g.play_music_with("m_${b.song}.ogg", b2d.Song { fade: 0.7 }) catch { _ => {} }
+}
+fn song_of(place: u32) -> str { match place { 1 => "meadow", 2 => "peaks", 3 => "sea", _ => "night" } }

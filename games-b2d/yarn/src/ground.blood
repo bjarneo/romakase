@@ -1,0 +1,253 @@
+/// The ground. All of it that stands still is drawn one time on canvases: each one is a square of the level, and the game uses it again
+/// for another square when the camera has left it. So a frame shows only a few pictures.
+namespace game
+
+/// The side of a square in units.
+const CELL: f32 = 512.0
+/// The radius of the corners of the ground.
+const ROUND: f32 = 30.0
+
+@derive(Copy)
+struct Tile { c: b2d.Canvas, i: i32, j: i32, used: u32, full: bool }
+struct Ground {
+    tiles: Vec<Tile>
+    /// Pixels for each unit.
+    k: f32
+    now: u32
+}
+fn Ground.new(mut g: b2d.Game, v: rk.View) -> Ground needs { b2d.Host } {
+    let k = rk.clamp(v.s, 0.4, 2.0)
+    let side = std.f32.ceil(CELL * k).to_u32()
+    let n = (std.f32.ceil(v.w / CELL).to_u32() + 1) * (std.f32.ceil(v.h / CELL).to_u32() + 1) + 2
+    let o = Ground { tiles: [], k: side.to_f32() / CELL, now: 1 }
+    for _ in 0..n { o.tiles.push(Tile { c: g.make_canvas(side, side), i: 0, j: 0, used: 0, full: false }) }
+    o
+}
+/// Another level: no square is right any more.
+fn Ground.forget(mut o: Ground) { for i in 0..o.tiles.len() { o.tiles[i].full = false; o.tiles[i].used = 0 } }
+
+/// Whether anything that stands still is in this square.
+fn World.any_in(w: World, x: f32, y: f32) -> bool {
+    let (x1, y1) = (x + CELL, y + CELL)
+    for l in w.lands {
+        if l.dyn() || l.x0() > x1 + 20.0 || l.x1() < x - 20.0 { continue }
+        let high: f32 = 1.0e9
+        for t in l.tops { high = rk.min(high, t) }
+        if l.soft && high < y1 + 30.0 && l.low + 60.0 > y || !l.soft && high < y1 + 30.0 && l.low > y { return true }
+        if l.soft && l.look == 1 && high > y { return true }
+    }
+    for d in w.l.decos { if d.x > x - 130.0 * d.size && d.x < x1 + 130.0 * d.size && d.y > y - 10.0 && d.y - 290.0 * d.size < y1 { return true } }
+    for p in w.pins { if p.pole > 0.0 && p.x > x - 12.0 && p.x < x1 + 12.0 && p.y < y1 { return true } }
+    false
+}
+
+/// Make the squares that the camera sees now, and one more that it sees soon.
+fn Ground.ready(mut o: Ground, mut g: b2d.Game, a: Art, w: World, cx: f32, cy: f32, vw: f32, vh: f32) needs { b2d.Host } {
+    o.now += 1
+    let (i0, i1) = (floor((cx - vw * 0.5) / CELL).to_i32(), floor((cx + vw * 0.5) / CELL).to_i32())
+    let (j0, j1) = (floor((cy - vh * 0.5) / CELL).to_i32(), floor((cy + vh * 0.5) / CELL).to_i32())
+    for j in j0..j1 + 1 { for i in i0..i1 + 1 { o.want(mut g, a, w, i, j) } }
+    // One square ahead in each frame, so that no frame has to make many.
+    let ahead = floor((cx + sign(w.c.vx) * (vw * 0.5 + 260.0)) / CELL).to_i32()
+    if ahead < i0 || ahead > i1 { let _ = o.want(mut g, a, w, ahead, j0 + (o.now % 3).to_i32()) }
+}
+fn Ground.want(mut o: Ground, mut g: b2d.Game, a: Art, w: World, i: i32, j: i32) needs { b2d.Host } {
+    let old: u64 = 0
+    for n in 0..o.tiles.len() {
+        let t = o.tiles[n]
+        if t.full && t.i == i && t.j == j { o.tiles[n].used = o.now; return }
+        if t.used < o.tiles[old].used { old = n }
+    }
+    let (x, y) = (i.to_f32() * CELL, j.to_f32() * CELL)
+    if o.tiles[old].used == o.now || !w.any_in(x, y) { return }
+    let t = o.tiles[old]
+    t.i = i
+    t.j = j
+    t.full = true
+    t.used = o.now
+    o.tiles[old] = t
+    g.begin_canvas(t.c)
+    g.clear(b2d.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })
+    g.scale(o.k, o.k)
+    g.move_by(-x, -y)
+    w.draw_still(mut g, a, x, y, x + CELL, y + CELL)
+    g.end_canvas()
+}
+fn Ground.show(o: Ground, mut g: b2d.Game) needs { b2d.Host } {
+    g.color(white())
+    for t in o.tiles { if t.full && t.used == o.now { g.place(t.c.image, b2d.Place { x: t.i.to_f32() * CELL, y: t.j.to_f32() * CELL, sx: 1.0 / o.k, sy: 1.0 / o.k }) } }
+}
+
+/// What is next to a land on one side: the height of the ground there, or a large number.
+fn World.beside(w: World, n: u64, left: bool) -> f32 {
+    let l = w.lands[n]
+    for i in 0..w.lands.len() {
+        let q = w.lands[i]
+        if i == n || q.dyn() || q.soft { continue }
+        if left && abs(q.x1() - l.x0()) < 2.0 { return q.tops[q.n] }
+        if !left && abs(q.x0() - l.x1()) < 2.0 { return q.tops[0] }
+    }
+    9.0e6
+}
+
+/// Everything that stands still between these places.
+fn World.draw_still(w: World, mut g: b2d.Game, a: Art, x0: f32, y0: f32, x1: f32, y1: f32) needs { b2d.Host } {
+    let place = (w.l.place - 1).to_u64()
+    g.color(white())
+    let pole = a.thing("pole")
+    for p in w.pins {
+        if p.pole <= 0.0 || p.land >= 0 || p.x < x0 - 12.0 || p.x > x1 + 12.0 { continue }
+        let y = p.y + 24.0
+        while y < rk.min(y1, p.y + p.pole) { if y > y0 - 80.0 { rk.put(mut g, pole, p.x, y) }; y += 76.0 }
+    }
+    for d in w.l.decos {
+        if d.x < x0 - 130.0 * d.size || d.x > x1 + 130.0 * d.size || d.y < y0 - 10.0 || d.y - 290.0 * d.size > y1 { continue }
+        rk.put_with(mut g, a.plant(w.l.names[d.name.to_u64()]), d.x, d.y + 7.0, 0.0, if d.flip { -d.size } else { d.size }, d.size)
+    }
+    for n in 0..w.lands.len() {
+        let l = w.lands[n]
+        if l.dyn() || l.x0() > x1 + 20.0 || l.x1() < x0 - 20.0 || l.soft { continue }
+        let cloth = a.cloths[place * 2 + (l.cloth % 2).to_u64()]
+        l.draw_cloth(mut g, cloth, w.beside(n, true) > l.tops[0] + 3.0, w.beside(n, false) > l.tops[l.n] + 3.0, x0, x1, y1)
+    }
+    for n in 0..w.lands.len() {
+        let l = w.lands[n]
+        if l.dyn() || l.x0() > x1 + 20.0 || l.x1() < x0 - 20.0 { continue }
+        if l.look == 7 { rk.put_with(mut g, a.thing("cloud_land"), (l.x0() + l.x1()) * 0.5, l.tops[0], 0.0, (l.x1() - l.x0()) / 240.0, 1.0) } else if l.soft { l.draw_shelf(mut g, a, place, 0.0, 0.0) } else { l.draw_edge(mut g, a, place, w.beside(n, true), w.beside(n, false), x0, x1, y1) }
+    }
+}
+
+/// The surface with its round corners.
+fn Land.skin(l: Land, x: f32, rl: bool, rr: bool) -> f32 {
+    let y = l.top(x)
+    let d = if rl && x - l.x0() < ROUND { ROUND - (x - l.x0()) } else if rr && l.x1() - x < ROUND { ROUND - (l.x1() - x) } else { 0.0 }
+    y + ROUND - std.f32.sqrt(rk.max(0.0, ROUND * ROUND - d * d))
+}
+/// The places where the surface bends, between two others.
+fn Land.bends(l: Land, rl: bool, rr: bool, x0: f32, x1: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for i in 0..l.n + 1 {
+        let x = l.x0() + i.to_f32() * COL
+        if x >= x0 - COL && x <= x1 + COL { out.push(x) }
+        if i < l.n && (i == 0 && rl || i + 1 == l.n && rr) { for k in [3.0f32, 8.0, 15.0, 24.0] { let q = x + (if i == 0 && rl { k } else { COL - 27.0 + k }); if q >= x0 - COL && q <= x1 + COL { out.push(q) } } }
+    }
+    out
+}
+fn dim(k: f32) -> b2d.Color { b2d.Color { r: rk.mix(1.0, 0.76, k), g: rk.mix(1.0, 0.70, k), b: rk.mix(1.0, 0.86, k) } }
+
+/// The cloth hangs down from the surface. Below its 40 rows, the last 18 rows repeat.
+fn Land.draw_cloth(l: Land, mut g: b2d.Game, cloth: b2d.Image, rl: bool, rr: bool, x0: f32, x1: f32, y1: f32) needs { b2d.Host } {
+    let xs = l.bends(rl, rr, x0, x1)
+    for i in 1..xs.len() {
+        let (a, b) = (xs[i - 1], xs[i])
+        if b - a < 0.01 { continue }
+        let (ya, yb) = (l.skin(a, rl, rr), l.skin(b, rl, rr))
+        let u0 = (a - floor(a / 512.0) * 512.0) * 1.25
+        let u1 = u0 + (b - a) * 1.25
+        // How far the corner is below the real surface.
+        let (ca, cb) = (ya - l.top(a), yb - l.top(b))
+        let deep: f32 = 0.0
+        let v: f32 = 0.0
+        while rk.min(ya, yb) + deep < rk.min(y1, l.low) && deep < 4000.0 {
+            let long: f32 = if deep == 0.0 { 512.0 } else { 230.4 }
+            let (sa, sb): (f32, f32) = if deep == 0.0 { (ca, cb) } else { (0.0, 0.0) }
+            let (ta, tb) = (l.top(a) + deep, l.top(b) + deep)
+            let (c0, c1) = (dim(rk.min(1.0, deep / 512.0)), dim(1.0))
+            g.quad(cloth, b2d.Corner { x: a, y: ta + sa, u: u0, v: v + sa * 1.25, color: c0 }, b2d.Corner { x: b, y: tb + sb, u: u1, v: v + sb * 1.25, color: c0 }, b2d.Corner { x: b, y: tb + long, u: u1, v: 640.0, color: c1 }, b2d.Corner { x: a, y: ta + long, u: u0, v: 640.0, color: c1 })
+            deep += long
+            v = 352.0
+        }
+    }
+}
+/// The dark cord around the cloth, and the loops along its upper edge.
+fn Land.draw_edge(l: Land, mut g: b2d.Game, a: Art, place: u64, left: f32, right: f32, x0: f32, x1: f32, y1: f32) needs { b2d.Host } {
+    let (rl, rr) = (left > l.tops[0] + 3.0, right > l.tops[l.n] + 3.0)
+    let xs = l.bends(rl, rr, x0, x1)
+    if rl && l.x0() > x0 - 20.0 { side_cord(mut g, a, l.x0(), l.top(l.x0()) + ROUND, rk.min(rk.min(l.low, left + 12.0), y1 + 20.0)) }
+    if rr && l.x1() < x1 + 20.0 { side_cord(mut g, a, l.x1(), l.top(l.x1()) + ROUND, rk.min(rk.min(l.low, right + 12.0), y1 + 20.0)) }
+    if l.low < y1 + 20.0 && l.low < 90000.0 {
+        let q: Vec<(f32, f32)> = []
+        let x = l.x0()
+        while x <= l.x1() + 0.1 { q.push((x, l.low)); x += 16.0 }
+        rope(mut g, a.cat.cord, q, 1.0, white())
+    }
+    let pts: Vec<(f32, f32)> = []
+    for x in xs { pts.push((x, l.skin(x, rl, rr))) }
+    rope(mut g, a.cat.cord, pts, 1.0, white())
+    let row = a.trims.part(0.0, place.to_f32() * 96.0, 256.0, 96.0)
+    let c = white()
+    for i in 1..xs.len() {
+        let (p, q) = (xs[i - 1], xs[i])
+        if q - p < 0.01 { continue }
+        let (yp, yq) = (pts[i - 1].1, pts[i].1)
+        let u0 = (p - floor(p / 128.0) * 128.0) * 2.0
+        let u1 = u0 + (q - p) * 2.0
+        g.quad(row, b2d.Corner { x: p, y: yp - 24.0, u: u0, v: 0.0, color: c }, b2d.Corner { x: q, y: yq - 24.0, u: u1, v: 0.0, color: c }, b2d.Corner { x: q, y: yq + 24.0, u: u1, v: 96.0, color: c }, b2d.Corner { x: p, y: yp + 24.0, u: u0, v: 96.0, color: c })
+    }
+}
+fn side_cord(mut g: b2d.Game, a: Art, x: f32, y0: f32, y1: f32) needs { b2d.Host } {
+    let q: Vec<(f32, f32)> = []
+    let y = y0
+    while y < y1 { q.push((x, y)); y += 32.0 }
+    q.push((x, rk.max(y0 + 1.0, y1)))
+    rope(mut g, a.cat.cord, q, 1.0, white())
+}
+
+/// A thin piece of cloth that hangs on two threads. It has a fringe.
+fn Land.draw_shelf(l: Land, mut g: b2d.Game, a: Art, place: u64, dx: f32, dy: f32) needs { b2d.Host } {
+    let (x0, x1) = (l.x0() + dx, l.x1() + dx)
+    let c = white()
+    let low: f32 = 38.0
+    // The threads.
+    if l.look == 1 {
+        for x in [x0 + 14.0, x1 - 14.0] {
+            let y = l.top(x - dx) + dy
+            g.color(ink())
+            g.rect(x - 3.0, y - 1500.0, 6.0, 1504.0)
+            g.color([col(0xF4C890), col(0xFFF6F0), col(0xFFF0C8), col(0xC3CDF4)][place])
+            g.rect(x - 1.4, y - 1500.0, 2.8, 1504.0)
+        }
+    }
+    let tones: [u32; 4] = [0xB87242, 0x2F8A84, 0xC4423E, 0x6E5CB8]
+    let light: [u32; 4] = [0xF4C890, 0xFFF6F0, 0xFFF8E8, 0xFFD45C]
+    let x = x0 + 12.0
+    let n: u32 = 0
+    while x < x1 - 8.0 {
+        let y = l.top(x - dx) + dy + low - 4.0
+        g.line_width(7.6)
+        g.color(ink())
+        g.line(x, y, x, y + 15.0)
+        g.line_width(4.0)
+        g.color(col(if n % 2 == 0 { tones[place] } else { light[place] }))
+        g.line(x, y, x, y + 15.0)
+        x += 12.0
+        n += 1
+    }
+    let top: Vec<(f32, f32)> = []
+    let under: Vec<(f32, f32)> = []
+    let steps: [f32; 5] = [0.0, 3.0, 8.0, 15.0, 24.0]
+    let xs: Vec<f32> = []
+    for k in steps { xs.push(x0 + k) }
+    let q = x0 + 32.0
+    while q < x1 - 30.0 { xs.push(q); q += COL }
+    for k in 0..5u64 { xs.push(x1 - steps[4 - k]) }
+    let r = low * 0.5
+    let img = a.shelf
+    for i in 0..xs.len() {
+        let e = rk.min(xs[i] - x0, x1 - xs[i])
+        let d = if e < r { r - std.f32.sqrt(rk.max(0.0, r * r - (r - e) * (r - e))) } else { 0.0 }
+        let y = l.top(xs[i] - dx) + dy
+        top.push((xs[i], y + d))
+        under.push((xs[i], y + low - d))
+        if i == 0 { continue }
+        let (p, s) = (xs[i - 1], xs[i])
+        let u0 = (p - x0 - floor((p - x0) / 512.0) * 512.0) * 1.25
+        let u1 = u0 + (s - p) * 1.25
+        let (yp, ys) = (l.top(p - dx) + dy, y)
+        let v = place.to_f32() * 48.0 + 0.7
+        let z = 46.6 / low
+        g.quad(img, b2d.Corner { x: p, y: top[i - 1].1, u: u0, v: v + (top[i - 1].1 - yp) * z, color: c }, b2d.Corner { x: s, y: top[i].1, u: u1, v: v + (top[i].1 - ys) * z, color: c }, b2d.Corner { x: s, y: under[i].1, u: u1, v: v + (under[i].1 - ys) * z, color: c }, b2d.Corner { x: p, y: under[i - 1].1, u: u0, v: v + (under[i - 1].1 - yp) * z, color: c })
+    }
+    rope(mut g, a.cat.cord, top, 0.9, c)
+    rope(mut g, a.cat.cord, under, 0.9, c)
+}

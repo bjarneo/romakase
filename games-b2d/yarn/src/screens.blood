@@ -1,0 +1,83 @@
+/// The title and the screen for two players.
+namespace game
+
+const LOGO: [(str, f32, f32); 7] = [("logo_Y", -318.0, 0.0), ("logo_a", -212.0, 8.0), ("logo_r", -118.0, 8.0), ("logo_n", -30.0, 8.0), ("logo_C", 108.0, 0.0), ("logo_a2", 216.0, 8.0), ("logo_t", 308.0, 4.0)]
+
+/// The letters hang on threads. They swing, and they fall in one after the other.
+fn logo(mut g: b2d.Game, a: Art, x: f32, y: f32, size: f32, t: f32) needs { b2d.Host } {
+    for i in 0..7u64 {
+        let k = i.to_f32()
+        let (n, dx, dy) = LOGO[i]
+        let fall = rk.clamp((t - 0.1 - k * 0.09) * 1.7, 0.0, 1.0)
+        // It bounces on its thread.
+        let late = rk.max(0.0, t - 0.5 - k * 0.09)
+        let drop = (1.0 - rk.smooth(fall)) * -420.0 + sin(late * 11.0) * 26.0 * std.f32.exp(-late * 3.2)
+        g.push()
+        g.move_by(x + dx * size, y + dy * size + drop - 300.0)
+        g.turn(sin(t * 1.5 + k * 0.8) * 0.028)
+        g.move_by(0.0, 300.0)
+        g.scale(size, size)
+        // The C is open in the middle, so its thread ends earlier.
+        let long: f32 = if i == 4 { 504.0 } else { 532.0 }
+        g.color(ink())
+        g.rect(-3.4, -560.0, 6.8, long)
+        g.color(col(0xFFF3DC))
+        g.rect(-1.6, -560.0, 3.2, long)
+        g.color(white())
+        rk.put(mut g, a.ui(n), 0.0, -66.0)
+        g.pop()
+    }
+}
+fn title_place(v: rk.View) -> (f32, f32) { (v.w - rk.max(190.0, v.w * 0.21), v.h * 0.5 + 6.0) }
+fn draw_title(mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, m: rk.Menu, t: f32, book: Book) needs { b2d.Host } {
+    v.hud(mut g)
+    logo(mut g, a, v.w * 0.5, 150.0, 1.0, t)
+    let (x, y) = title_place(v)
+    if t > 0.6 { list(mut g, a, l, m, ["Play", "Two players", "Wardrobe", "Quit"], x, y) }
+    let bells = book.bells()
+    if bells > 0 && t > 1.2 { small_bell(mut g, a, 44.0, v.h - 40.0, 1.2, true); rk.words(mut g, l, "${bells} / 48", 72.0, v.h - 42.0, 32.0, white(), .Left) }
+}
+
+/// Who plays with which buttons: the kitten on the left, the robin on the right.
+fn draw_join(mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, j: rk.Join, h: rk.Hands, b: Book, keys: Keys) needs { b2d.Host } {
+    veil(mut g, v, 0.45)
+    let (cx, cy) = (v.w * 0.5, v.h * 0.5)
+    let pads = g.has_pad(0)
+    rk.words(mut g, l, "Two players", cx, cy - 292.0, 60.0, col(0xFFF3DC), .Middle)
+    let left: (str, str, str) = if h.share && pads { ("D-pad", "L1", "L2") } else if pads { ("Gamepad 1", "A", "B") } else { ("W A S D", "F", "G") }
+    let right: (str, str, str) = if h.share && pads { ("A B X Y", "R1", "R2") } else if g.has_pad(1) { ("Gamepad 2", "A", "B") } else { ("Arrows", "L", "K") }
+    let t = j.age
+    for i in 0..2u32 {
+        let k = rk.pop((t - i.to_f32() * 0.1) * 3.5)
+        let (steer, main, second) = if i == 0 { left.clone() } else { right.clone() }
+        g.push()
+        g.move_by(cx + (if i == 0 { -222.0 } else { 222.0 }), cy + 10.0)
+        g.scale(k, k)
+        soft(mut g, a, -204.0, -246.0, 408.0, 478.0, col(if i == 0 { 0xFFD9B8 } else { 0xC9E8F4 }), white())
+        rk.words(mut g, l, if i == 0 { "Kitten" } else { "Robin" }, 0.0, -208.0, 44.0, white(), .Middle)
+        if i == 0 {
+            a.cat.draw_cat(mut g, Pose { x: -10.0, y: -30.0, size: 1.12, t, hat: b.hat, scarf: b.scarf, run: 1.0, step: t * 10.0 })
+            g.color(white())
+            rk.put_with(mut g, a.cat.ball, 42.0, -46.0, t * 5.0, 0.9, 0.9)
+        } else {
+            let y = -92.0 + sin(t * 2.2) * 14.0
+            a.cat.draw_cat(mut g, Pose { x: 0.0, y: y + 74.0, size: 0.9, t, carried: true, hat: b.hat, scarf: b.scarf })
+            a.cat.draw_bird(mut g, Bird { t, face: 1.0, flap: t * 26.0, carry: 2 }, 0.0, y - 20.0, 1.7)
+        }
+        line_of(mut g, l, 28.0, steer, "Move")
+        line_of(mut g, l, 104.0, main, if i == 0 { "Jump" } else { "Carry" })
+        line_of(mut g, l, 180.0, second, if i == 0 { "Yarn" } else { "Sing" })
+        g.pop()
+    }
+    rk.words(mut g, l, if h.handheld || !pads { "Press ${keys.a} to start" } else { "A starts   ·   X: share one gamepad" }, cx, cy + 300.0, 32.0, col(0xFFD84A), .Middle)
+}
+fn line_of(mut g: b2d.Game, l: rk.Look, y: f32, key: str, what: str) needs { b2d.Host } {
+    g.font(l.font.sized(28.0))
+    let w = rk.max(60.0, g.text_width(key) + 32.0)
+    g.color(ink())
+    g.round_rect(-178.0, y - 27.0, w, 54.0, 15.0)
+    g.color(white())
+    g.round_rect(-174.0, y - 23.0, w - 8.0, 41.0, 12.0)
+    rk.plain(mut g, l, key, -178.0 + w * 0.5, y - 3.0, 28.0, ink(), .Middle)
+    rk.words(mut g, l, what, -178.0 + w + 18.0, y - 2.0, 30.0, white(), .Left)
+}

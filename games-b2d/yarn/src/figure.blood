@@ -1,0 +1,216 @@
+/// The kitten and the robin, put together from their parts.
+namespace game
+
+/// How the kitten stands. The world makes one, and the menus make their own.
+@derive(Copy)
+struct Pose {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    size: f32 = 1.0
+    /// -1 to 1: where it looks. In between it turns.
+    face: f32 = 1.0
+    t: f32 = 0.0
+    step: f32 = 0.0
+    /// 0 stands, 1 runs.
+    run: f32 = 0.0
+    lean: f32 = 0.0
+    squash: f32 = 1.0
+    air: bool = false
+    vy: f32 = 0.0
+    hang: bool = false
+    pull: f32 = 0.0
+    toss: f32 = 0.0
+    sit: f32 = 0.0
+    thread: bool = false
+    glad: f32 = 0.0
+    hurt: f32 = 0.0
+    carried: bool = false
+    dance: f32 = 0.0
+    shut: bool = false
+    look_x: f32 = 1.0
+    look_y: f32 = 0.0
+    hat: i32 = -1
+    scarf: i32 = -1
+    vx: f32 = 0.0
+}
+
+fn World.pose(w: World, hat: i32, scarf: i32) -> Pose {
+    let c = w.c
+    Pose {
+        x: c.x, y: c.y, face: c.turn, t: c.t, step: c.step, run: rk.clamp(abs(c.vx) / RUN, 0.0, 1.2), lean: c.lean, squash: c.squash, air: c.on == .Air && !c.hang && c.life != .Carried, vy: c.vy, vx: c.vx
+        hang: c.hang, pull: rk.min(1.0, c.pull * 10.0), toss: c.toss / 0.32, sit: rk.smooth(rk.clamp((c.idle - 2.2) * 2.5, 0.0, 1.0)), thread: c.on == .Span, glad: c.glad, hurt: c.hurt
+        carried: c.life == .Carried || w.bird.carry == 2, dance: if c.life == .Won { rk.min(1.0, w.over * 3.0) } else { 0.0 }, shut: c.blink < 0.0, look_x: c.look_x, look_y: c.look_y, hat, scarf
+    }
+}
+
+fn leg(mut g: b2d.Game, p: rk.Part, x: f32, y: f32, angle: f32, long: f32) needs { b2d.Host } { rk.put_with(mut g, p, x, y, angle, 1.0, long) }
+
+fn CatArt.draw_cat(a: CatArt, mut g: b2d.Game, p: Pose) needs { b2d.Host } {
+    let t = p.t
+    g.push()
+    g.move_by(p.x, p.y)
+    let jump = p.dance * abs(sin(t * 8.0)) * 26.0
+    g.move_by(0.0, -jump)
+    let f = if p.face < 0.0 { rk.min(-0.25, p.face) } else { rk.max(0.25, p.face) }
+    g.scale(p.size * f, p.size)
+    let breath = sin(t * 2.6) * (1.0 - rk.min(1.0, p.run))
+    // The whole body leans around its feet, or around its paws when it hangs.
+    let up = p.hang || p.carried
+    if p.hang { g.move_by(0.0, -52.0); g.turn(p.lean); g.move_by(0.0, 52.0) } else { g.turn(p.lean + sin(t * 9.0) * 0.12 * p.dance + (if p.thread { sin(t * 3.1) * 0.05 } else { 0.0 })) }
+    let sq = p.squash + breath * 0.012
+    g.scale(2.0 - rk.max(0.7, sq), sq)
+    g.color(white())
+    let gait = rk.min(1.0, p.run)
+    let s = p.step
+    let bob = abs(sin(s)) * 3.6 * gait
+    // The middle of the body, its turn, and the head.
+    let (bx, by, bt): (f32, f32, f32) = (-5.0, -29.0 - bob, 0.0)
+    let (hx, hy): (f32, f32) = (19.0, -55.0 - bob * 0.7 + breath * 1.1)
+    let ht: f32 = sin(s * 1.0) * 0.05 * gait
+    if up {
+        bx = -7.0
+        by = -34.0
+        bt = -1.05
+        hx = 9.0
+        hy = -60.0
+        ht = 0.1
+        if p.carried { bt = -0.75; by = -30.0 }
+    } else if p.sit > 0.0 {
+        by += 5.0 * p.sit
+        bx += 1.0 * p.sit
+        bt = -0.62 * p.sit
+        hx -= 8.0 * p.sit
+        hy -= 5.0 * p.sit
+        ht = sin(t * 0.9) * 0.06 * p.sit
+    } else if p.pull > 0.0 {
+        bx -= 5.0 * p.pull
+        hx -= 6.0 * p.pull
+        hy += 3.0 * p.pull
+        bt = 0.12 * p.pull
+    } else if p.air {
+        bt = rk.clamp(p.vy * 0.0002, -0.16, 0.16)
+        ht = rk.clamp(-p.vy * 0.0002, -0.1, 0.14)
+    }
+    // The legs: front far, front near, back far, back near.
+    let swing = 0.75 * gait
+    let (l1, l2, l3, l4) = (sin(s) * swing, sin(s + 3.0) * swing, sin(s + 2.2) * swing, sin(s + 5.2) * swing)
+    let (y1, y2): (f32, f32) = (-17.0 - bob * 0.6, -17.0 - bob * 0.6)
+    let (fx, rx): (f32, f32) = (11.0, -22.0)
+    if up {
+        let w = sin(t * 7.0) * 0.12
+        l1 = -2.9 + w * 0.3
+        l2 = -3.2 - w * 0.3
+        l3 = 0.25 + w - p.lean * 0.5
+        l4 = -0.12 - w - p.lean * 0.5
+        y1 = -50.0
+        y2 = -17.0
+        fx = 1.0
+        rx = -14.0
+        if p.carried { l1 = 0.5 + w; l2 = 0.1 - w; y1 = -30.0; fx = 6.0 }
+    } else if p.air {
+        let k = rk.clamp(p.vy / 700.0, -1.0, 1.0)
+        l1 = -1.15 + k * 0.45
+        l2 = -0.85 + k * 0.4
+        l3 = 0.95 - k * 0.5
+        l4 = 0.65 - k * 0.5
+        y1 -= 3.0
+    } else if p.toss > 0.0 {
+        l2 = -1.9 * sin(p.toss * 3.1416)
+        y1 -= 2.0
+    } else if p.pull > 0.0 {
+        l1 = -1.15 + sin(t * 24.0) * 0.12
+        l2 = -1.0 - sin(t * 24.0) * 0.12
+        l3 = -0.35
+        l4 = -0.45
+    } else if gait < 0.05 && p.sit < 0.5 && !p.thread {
+        // It holds the ball with a paw.
+        l2 = -0.55 + sin(t * 2.2) * 0.12
+    }
+    let sit_x = 9.0 * p.sit
+    leg(mut g, a.leg_far, fx + 8.0, y1, l1, 1.0)
+    leg(mut g, a.leg_far, rx + 9.0 + sit_x, y2 + 1.0 * p.sit, l3 - 0.5 * p.sit, 1.0)
+    // The tail is a soft row of points.
+    let tail: [(f32, f32); 9] = [(0.0, 0.0); 9]
+    let (tx, ty): (f32, f32) = (-29.0, -35.0 - bob)
+    let turn: f32 = -2.35 - 0.2 * gait
+    if up { tx = -17.0; ty = -15.0; turn = -3.7 }
+    if p.sit > 0.0 && !up { ty = rk.mix(ty, -14.0, p.sit); tx = rk.mix(tx, -25.0, p.sit); turn = rk.mix(turn, -3.0, p.sit) }
+    if p.air { turn += rk.clamp(p.vy * 0.0011, -0.8, 0.9) }
+    for i in 0..9u64 {
+        tail[i] = (tx, ty)
+        let k = i.to_f32()
+        let curl: f32 = if up { -0.10 } else if p.sit > 0.0 { rk.mix(0.13, 0.30, p.sit) } else { 0.15 }
+        turn += curl + sin(t * (2.6 + 5.0 * gait) - k * 0.55) * (0.10 + 0.05 * gait) + (if p.thread { sin(t * 6.0 - k * 0.4) * 0.12 } else { 0.0 })
+        tx += cos(turn) * 6.0
+        ty += sin(turn) * 6.0
+    }
+    bend(mut g, a.tail, tail, 0.86, 0.0, 1.0, white())
+    rk.put_with(mut g, a.body, bx, by, bt, 1.0, 1.0)
+    leg(mut g, a.leg, rx + sit_x, y2 + 1.0 * p.sit, l4 - 0.65 * p.sit, 1.0)
+    if !up { leg(mut g, a.leg, fx, y1, l2, 1.0) }
+    // The end of the scarf flies behind.
+    if p.scarf >= 0 {
+        let q: [(f32, f32); 8] = [(0.0, 0.0); 8]
+        let (sx, sy): (f32, f32) = (hx - 19.0, hy + 20.0)
+        let wind = rk.min(1.0, rk.max(abs(p.vx) / RUN, abs(p.vy) / 700.0))
+        let r = rk.mix(1.75, 3.1, wind) + rk.clamp(-p.vy * 0.0007, -0.7, 0.8) - (if p.hang { p.lean * 0.8 } else { 0.0 })
+        for i in 0..8u64 {
+            q[i] = (sx, sy)
+            let k = i.to_f32()
+            let v = r + sin(t * (3.0 + 9.0 * wind) - k * 0.8) * (0.10 + 0.22 * wind) * (0.4 + k * 0.14)
+            sx += cos(v) * 5.6
+            sy += sin(v) * 5.6
+        }
+        bend(mut g, a.scarves[p.scarf.to_u64()], q, 0.82, 0.0, 1.0, white())
+    }
+    if p.scarf >= 0 { rk.put_with(mut g, a.wraps[p.scarf.to_u64()], hx - 5.0, hy + 23.0, ht - 0.12, 0.92, 0.92) }
+    // The head, which looks around.
+    let twitch = if std.f32.fract(t * 0.23) < 0.03 { 0.25 } else { 0.0 }
+    let ears = rk.clamp(-p.vy * 0.0004, -0.3, 0.35) * (if p.air { 1.0 } else { 0.0 }) + (if p.hurt > 0.0 { -0.5 } else { 0.0 })
+    let nod = ht + rk.clamp(p.look_y * 0.16, -0.16, 0.12)
+    g.push()
+    g.move_by(hx, hy + 18.0)
+    g.turn(nod)
+    g.move_by(0.0, -18.0)
+    rk.put_with(mut g, a.ear_far, 17.0, -18.0, 0.42 + ears * 0.6, 0.92, 0.92)
+    rk.put_with(mut g, a.ear, -15.0, -18.0, -0.36 - ears - twitch, 1.0, 1.0)
+    rk.put_with(mut g, a.head, 0.0, 20.0, 0.0, 1.0, 1.0)
+    let (ex, ey) = (rk.clamp(p.look_x, -1.0, 1.0) * (if p.face < 0.0 { -1.0 } else { 1.0 }) * 2.0, p.look_y * 1.8)
+    let happy = p.glad > 0.0 || p.dance > 0.0
+    let wide = p.hurt > 0.0 || (p.air && p.vy > 620.0) || p.carried
+    let eye = if happy { a.eye_glad } else if wide { a.eye_wide } else if p.shut { a.eye_shut } else { a.eye }
+    rk.put_with(mut g, eye, 0.5 + ex, 0.0 + ey, 0.0, 0.92, 0.92)
+    rk.put_with(mut g, eye, 23.5 + ex, 0.0 + ey, 0.0, 0.84, 0.92)
+    let mouth = if happy { a.mouth_open } else if wide || p.pull > 0.5 { a.mouth_oh } else { a.mouth }
+    rk.put(mut g, mouth, 13.5 + ex * 0.7, 11.5 + ey * 0.5)
+    rk.put_with(mut g, a.whisk, 30.0, 12.0, sin(t * 3.0) * 0.05, 0.8, 0.9)
+    rk.put_with(mut g, a.whisk, -12.0, 13.0, -sin(t * 3.0) * 0.05, -0.9, 0.9)
+    if p.hat >= 0 {
+        let n = p.hat.to_u64()
+        // The flower sits at the ear.
+        if n == 1 { rk.put_with(mut g, a.hats[n], -13.0, -14.0, -0.3, 0.95, 0.95) } else { rk.put_with(mut g, a.hats[n], 1.0, -17.0, -0.05 + sin(t * 2.0) * 0.015, 1.0, 1.0) }
+    }
+    g.pop()
+    if up && !p.carried { leg(mut g, a.leg, fx - 1.0, y1, l2, 1.0) }
+    g.pop()
+}
+
+fn CatArt.draw_bird(a: CatArt, mut g: b2d.Game, b: Bird, x: f32, y: f32, size: f32) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    let f = b.face
+    g.scale(f * size, size)
+    g.turn(rk.clamp(b.vx * f * 0.0006, -0.1, 0.35))
+    let flap = sin(b.flap)
+    g.color(white())
+    rk.put_with(mut g, a.bird_wing, 3.0, -8.0 - flap * 2.0, 0.2 + flap * 0.9, 0.9, 0.9 * flap)
+    rk.put_with(mut g, a.bird_tail, -15.0, 2.0, 0.15 - flap * 0.12, 1.0, 1.0)
+    let legs: f32 = if b.carry > 0 { 0.0 } else { 0.7 }
+    rk.put_with(mut g, a.bird_foot, -4.0, 16.0, legs, 1.0, 1.0)
+    rk.put_with(mut g, a.bird_foot, 5.0, 16.0, legs, 1.0, 1.0)
+    rk.put_with(mut g, a.bird_beak, 17.0, -4.0, if b.sing > 0.0 { -0.25 + 0.2 * sin(b.t * 40.0) } else { 0.05 }, 1.0, 1.0)
+    rk.put(mut g, a.bird_body, 0.0, 0.0)
+    rk.put_with(mut g, a.eye, 8.0, -7.0, 0.0, 0.52, 0.52)
+    rk.put_with(mut g, a.bird_wing, -1.0, -3.0, 0.1 - flap * 0.9, 1.0, if flap < 0.0 { rk.min(-0.3, flap) } else { rk.max(0.3, flap) })
+    g.pop()
+}

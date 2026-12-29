@@ -1,0 +1,59 @@
+/// Numbers without a picture: the computer plays each level some times.
+namespace game
+
+struct Result { won: bool, time: f32, falls: u32, bells: u32, beads: u32, blind: u32, stuck: i32, bad: u32, odd: u32, x: f32, log: str }
+/// `blind` counts the jumps that ended at a place that the picture did not show when he left the ground or the thread.
+/// With RK_TRACE, each order that begins and each fall comes out as a line.
+fn World.play_out(mut w: World, all: bool, limit: f32, trace: bool) -> Result {
+    w.bot.on = true
+    w.bot.all = all
+    let (odd, blind): (u32, u32) = (0, 0)
+    // The picture when he left the ground.
+    let (up, ux, uy, sx, sy): (bool, f32, f32, f32, f32) = (false, 0.0, 0.0, 0.0, 0.0)
+    let log = ""
+    let (was, fell): (u64, u32) = (999, 0)
+    while w.t < limit && !(w.c.life == .Won && w.over > 0.5) && w.bot.stuck < 0 {
+        w.go(1.0 / 60.0, rk.Hand {}, rk.Hand {})
+        if trace && (w.bot.i != was || w.falls != fell || w.bot.t > 4.0 && (w.t * 60.0).to_u32() % 60 == 0) && w.falls < 4 {
+            let what = if w.bot.i < w.l.orders.len() { w.l.orders[w.bot.i].what.clone() } else { "end" }
+            log.push("\n  t${(w.t * 10.0).to_i32()} order ${w.bot.i} ${what} x${w.c.x.to_i32()} y${w.c.y.to_i32()} vx${w.c.vx.to_i32()} falls ${w.falls} hang ${w.c.hang} aim ${w.y.aim} ball ${w.y.x.to_i32()},${w.y.y.to_i32()}")
+            was = w.bot.i
+            fell = w.falls
+        }
+        w.evs.clear()
+        let air = w.c.on == .Air && !w.c.hang && w.c.life == .Play
+        if air && !up { ux = w.cx; uy = w.cy; sx = w.c.x; sy = w.c.y }
+        if !air && up && w.c.life == .Play && !w.c.hang && (abs(w.c.x - ux) > w.vw * 0.5 - 30.0 || w.c.y - uy > w.vh * 0.5 || uy - w.c.y > w.vh * 0.5 - 40.0) {
+            blind += 1
+            if trace { log.push("\n  blind: order ${w.bot.i} from ${sx.to_i32()},${sy.to_i32()} to ${w.c.x.to_i32()},${w.c.y.to_i32()}, the picture was at ${ux.to_i32()},${uy.to_i32()}") }
+        }
+        up = air
+        if !(w.c.y < w.l.deep + 900.0 && w.c.y > w.l.top - 1500.0 && w.c.x > w.l.x0 - 10.0 && w.c.x < w.l.x1 + 10.0) { odd += 1 }
+    }
+    let n: u32 = 0
+    for b in w.bells { if b.got { n += 1 } }
+    Result { won: w.c.life == .Won, time: w.t - w.over, falls: w.falls, bells: n, beads: w.got, blind, stuck: w.bot.stuck, bad: w.bot.bad, odd, x: w.c.x, log: move log }
+}
+fn measure(v: rk.View) needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let from = num(rk.env("RK_FROM")).to_u64()
+    let to = if rk.env("RK_TO") == "" { LEVELS } else { num(rk.env("RK_TO")).to_u64() }
+    let runs = if rk.env("RK_RUNS") == "" { 5 } else { num(rk.env("RK_RUNS")).to_u64() }
+    let out = ""
+    for n in from..to {
+        for all in [false, true] {
+            out.push(if all { "   bells: " } else { "level ${n + 1}: " })
+            for r in 0..runs {
+                let w = World.new(n, 11 + r * 7, v)?
+                let q = w.play_out(all, 400.0, rk.env("RK_TRACE") != "")
+                out.push(q.log)
+                if q.won { out.push("${q.time.to_u32()}s f${q.falls} b${q.bells}${if q.bells < 3 && all { "(${w.bell_bits()})" } else { "" }} +${q.beads}/${w.l.beads.len()}") } else { out.push("STOP order ${q.stuck} at ${w.bot.i} x${q.x.to_i32()} y${w.c.y.to_i32()} f${q.falls} [aim ${w.y.aim} ball ${w.y.x.to_i32()} ${w.y.y.to_i32()}]"); for m in w.mice { out.push(" m${m.x.to_i32()},${m.y.to_i32()}/${m.state}") } }
+                if q.bad > 0 { out.push(" aim${q.bad}") }
+                if q.blind > 0 { out.push(" BLIND${q.blind}") }
+                if q.odd > 0 { out.push(" ODD${q.odd}") }
+                out.push(" | ")
+            }
+            out.push("\n")
+        }
+        b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(out))?
+    }
+}

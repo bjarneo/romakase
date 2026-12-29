@@ -1,0 +1,569 @@
+/// The ball and its thread: points that hang, swing and get tight between pins.
+namespace game
+
+/// One point of a thread, with its place in the step before.
+@derive(Copy)
+struct Pt { x: f32, y: f32, px: f32, py: f32 }
+
+@derive(Copy, Eq)
+enum Ball { Home, Fly, Hook, Back }
+
+/// Where the thread is held: at a pin, or by a knot in a land.
+@derive(Copy)
+struct Node { pin: i32, land: i32, hx: f32, hy: f32, x: f32, y: f32 }
+
+/// The thread between two nodes.
+struct Span {
+    /// 0 hangs, 1 is tight.
+    tight: f32
+    age: f32 = 0.0
+    dip: Spring = Spring {}
+    pts: Vec<Pt>
+    /// How much of it a moth has eaten, and where.
+    eaten: f32 = 0.0
+    eat_at: f32 = 0.5
+    /// A crab is about to cut it: the seconds that are left, or below 0.
+    snip: f32 = -1.0
+}
+
+struct Yarn {
+    ball: Ball = .Home
+    x: f32 = 0.0
+    y: f32 = 0.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    turn: f32 = 0.0
+    spin: f32 = 0.0
+    /// A flight: since when, how long it takes, from where, and to which pin. -1 is only a toss.
+    t: f32 = 0.0
+    long: f32 = 0.3
+    fx: f32 = 0.0
+    fy: f32 = 0.0
+    to: i32 = -1
+    /// The thread that is out.
+    nodes: Vec<Node> = []
+    spans: Vec<Span> = []
+    /// The thread of a flight, and the loose thread that goes back into the ball.
+    line: Vec<Pt> = []
+    tail: Vec<Pt> = []
+    tail_long: f32 = 0.0
+    /// The length of the thread while the kitten hangs on it.
+    len: f32 = 0.0
+    want_len: f32 = 0.0
+    hang_t: f32 = 0.0
+    /// The pin that glows, how long B is down, and whether that press waits for its answer.
+    aim: i32 = -1
+    aim_t: f32 = 0.0
+    hold: f32 = 0.0
+    tap: bool = false
+    queue: f32 = 0.0
+    queue_to: i32 = -1
+    /// The pin that comes next. The camera goes there, and it is the aim when the picture shows it.
+    want: i32 = -1
+    /// Thread that is not in the ball, for its size.
+    used: f32 = 0.0
+    size: Spring = Spring { x: 1.0 }
+}
+
+/// Points in a line between two places.
+fn row(ax: f32, ay: f32, bx: f32, by: f32) -> Vec<Pt> {
+    let n = rk.clamp(hyp(bx - ax, by - ay) / 24.0, 7.0, 30.0).to_u64()
+    let out: Vec<Pt> = Vec.with_capacity(n + 1)
+    for i in 0..n + 1 {
+        let k = i.to_f32() / n.to_f32()
+        let (x, y) = (rk.mix(ax, bx, k), rk.mix(ay, by, k))
+        out.push(Pt { x, y, px: x, py: y })
+    }
+    out
+}
+
+/// One step of a thread. Both ends are held when `a` and `b` say so. `rest` is its whole length.
+/// `fx` and `fy` are the feet that press it down, and `press` says whether there are any.
+fn sway(mut p: Vec<Pt>, hold_a: bool, ax: f32, ay: f32, hold_b: bool, bx: f32, by: f32, rest: f32, press: bool, fx: f32, fy: f32, turns: u32, dt: f32) {
+    let n = p.len()
+    if n < 2 { return }
+    let step = rest / (n - 1).to_f32()
+    let drag = std.f32.exp(-1.6 * dt)
+    let fall = 1900.0 * dt * dt
+    for i in 0..n {
+        let q = p[i]
+        let (vx, vy) = ((q.x - q.px) * drag, (q.y - q.py) * drag)
+        q.px = q.x
+        q.py = q.y
+        q.x += rk.clamp(vx, -40.0, 40.0)
+        q.y += rk.clamp(vy, -40.0, 40.0) + fall
+        p[i] = q
+    }
+    // One point is under the feet. Each side has as many points as its length needs.
+    let foot: u64 = 0
+    let (step_a, step_b) = (step, step)
+    if press {
+        let (la, lb) = (hyp(fx - ax, fy - ay), hyp(bx - fx, by - fy))
+        foot = rk.clamp(floor((n - 1).to_f32() * la / rk.max(1.0, la + lb) + 0.5), 1.0, (n - 2).to_f32()).to_u64()
+        step_a = la / foot.to_f32()
+        step_b = lb / (n - 1 - foot).to_f32()
+    }
+    for _ in 0..turns {
+        if hold_a { p[0].x = ax; p[0].y = ay }
+        if hold_b { p[n - 1].x = bx; p[n - 1].y = by }
+        if foot > 0 { p[foot].x = fx; p[foot].y = fy }
+        for i in 0..n - 1 {
+            let (a, b) = (p[i], p[i + 1])
+            let (dx, dy) = (b.x - a.x, b.y - a.y)
+            let d = rk.max(0.01, hyp(dx, dy))
+            // A thread gives way when it is pushed together. It only holds when it is pulled.
+            let long = if foot == 0 || i < foot { step_a } else { step_b }
+            if d <= long { continue }
+            let k = (d - long) / d * 0.5
+            p[i].x = a.x + dx * k
+            p[i].y = a.y + dy * k
+            p[i + 1].x = b.x - dx * k
+            p[i + 1].y = b.y - dy * k
+        }
+    }
+    if hold_a { p[0].x = ax; p[0].y = ay }
+    if hold_b { p[n - 1].x = bx; p[n - 1].y = by }
+    if foot > 0 { p[foot].x = fx; p[foot].y = fy }
+}
+
+/// How large the ball is, from its thread: 1 is full.
+fn Yarn.full(y: Yarn) -> f32 { rk.clamp(1.0 - 0.52 * y.used / LONG, 0.42, 1.0) }
+
+fn World.node_place(w: World, n: Node) -> (f32, f32) {
+    if n.pin >= 0 { let p = w.pins[n.pin.to_u64()]; return (p.x, p.y) }
+    if n.land >= 0 { let l = w.lands[n.land.to_u64()]; return (n.hx + l.ox, n.hy + l.oy + l.sink.x) }
+    (n.hx, n.hy)
+}
+/// The height of a tight thread at `x`, with the weight of the kitten there.
+fn World.span_y(w: World, i: u64, x: f32) -> f32 {
+    let (a, b) = (w.y.nodes[i], w.y.nodes[i + 1])
+    let wide = b.x - a.x
+    if abs(wide) < 1.0 { return rk.min(a.y, b.y) }
+    let k = rk.clamp((x - a.x) / wide, 0.0, 1.0)
+    let bow = 4.0 * k * (1.0 - k)
+    let s = w.y.spans[i]
+    rk.mix(a.y, b.y, k) + bow * (7.0 + 0.045 * abs(wide) + s.dip.x) + (1.0 - s.tight) * 70.0 * bow
+}
+fn World.on_thread(w: World) -> bool { w.c.on == .Span && w.c.life == .Play }
+
+/// Whether the ball can fly from one place to another without ground in the way.
+fn World.clear(w: World, ax: f32, ay: f32, bx: f32, by: f32) -> bool {
+    let n = rk.max(2.0, hyp(bx - ax, by - ay) / 36.0).to_u32()
+    for l in w.lands {
+        if l.soft || rk.max(ax, bx) < l.x0() || rk.min(ax, bx) > l.x1() { continue }
+        for i in 1..n {
+            let k = i.to_f32() / n.to_f32()
+            let (x, y) = (rk.mix(ax, bx, k), rk.mix(ay, by, k) - 50.0 * k * (1.0 - k))
+            if l.has(x) && y > l.top(x) + 42.0 && y < l.under() - 6.0 { return false }
+        }
+    }
+    true
+}
+
+/// The pin that the ball flies to: the nearest one in the direction of the player's hand.
+/// While he swings it is the next one on the way, only for the camera.
+fn World.find_pin(w: World, move k: rk.Hand) -> i32 {
+    let c = w.c
+    if c.life != .Play || c.hurt > 0.0 { return -1 }
+    let chain = w.chains()
+    if w.y.ball == .Fly || (w.y.ball == .Hook && w.y.nodes.len() == 0 && !c.hang) { return -1 }
+    if c.hang { k = rk.Hand { x: if w.lead < 0.0 { -1.0 } else { 1.0 }, y: -0.1 } }
+    let (ox, oy) = if chain { let n = w.y.nodes[w.y.nodes.len() - 1]; (n.x, n.y - 20.0) } else { (c.x, c.y - 34.0) }
+    let still = abs(k.x) < 0.4 && abs(k.y) < 0.4
+    let (dx, dy): (f32, f32) = if still { (c.face, -0.25) } else { (k.x, k.y) }
+    let dl = rk.max(0.01, hyp(dx, dy))
+    let best: i32 = -1
+    let good: f32 = 1.0e9
+    for i in 0..w.pins.len() {
+        let p = w.pins[i]
+        if !p.on { continue }
+        let (x, y) = (p.x - ox, p.y - oy)
+        let d = hyp(x, y)
+        if d > REACH || d < 84.0 { continue }
+        if chain && (p.kind == .Ring || p.kind == .Button || p.kind == .Mouse || p.kind == .Crab) { continue }
+        if !w.in_eye(p.y) || c.hang && i.to_i32() == w.y.to { continue }
+        if w.y.nodes.len() > 0 { let used = false; for n in w.y.nodes { if n.pin == i.to_i32() { used = true } }; if used { continue } }
+        // A pin on the ground where he walks is of no use.
+        if p.kind == .Pin && c.on == .Land && c.at == p.land && p.pole == 0.0 && abs(p.y - c.y) < 120.0 { continue }
+        if (p.kind == .Mouse || p.kind == .Crab) && (d > 470.0 || c.on == .Air) { continue }
+        if p.kind == .Button && c.on == .Air { continue }
+        // Down is only for a thread that he can walk.
+        if y > 0.0 && y > 0.95 * abs(x) && p.kind != .Button { continue }
+        let turn = (x * dx + y * dy) / (d * dl)
+        if turn < (if still { 0.30 } else { 0.42 }) { continue }
+        let far = d * (1.0 + 1.5 * (1.0 - turn))
+        if p.kind == .Crab { far *= 0.75 }
+        if p.kind == .Button { far *= 0.8 }
+        if p.kind == .Mouse { far *= 0.6 }
+        if i.to_i32() == w.y.want { far *= 0.82 }
+        if far < good && w.clear(ox, oy, p.x, p.y) { good = far; best = i.to_i32() }
+    }
+    best
+}
+/// The pin that glows: he can throw only to what the picture shows.
+fn World.find_aim(w: World) -> i32 {
+    if w.y.want < 0 || w.c.hang { return -1 }
+    let p = w.pins[w.y.want.to_u64()]
+    if w.shown(p.x, p.y, 22.0) { w.y.want } else { -1 }
+}
+/// Whether the next throw goes on from the pin where the ball is.
+fn World.chains(w: World) -> bool {
+    if w.y.ball != .Hook || w.y.nodes.len() < 2 || w.y.spans.len() == 0 { return false }
+    let n = w.y.nodes[w.y.nodes.len() - 1]
+    w.c.on == .Span || (hyp(n.x - w.c.x, n.y - w.c.y) < 190.0)
+}
+
+/// Where the thread starts when he throws from the ground: at his feet, or at the edge when the ground is in the way.
+fn World.knot(w: World, p: Pin) -> Node {
+    let c = w.c
+    if c.on == .Pin && c.at >= 0 { let q = w.pins[c.at.to_u64()]; return Node { pin: c.at, land: -1, hx: q.x, hy: q.y, x: q.x, y: q.y } }
+    if c.on != .Land || c.at < 0 { return Node { pin: -1, land: -1, hx: c.x, hy: c.y, x: c.x, y: c.y } }
+    let l = w.lands[c.at.to_u64()]
+    let s = sign(p.x - c.x)
+    let x = c.x
+    let end = if s > 0.0 { l.x1() - 8.0 } else { l.x0() + 8.0 }
+    while (end - x) * s > 0.0 {
+        let y = l.top(x)
+        let free = true
+        let q = x + s * 24.0
+        while (end - q) * s > 0.0 {
+            let line = rk.mix(y, p.y, (q - x) / (p.x - x))
+            if l.top(q) < line - 5.0 { free = false; break }
+            q += s * 24.0
+        }
+        if free { break }
+        x += s * 16.0
+    }
+    if (end - x) * s < 0.0 { x = end }
+    let y = l.top(x)
+    Node { pin: -1, land: c.at, hx: x - l.ox, hy: y - l.oy - l.sink.x, x, y }
+}
+
+/// Let the ball fly to a pin.
+fn World.throw(mut w: World, to: i32) {
+    let chain = w.chains()
+    let (ax, ay) = if chain { let n = w.y.nodes[w.y.nodes.len() - 1]; (n.x, n.y) } else { (w.c.x + w.c.face * 20.0, w.c.y - 40.0) }
+    let (bx, by) = if to >= 0 { let p = w.pins[to.to_u64()]; (p.x, p.y) } else { (ax + w.c.face * 210.0, ay - 10.0) }
+    let d = hyp(bx - ax, by - ay)
+    w.y.ball = .Fly
+    w.y.to = to
+    w.y.t = 0.0
+    w.y.long = if w.c.on == .Air { 0.09 + d / 3600.0 } else { 0.15 + d / 1900.0 }
+    w.y.fx = ax
+    w.y.fy = ay
+    w.y.line = row(ax, ay, ax + (bx - ax) * 0.1, ay + (by - ay) * 0.1)
+    if to >= 0 { w.y.line = row(ax, ay, bx, by); for i in 0..w.y.line.len() { w.y.line[i] = Pt { x: ax, y: ay, px: ax, py: ay } } }
+    w.y.tail.clear()
+    if !chain { w.y.nodes.clear(); w.y.spans.clear() }
+    if to >= 0 && abs(bx - w.c.x) > 20.0 { w.c.face = sign(bx - w.c.x) }
+    w.c.toss = 0.32
+    w.say(.Throw, ax, ay, 1.0)
+}
+
+/// All thread comes loose and goes back into the ball.
+fn World.wind(mut w: World) {
+    if w.y.ball == .Home || w.y.ball == .Back { return }
+    let tail: Vec<Pt> = []
+    for s in w.y.spans { for i in 0..s.pts.len() { if i > 0 || tail.len() == 0 { tail.push(s.pts[i]) } } }
+    if w.y.ball == .Fly || w.y.spans.len() == 0 { for q in w.y.line { tail.push(q) } }
+    w.y.line.clear()
+    w.y.tail = move tail
+    w.y.tail_long = 0.0
+    for i in 1..w.y.tail.len() { let (a, b) = (w.y.tail[i - 1], w.y.tail[i]); w.y.tail_long += hyp(b.x - a.x, b.y - a.y) }
+    w.y.nodes.clear()
+    w.y.spans.clear()
+    w.y.ball = .Back
+    w.y.t = 0.0
+    w.y.fx = w.y.x
+    w.y.fy = w.y.y
+    if w.c.hang { w.c.hang = false }
+    if w.c.on == .Span { w.c.on = .Air; w.c.at = -1 }
+    w.say(.Wind, w.y.x, w.y.y, rk.min(1.0, w.y.tail_long / 500.0))
+}
+
+/// The throw that waited for the ball: to the pin that glowed when he pressed the button.
+fn World.throw_next(mut w: World) {
+    let to = w.y.queue_to
+    if to < 0 || w.c.life != .Play || w.c.hang { w.y.queue = 0.0; return }
+    let p = w.pins[to.to_u64()]
+    // The camera is on its way there.
+    if !w.shown(p.x, p.y, 22.0) { return }
+    w.y.queue = 0.0
+    if p.on && hyp(p.x - w.c.x, p.y - w.c.y) < REACH + 60.0 { w.throw(to) }
+}
+
+/// The thread breaks at a place. The part with the ball goes home, and the other part falls.
+fn World.cut(mut w: World, x: f32, y: f32) {
+    w.say(.Snap, x, y, 1.0)
+    for _ in 0..8u32 { w.fluff(x, y, 160.0, w.thread_color()) }
+    w.wind()
+}
+
+/// The ball arrives.
+fn World.hook(mut w: World) {
+    let to = w.y.to
+    if to < 0 { w.y.ball = .Hook; w.wind(); return }
+    let i = to.to_u64()
+    let p = w.pins[i]
+    p.hit.v += 9.0
+    w.pins[i] = p
+    w.y.spin = 26.0
+    let who = p.who
+    if p.kind == .Mouse { w.catch_mouse(who.to_u64()); w.y.ball = .Hook; w.wind(); return }
+    if p.kind == .Crab { w.flip_crab(who.to_u64()); w.y.ball = .Hook; w.wind(); return }
+    w.y.ball = .Hook
+    w.say(.Hook, p.x, p.y, if p.kind == .Star { 1.0 } else { 0.0 })
+    for _ in 0..5u32 { w.fluff(p.x, p.y, 120.0, w.thread_color()) }
+    if p.kind == .Star { w.light(i) }
+    if p.kind == .Button { w.y.nodes.clear(); w.y.spans.clear(); return }
+    let chain = w.y.nodes.len() > 0
+    if !chain {
+        let steep = abs(p.y - w.c.y) > 0.92 * abs(p.x - w.c.x)
+        if p.kind == .Ring || w.c.on == .Air || steep {
+            // He hangs on the thread now.
+            let d = hyp(p.x - w.c.x, p.y - (w.c.y - 46.0))
+            w.y.len = d
+            let room = if w.below(w.c.x, w.c.y - 30.0) is .Some(f) { f.y - p.y - 122.0 } else { 9999.0 }
+            let most: f32 = if p.kind == .Ring { 330.0 } else { 250.0 }
+            w.y.want_len = rk.max(74.0, rk.min(rk.min(d * 0.92, most), rk.max(90.0, room)))
+            w.y.hang_t = 0.0
+            w.c.hang = true
+            w.c.on = .Air
+            w.c.at = -1
+            w.c.vy = rk.min(w.c.vy, 60.0)
+            w.say(.Tight, p.x, p.y, 1.0)
+            return
+        }
+        let a = w.knot(p)
+        w.y.nodes.push(a)
+    }
+    let end = Node { pin: to, land: -1, hx: p.x, hy: p.y, x: p.x, y: p.y }
+    let pts = std.mem.take(mut w.y.line)
+    w.y.nodes.push(end)
+    w.y.spans.push(Span { tight: 0.0, pts: move pts })
+}
+
+/// One step of the ball and of all thread. `dt` is a whole frame.
+fn World.step_yarn(mut w: World, dt: f32) {
+    let c = w.c
+    let (hx, hy) = w.ball_home()
+    w.y.turn += w.y.spin * dt
+    w.y.spin *= std.f32.exp(-5.0 * dt)
+    match w.y.ball {
+        .Home => {
+            // It rolls in front of his paws, a little late.
+            let k = rk.ease(if c.on == .Air { 26.0 } else { 17.0 }, dt)
+            let was = w.y.x
+            w.y.x += (hx - w.y.x) * k
+            w.y.y += (hy - w.y.y) * rk.ease(30.0, dt)
+            w.y.x = rk.clamp(w.y.x, hx - 60.0, hx + 60.0)
+            w.y.turn += (w.y.x - was) / 24.0
+            w.y.used = 0.0
+        }
+        .Fly => {
+            w.y.t += dt
+            let k = rk.min(1.0, w.y.t / w.y.long)
+            let (bx, by) = if w.y.to >= 0 { let p = w.pins[w.y.to.to_u64()]; (p.x, p.y) } else { (w.y.fx + c.face * 210.0, w.y.fy + 6.0) }
+            let far = hyp(bx - w.y.fx, by - w.y.fy)
+            let e = 1.0 - (1.0 - k) * (1.0 - k)
+            w.y.x = rk.mix(w.y.fx, bx, e)
+            w.y.y = rk.mix(w.y.fy, by, e) - far * 0.20 * 4.0 * k * (1.0 - k) * (if c.on == .Air { 0.3 } else { 1.0 })
+            w.y.turn += dt * 22.0 * c.face
+            let (ax, ay) = if w.y.nodes.len() > 0 { let n = w.y.nodes[w.y.nodes.len() - 1]; (n.x, n.y) } else { w.paw() }
+            let d = hyp(w.y.x - ax, w.y.y - ay)
+            sway(mut w.y.line, true, ax, ay, true, w.y.x, w.y.y, d * 1.16 + 14.0, false, 0.0, 0.0, 10, dt)
+            if k >= 1.0 { w.hook() }
+        }
+        .Hook => {}
+        .Back => {
+            w.y.t += dt
+            let k = rk.min(1.0, w.y.t / 0.34)
+            let e = k * k * (3.0 - 2.0 * k)
+            w.y.x = rk.mix(w.y.fx, hx, e)
+            w.y.y = rk.mix(w.y.fy, hy, e) - 70.0 * 4.0 * k * (1.0 - k)
+            w.y.turn -= dt * 30.0 * c.face
+            // The loose end follows into the ball.
+            let n = w.y.tail.len()
+            if n > 1 {
+                w.y.tail_long = rk.max(0.0, w.y.tail_long - dt * rk.max(1500.0, w.y.tail_long * 7.0))
+                let keep = rk.max(2.0, 2.0 + w.y.tail_long / 24.0).to_u64()
+                if n > keep { let cut: Vec<Pt> = []; for i in n - keep..n { cut.push(w.y.tail[i]) }; w.y.tail = move cut }
+                sway(mut w.y.tail, false, 0.0, 0.0, true, w.y.x, w.y.y, rk.max(8.0, w.y.tail_long), false, 0.0, 0.0, 8, dt)
+            }
+            if k >= 1.0 && w.y.tail_long <= 20.0 {
+                w.y.ball = .Home
+                w.y.tail.clear()
+                w.y.size.v += 5.0
+                w.say(.Home, hx, hy, 1.0)
+                w.c.glad = rk.max(w.c.glad, 0.25)
+                if w.y.queue > 0.0 { w.throw_next() }
+            }
+        }
+    }
+    w.y.queue = rk.max(0.0, w.y.queue - dt)
+    // The nodes go with their pins and lands.
+    let used: f32 = 0.0
+    for i in 0..w.y.nodes.len() {
+        let n = w.y.nodes[i]
+        let (x, y) = w.node_place(n)
+        n.x = x
+        n.y = y
+        w.y.nodes[i] = n
+        if i > 0 { let b = w.y.nodes[i - 1]; used += hyp(n.x - b.x, n.y - b.y) }
+    }
+    if w.y.ball == .Hook {
+        if w.y.nodes.len() > 0 { let n = w.y.nodes[w.y.nodes.len() - 1]; w.y.x = n.x; w.y.y = n.y + 6.0 } else if w.y.to >= 0 { let p = w.pins[w.y.to.to_u64()]; w.y.x = p.x; w.y.y = p.y + 6.0 }
+    }
+    for i in 0..w.y.spans.len() {
+        let (a, b) = (w.y.nodes[i], w.y.nodes[i + 1])
+        let old = w.y.spans[i].tight
+        w.y.spans[i].age += dt
+        w.y.spans[i].tight = rk.min(1.0, old + dt * 5.5)
+        if old < 1.0 && w.y.spans[i].tight >= 1.0 { w.y.spans[i].dip.v -= 300.0; w.say(.Tight, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5, 0.6) }
+        w.y.spans[i].dip.go(0.0, 260.0, 7.0, dt)
+        let press = c.on == .Span && c.at == i.to_i32()
+        let d = if press { hyp(c.x - a.x, c.y - a.y) + hyp(b.x - c.x, b.y - c.y) } else { hyp(b.x - a.x, b.y - a.y) }
+        let t = w.y.spans[i].tight
+        let bow = if press { 0.0 } else { 0.004 }
+        let rest = d * rk.mix(1.13, 1.0 + bow, t * t)
+        let feet = press && c.x > rk.min(a.x, b.x) + 12.0 && c.x < rk.max(a.x, b.x) - 12.0
+        sway(mut w.y.spans[i].pts, true, a.x, a.y, true, b.x, b.y, rest, feet, c.x, c.y + 3.0, 14, dt)
+    }
+    if c.hang && w.y.to >= 0 {
+        let p = w.pins[w.y.to.to_u64()]
+        let (px, py) = w.paw()
+        used = hyp(px - p.x, py - p.y)
+        if w.y.line.len() < 2 { w.y.line = row(px, py, p.x, p.y) }
+        sway(mut w.y.line, true, px, py, true, p.x, p.y, used * 1.002, false, 0.0, 0.0, 12, dt)
+    } else if w.y.ball == .Hook && w.y.nodes.len() == 0 && w.y.to >= 0 {
+        // He pulls a button.
+        let p = w.pins[w.y.to.to_u64()]
+        let (px, py) = w.paw()
+        used = hyp(px - p.x, py - p.y)
+        let slack: f32 = if w.y.hold > 0.05 { 1.0 } else { 1.05 }
+        if w.y.line.len() < 2 { w.y.line = row(px, py, p.x, p.y) }
+        sway(mut w.y.line, true, px, py, true, p.x, p.y, used * slack, false, 0.0, 0.0, 12, dt)
+    } else if w.y.ball == .Fly { used += hyp(w.y.x - w.y.fx, w.y.y - w.y.fy) }
+    w.y.used = used
+    w.y.size.go(w.y.full(), 220.0, 12.0, dt)
+}
+
+/// What the button B does: throw, go on, pull, climb and wind.
+fn World.use_yarn(mut w: World, k: rk.Hand, dt: f32) {
+    if w.c.life != .Play { w.y.hold = 0.0; return }
+    let hit = k.b_hit
+    let was = w.y.hold
+    w.y.hold = if k.b { w.y.hold + dt } else { 0.0 }
+    let loom = w.loom()
+    if w.y.ball == .Home {
+        if loom >= 0 {
+            let i = loom.to_u64()
+            if k.b && w.lands[i].k < 1.0 {
+                w.lands[i].k = rk.min(1.0, w.lands[i].k + dt / w.lands[i].secs)
+                w.lands[i].idle = 0.0
+                w.c.pull = 0.12
+                w.y.turn += dt * 16.0
+                if w.lands[i].k >= 1.0 { w.say(.Done, w.c.x, w.c.y, 1.0) } else { w.say_often(.Weave, w.c.x, w.c.y, 0.13) }
+                return
+            }
+        }
+        if hit && w.c.hurt <= 0.0 {
+            if w.y.aim < 0 && w.y.want >= 0 { w.y.queue = 0.5; w.y.queue_to = w.y.want } else { w.throw(w.y.aim) }
+        } else if w.y.queue > 0.0 { w.throw_next() }
+        return
+    }
+    if w.y.ball == .Back { if hit && w.y.aim >= 0 { w.y.queue = 0.6; w.y.queue_to = w.y.aim }; return }
+    if w.y.ball != .Hook { if hit { w.y.tap = false }; return }
+    if w.c.hang {
+        if k.b && was > 0.16 {
+            // He climbs up on the thread.
+            w.y.want_len = rk.max(40.0, w.y.want_len - 430.0 * dt)
+            w.say_often(.Weave, w.c.x, w.c.y, 0.12)
+            let p = w.pins[w.y.to.to_u64()]
+            if w.y.len < 62.0 && (p.kind == .Pin || p.kind == .Star) { w.climb(p) }
+        }
+        return
+    }
+    if w.y.nodes.len() == 0 {
+        // A button: pull what it belongs to.
+        let p = w.pins[w.y.to.to_u64()]
+        let far = hyp(p.x - w.c.x, p.y - w.c.y)
+        if p.who < 0 || far > 860.0 || w.c.on == .Air && far > 700.0 { w.wind(); return }
+        let i = p.who.to_u64()
+        if hit { w.lands[i].k = rk.min(1.0, w.lands[i].k + 0.05); w.say(.Twang, p.x, p.y, 0.7) }
+        if k.b {
+            w.c.pull = 0.14
+            w.lands[i].k = rk.min(1.0, w.lands[i].k + dt / w.lands[i].secs)
+            w.say_often(.Weave, p.x, p.y, 0.13)
+        }
+        if w.lands[i].k >= 1.0 {
+            w.pins[w.y.to.to_u64()].on = false
+            w.say(.Done, p.x, p.y, 1.0)
+            for _ in 0..12u32 { w.fluff(p.x, p.y, 220.0, w.thread_color()) }
+            w.wind()
+        }
+        return
+    }
+    // A thread that he can walk.
+    if hit { w.y.tap = true }
+    if k.b && w.y.tap && w.y.hold > 0.30 {
+        w.y.tap = false
+        if w.c.on == .Span || w.c.on == .Air { w.reel() } else { w.wind() }
+        return
+    }
+    if !k.b && w.y.tap {
+        w.y.tap = false
+        if w.y.aim >= 0 && w.chains() { w.make_room(w.y.aim); w.throw(w.y.aim); return }
+        if w.c.on == .Land || w.c.on == .Pin { if w.y.aim >= 0 { w.y.queue = 0.6; w.y.queue_to = w.y.aim }; w.wind() } else if w.y.spans.len() > 0 {
+            let i = w.y.spans.len() - 1
+            w.y.spans[i].dip.v += 260.0
+            w.say(.Twang, w.c.x, w.c.y, 0.8)
+        }
+    }
+    // Nobody loses the ball: it comes back when he goes away.
+    if w.y.nodes.len() == 0 { return }
+    let n = w.y.nodes[w.y.nodes.len() - 1]
+    if w.c.on == .Land && hyp(n.x - w.c.x, n.y - w.c.y) > 980.0 { w.wind() }
+}
+/// The oldest pieces of the thread come loose when the ball is too small for the next one.
+fn World.make_room(mut w: World, to: i32) {
+    let p = w.pins[to.to_u64()]
+    let n = w.y.nodes[w.y.nodes.len() - 1]
+    let need = hyp(p.x - n.x, p.y - n.y)
+    while w.y.spans.len() > 0 && w.y.used + need > LONG {
+        if w.c.on == .Span && w.c.at == 0 { return }
+        let a = w.y.nodes[0]
+        let b = w.y.nodes[1]
+        w.y.used -= hyp(a.x - b.x, a.y - b.y)
+        let _ = try w.y.nodes.remove(0)
+        let _ = try w.y.spans.remove(0)
+        if w.c.on == .Span { w.c.at -= 1 }
+    }
+}
+/// The first knot comes loose while he is on the thread: he swings to the ball, and climbs up.
+fn World.reel(mut w: World) {
+    let n = w.y.nodes[w.y.nodes.len() - 1]
+    if n.pin < 0 { w.wind(); return }
+    w.y.to = n.pin
+    w.y.nodes.clear()
+    w.y.spans.clear()
+    w.y.line.clear()
+    w.y.len = hyp(n.x - w.c.x, n.y - (w.c.y - 46.0))
+    w.y.want_len = rk.min(w.y.len, 330.0)
+    w.y.hang_t = 0.2
+    w.c.hang = true
+    w.c.on = .Air
+    w.c.at = -1
+    w.say(.Twang, w.c.x, w.c.y, 1.0)
+}
+/// Up over the head of the pin.
+fn World.climb(mut w: World, p: Pin) {
+    w.c.hang = false
+    w.c.x = p.x
+    w.c.y = p.y - 6.0
+    w.c.vx = 0.0
+    w.c.vy = -330.0
+    w.c.jump_v = 3.0
+    w.wind()
+    w.say(.Jump, w.c.x, w.c.y, 0.7)
+}

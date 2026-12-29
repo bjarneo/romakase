@@ -1,0 +1,58 @@
+/// What stays after the game: which levels are done, the bells, the beads, and the clothes of the kitten.
+namespace game
+
+/// The hats are 0 to 7, and the scarves are 8 to 15. A price is a number of bells: all of them together cost 48.
+const PRICES: [u32; 16] = [2, 1, 3, 3, 4, 5, 5, 6, 1, 1, 2, 2, 2, 3, 3, 5]
+
+@derive(Copy)
+struct Book {
+    /// How often each level was won, one bit for each bell in it, and the most beads.
+    done: [u32; 16] = [0; 16]
+    found: [u32; 16] = [0; 16]
+    beads: [u32; 16] = [0; 16]
+    /// One bit for each level where he found nearly all beads.
+    bows: u32 = 0
+    own: u32 = 0
+    hat: i32 = -1
+    scarf: i32 = -1
+    /// The level where he stood last.
+    at: u64 = 0
+    /// He saw the end.
+    end: u32 = 0
+}
+fn bits(x: u32) -> u32 { (x & 1) + ((x >> 1) & 1) + ((x >> 2) & 1) }
+fn Book.open(b: Book, n: u64) -> bool { n == 0 || n < LEVELS && b.done[n - 1] > 0 }
+fn Book.bells(b: Book) -> u32 { let s: u32 = 0; for i in 0..LEVELS { s += bits(b.found[i]) }; s }
+/// The bells that he can still spend.
+fn Book.purse(b: Book) -> u32 { let s = b.bells(); for i in 0..16u64 { if b.own & (1 << i.to_u32()) != 0 { s -= if PRICES[i] > s { s } else { PRICES[i] } } }; s }
+fn Book.has(b: Book, i: u64) -> bool { b.own & (1 << i.to_u32()) != 0 }
+fn Book.wears(b: Book, i: u64) -> bool { if i < 8 { b.hat == i.to_i32() } else { b.scarf == i.to_i32() - 8 } }
+fn Book.newest(b: Book) -> u64 { let k: u64 = 0; for i in 0..LEVELS { if b.open(i) { k = i } }; k }
+
+fn Book.keep(b: Book, mut g: b2d.Game) needs { b2d.Host, std.sys.Env } {
+    // A test does not save.
+    if rk.scene() != "" { return }
+    let text = "yarn1 ${b.bows} ${b.own} ${b.hat + 1} ${b.scarf + 1} ${b.at} ${b.end}"
+    for i in 0..LEVELS { text.push(" ${b.done[i]} ${b.found[i]} ${b.beads[i]}") }
+    // A full disk must not end the game.
+    g.save("yarn.txt", text) catch { _ => {} }
+}
+fn Book.read(g: b2d.Game) -> Book needs { b2d.Host } {
+    let b = Book {}
+    let found = g.load("yarn.txt") catch { _ => .None }
+    let f = (found ?? "").trim().split(" ")
+    if f.len() != 55 || f[0] != "yarn1" { return b }
+    let n: Vec<u32> = []
+    for i in 1..55u64 { let x = std.num.parse_u64(f[i]) catch { _ => 0 }; n.push(if x > 999999 { 999999 } else { x.to_u32() }) }
+    b.bows = n[0]
+    b.own = n[1] & 0xFFFF
+    b.hat = if n[2] <= 8 { n[2].to_i32() - 1 } else { -1 }
+    b.scarf = if n[3] <= 8 { n[3].to_i32() - 1 } else { -1 }
+    b.at = if n[4].to_u64() < LEVELS { n[4].to_u64() } else { 0 }
+    b.end = n[5]
+    for i in 0..LEVELS { b.done[i] = n[6 + i * 3]; b.found[i] = n[7 + i * 3] & 7; b.beads[i] = n[8 + i * 3] }
+    if b.hat >= 0 && !b.has(b.hat.to_u64()) { b.hat = -1 }
+    if b.scarf >= 0 && !b.has(b.scarf.to_u64() + 8) { b.scarf = -1 }
+    if !b.open(b.at) { b.at = b.newest() }
+    b
+}

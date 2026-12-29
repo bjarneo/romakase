@@ -1,0 +1,42 @@
+baa | made for this game with art/sounds.py, from numbers | own sound
+bead | made for this game with art/sounds.py, from numbers | own sound
+bell | made for this game with art/sounds.py, from numbers | own sound
+bird | made for this game with art/sounds.py, from numbers | own sound
+boing | made for this game with art/sounds.py, from numbers | own sound
+bump | made for this game with art/sounds.py, from numbers | own sound
+crab | made for this game with art/sounds.py, from numbers | own sound
+done | made for this game with art/sounds.py, from numbers | own sound
+fall | made for this game with art/sounds.py, from numbers | own sound
+flip | made for this game with art/sounds.py, from numbers | own sound
+gift | made for this game with art/sounds.py, from numbers | own sound
+home | made for this game with art/sounds.py, from numbers | own sound
+hook | made for this game with art/sounds.py, from numbers | own sound
+jump | made for this game with art/sounds.py, from numbers | own sound
+land | made for this game with art/sounds.py, from numbers | own sound
+m_end | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_meadow | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_night | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_peaks | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_sea | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_title | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_win | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+mew1 | made for this game with art/sounds.py, from numbers | own sound
+mew2 | made for this game with art/sounds.py, from numbers | own sound
+mew3 | made for this game with art/sounds.py, from numbers | own sound
+moth | made for this game with art/sounds.py, from numbers | own sound
+open | made for this game with art/sounds.py, from numbers | own sound
+roll | made for this game with art/sounds.py, from numbers | own sound
+shoo | made for this game with art/sounds.py, from numbers | own sound
+snap | made for this game with art/sounds.py, from numbers | own sound
+snip | made for this game with art/sounds.py, from numbers | own sound
+splash | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+squeak | made for this game with art/sounds.py, from numbers | own sound
+star | made for this game with art/sounds.py, from numbers | own sound
+step | made for this game with art/sounds.py, from numbers | own sound
+throw | made for this game with art/sounds.py, from numbers | own sound
+tick | made for this game with art/sounds.py, from numbers | own sound
+tight | made for this game with art/sounds.py, from numbers | own sound
+twang | made for this game with art/sounds.py, from numbers | own sound
+weave | made for this game with art/sounds.py, from numbers | own sound
+whoosh | made for this game with art/sounds.py, from numbers | own sound
+wind | made for this game with art/sounds.py, from numbers | own sound

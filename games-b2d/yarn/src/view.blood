@@ -1,0 +1,130 @@
+/// The picture of a level, from the sky to the wave in front.
+namespace game
+
+/// What does not change in a level: the sky on a canvas and the squares of the ground.
+struct Scene {
+    ground: Ground
+    sky: b2d.Canvas
+    place: u32
+    t: f32
+}
+fn Scene.new(mut g: b2d.Game, v: rk.View) -> Scene needs { b2d.Host } {
+    let k = rk.min(2.0, v.s)
+    Scene { ground: Ground.new(mut g, v), sky: g.make_canvas((v.w * k).to_u32(), (v.h * k).to_u32()), place: 0, t: 0.0 }
+}
+/// The colours of the sky: at the top, in the middle and low, and the colour of the depth.
+fn air(place: u32) -> [u32; 4] {
+    match place { 1 => [0xFFE0B4, 0xFFEFD6, 0xFFF8EA, 0xE9D7A6], 2 => [0x8ED6D6, 0xBDEBE2, 0xF2FBF2, 0xC9E4EE], 3 => [0x6CC8EA, 0xAEE6F0, 0xFFF3CE, 0x2F80B8], _ => [0x1B1748, 0x352C7C, 0x6A56B4, 0x2C2566] }
+}
+/// Prepare a level.
+fn Scene.enter(mut s: Scene, mut g: b2d.Game, a: Art, place: u32) needs { b2d.Host } {
+    s.ground.forget()
+    if s.place == place { return }
+    s.place = place
+    let (w, h) = (s.sky.image.w, s.sky.image.h)
+    let c = air(place)
+    g.begin_canvas(s.sky)
+    rk.sky(mut g, a.white, 0.0, 0.0, w, h * 0.5, col(c[0]), col(c[1]))
+    rk.sky(mut g, a.white, 0.0, h * 0.5, w, h * 0.5 + 1.0, col(c[1]), col(c[2]))
+    // Large stitches over all of it.
+    let u = h / 720.0
+    let (tw, th) = (a.stitch.w * u * 0.9, a.stitch.h * u * 0.9)
+    g.color(col(c[0]).with_alpha(if place == 4 { 0.30 } else { 0.40 }))
+    let y: f32 = 0.0
+    while y < h { let x: f32 = 0.0; while x < w { g.place(a.stitch, b2d.Place { x, y, sx: u * 0.9, sy: u * 0.9 }); x += tw }; y += th }
+    g.end_canvas()
+}
+
+fn wrap(x: f32, w: f32) -> f32 { x - floor(x / w) * w }
+
+/// What hangs from the sky, and the two backgrounds.
+fn Scene.back(s: Scene, mut g: b2d.Game, a: Art, w: World, v: rk.View) needs { b2d.Host } {
+    v.hud(mut g)
+    g.color(white())
+    g.place(s.sky.image, b2d.Place { x: 0.0, y: 0.0, sx: v.w / s.sky.image.w, sy: v.h / s.sky.image.h })
+    let place = w.l.place
+    let up = rk.clamp(-(w.cy - w.l.sy + 105.0), -320.0, 1500.0)
+    let hang: [str; 6] = match place {
+        1 => ["cloud_a", "hang_sun", "cloud_b", "cloud_a", "hang_star", "cloud_b"]
+        2 => ["cloud_a", "hang_sock", "cloud_b", "hang_mitten", "cloud_a", "hang_sock"]
+        3 => ["hang_sun", "cloud_b", "hang_fish", "cloud_a", "cloud_b", "hang_fish"]
+        _ => ["hang_star", "hang_moon", "hang_star", "cloud_b", "hang_star", "hang_star"]
+    }
+    let wide = v.w + 420.0
+    for i in 0..6u64 {
+        let k = i.to_f32()
+        let x = wrap(k * wide / 6.0 + luck(k + 3.0) * 60.0 - w.cx * (0.05 + 0.02 * (k % 2.0)) - (if hang[i].starts_with("cloud") { s.t * 5.0 } else { 0.0 }), wide) - 210.0
+        let y = 74.0 + luck(k * 1.7 + 1.0) * 96.0 + rk.max(-60.0, up * 0.10)
+        let swing = sin(s.t * 0.7 + k * 1.9) * 0.05
+        let p = a.plant(hang[i])
+        g.push()
+        g.move_by(x, -60.0)
+        g.turn(swing)
+        g.color(if place == 4 { col(0x8E86C8) } else { col(0xFFFFFF) }.with_alpha(0.85))
+        g.rect(-1.5, 0.0, 3.0, y + 60.0 - p.h * 0.3)
+        g.color(if place == 4 && hang[i].starts_with("cloud") { col(0x7A70B8) } else { white() })
+        rk.put_with(mut g, p, 0.0, y + 60.0, 0.0, 0.8, 0.8)
+        g.pop()
+    }
+    g.color(white())
+    let n = (place - 1).to_u64() * 2
+    let low = (v.h - 720.0) * 0.72
+    band(mut g, a, a.backs[n], v, w.cx * 0.10, 34.0 + low + rk.max(-20.0, up * 0.08), col(LOW[n]))
+    band(mut g, a, a.backs[n + 1], v, w.cx * 0.24, 118.0 + low + rk.max(-62.0, up * 0.17), col(LOW[n + 1]))
+}
+/// The colour of the lowest stitches of each background, from art/back.py.
+const LOW: [u32; 8] = [0xD8C89C, 0xAFBA86, 0xCADDDC, 0xBEC6D2, 0xB4C8BD, 0x718CA0, 0x4E428C, 0x3E3A7E]
+/// One background, again and again to the side, with plain colour below it.
+fn band(mut g: b2d.Game, a: Art, p: b2d.Image, v: rk.View, far: f32, y: f32, low: b2d.Color) needs { b2d.Host } {
+    let x = -wrap(far, p.w)
+    g.color(white())
+    while x < v.w { g.image(p, x, y); x += p.w }
+    if y + p.h < v.h { rk.sky(mut g, a.white, 0.0, y + p.h - 1.0, v.w, v.h - y - p.h + 2.0, low, low.mix(ink(), 0.22)) }
+}
+
+/// The whole level. `hat` and `scarf` are what the kitten wears, or -1.
+fn Scene.draw(mut s: Scene, mut g: b2d.Game, a: Art, l: rk.Look, keys: Keys, w: World, v: rk.View, shake: rk.Shake, dt: f32, hat: i32, scarf: i32) needs { b2d.Host } {
+    s.t += dt
+    // Whole pixels, so that the stitches of the ground stay clean.
+    let (cx, cy) = (floor((w.cx + shake.x) * v.s + 0.5) / v.s, floor((w.cy + shake.y) * v.s + 0.5) / v.s)
+    s.ground.ready(mut g, a, w, cx, cy, v.w, v.h)
+    s.back(mut g, a, w, v)
+    v.camera(mut g, cx, cy, 1.0, 0.0)
+    let (x0, x1) = (cx - v.w * 0.5, cx + v.w * 0.5)
+    let place = (w.l.place - 1).to_u64()
+    if w.l.sea != 0.0 { wave(mut g, a, a.waves[0], x0, x1, w.l.sea - 34.0 + sin(s.t * 1.1) * 5.0, s.t * 16.0, cy + v.h * 0.5, col(0x1F5F98)) }
+    // Doors and drawers come out from behind the ground.
+    for l in w.lands { if l.look == 5 && l.x1() > x0 - 80.0 && l.x0() < x1 + 80.0 { l.draw_legs(mut g, a) } }
+    for l in w.lands { if l.dyn() && (l.look == 2 || l.look == 3) && l.x1() > x0 - 80.0 && l.x0() < x1 + 80.0 { l.draw_thing(mut g, a, place, s.t) } }
+    w.draw_basket(mut g, a, s.t, true)
+    s.ground.show(mut g)
+    for l in w.lands { if l.dyn() && l.look != 2 && l.look != 3 && l.x1() > x0 - 180.0 && l.x0() < x1 + 180.0 { l.draw_thing(mut g, a, place, s.t) } }
+    w.draw_signs(mut g, a, l, keys, s.t)
+    for i in 0..w.pins.len() { let p = w.pins[i]; if p.on && p.x > x0 - 60.0 && p.x < x1 + 60.0 { p.draw(mut g, a, s.t) } }
+    w.draw_sheep(mut g, a, x0, x1)
+    w.draw_finds(mut g, a, x0, x1)
+    w.draw_mice(mut g, a, x0, x1)
+    w.draw_crabs(mut g, a, x0, x1)
+    if w.pom.on { let p = a.thing("pompom"); g.color(white()); rk.put_with(mut g, p, w.pom.x, w.pom.y, w.pom.turn, w.pom.r / 152.0, w.pom.r / 152.0) }
+    w.draw_yarn(mut g, a, s.t)
+    w.draw_basket(mut g, a, s.t, false)
+    let carries = w.bird.carry > 0
+    if !carries { a.cat.draw_bird(mut g, w.bird, w.bird.x, w.bird.y, 0.92) }
+    if w.y.ball == .Hook { w.draw_ball(mut g, a) }
+    a.cat.draw_cat(mut g, w.pose(hat, scarf))
+    if w.y.ball != .Hook { w.draw_ball(mut g, a) }
+    w.draw_moths(mut g, a, x0, x1)
+    if carries { a.cat.draw_bird(mut g, w.bird, w.bird.x, w.bird.y, 0.92) }
+    if w.l.sea != 0.0 { wave(mut g, a, a.waves[1], x0, x1, w.l.sea - 8.0 + sin(s.t * 1.4 + 1.0) * 6.0, -s.t * 26.0, cy + v.h * 0.5, col(0x174F86)) }
+    w.draw_bits(mut g, a)
+    w.draw_aim(mut g, a, s.t)
+    w.draw_tired(mut g)
+}
+fn wave(mut g: b2d.Game, a: Art, p: b2d.Image, x0: f32, x1: f32, y: f32, move_: f32, low: f32, c: b2d.Color) needs { b2d.Host } {
+    if y > low { return }
+    let x = x0 - wrap(x0 + move_, p.w)
+    g.color(white())
+    while x < x1 { g.image(p, x, y); x += p.w }
+    if y + p.h < low { g.color(c); g.rect(x0, y + p.h - 1.0, x1 - x0, low - y - p.h + 2.0) }
+
+}

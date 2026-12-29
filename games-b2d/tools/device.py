@@ -51,6 +51,7 @@ SCENES = {
     "snails": ["work6", "work3", "work7"],
     "sumo": ["title", "arena1"],
     "underbed": ["race 7", "race 4", "race 3"],
+    "yarn": ["win-0", "play-4", "play-11"],
 }
 
 

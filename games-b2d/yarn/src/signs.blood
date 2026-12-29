@@ -1,0 +1,185 @@
+/// The signs: a small moving picture shows which button does what. A child who cannot read understands them.
+namespace game
+
+const WALK: u32 = 0
+const HOP: u32 = 1
+const TOSS: u32 = 2
+const REEL: u32 = 3
+const CHAIN: u32 = 4
+const SWAY: u32 = 5
+const TUG: u32 = 6
+const WEAVE: u32 = 7
+const SQUEAK: u32 = 8
+const CLIMB: u32 = 9
+
+fn thread_to(mut g: b2d.Game, a: Art, x0: f32, y0: f32, x1: f32, y1: f32, sag: f32) needs { b2d.Host } {
+    let pts: Vec<(f32, f32)> = []
+    for i in 0..9u32 { let k = i.to_f32() / 8.0; pts.push((rk.mix(x0, x1, k), rk.mix(y0, y1, k) + sag * 4.0 * k * (1.0 - k))) }
+    rope(mut g, a.cat.thread, pts, 0.75, white())
+}
+fn mini_ball(mut g: b2d.Game, a: Art, x: f32, y: f32, turn: f32) needs { b2d.Host } { g.color(white()); rk.put_with(mut g, a.cat.ball, x, y, turn, 0.55, 0.55) }
+
+/// The picture on a sign. The middle of the card is at 0, 0, and it is 212 by 126.
+fn sign_picture(mut g: b2d.Game, a: Art, l: rk.Look, kind: u32, keys: Keys, t: f32) needs { b2d.Host } {
+    let long: f32 = 2.6
+    let k = std.f32.fract(t / long)
+    let low: f32 = 44.0
+    let (bx, by): (f32, f32) = (-66.0, -2.0)
+    let p = Pose { x: 6.0, y: low, size: 0.62, t, face: 1.0 }
+    // The ground of the small picture.
+    g.color(col(0x9CC46A))
+    g.round_rect(-28.0, low - 1.0, 120.0, 7.0, 3.5)
+    g.color(white())
+    let hold = kind == REEL || kind == TUG || kind == WEAVE || kind == CLIMB
+    // Tap: down for a short time. Hold: down for most of the time.
+    let down = if hold { part_of(k, 0.10, 0.16) * (1.0 - part_of(k, 0.80, 0.86)) } else { part_of(k, 0.10, 0.14) * (1.0 - part_of(k, 0.24, 0.30)) }
+    let fill = if hold { part_of(k, 0.14, 0.78) * (1.0 - part_of(k, 0.88, 0.92)) } else { 0.0 }
+    match kind {
+        0 => {
+            cross_key(mut g, bx, by, 27.0, 1.0, 0.0, 0.5 + 0.5 * sin(t * 6.0))
+            p.x = -10.0 + 82.0 * k
+            p.run = 1.0
+            p.step = t * 11.0
+            a.cat.draw_cat(mut g, p)
+            return
+        }
+        1 => {
+            round_key(mut g, l, bx, by, 25.0, keys.a, A_COLOR, down, 0.0)
+            let h = part_of(k, 0.14, 0.62)
+            p.x = 4.0 + 50.0 * h
+            p.y = low - 210.0 * h * (1.0 - h)
+            p.air = h > 0.0 && h < 1.0
+            p.vy = (h - 0.5) * 900.0
+            a.cat.draw_cat(mut g, p)
+            return
+        }
+        _ => {}
+    }
+    round_key(mut g, l, bx, by, 25.0, keys.b, B_COLOR, down, fill)
+    g.color(white())
+    let (hx, hy): (f32, f32) = (18.0, low - 14.0)
+    match kind {
+        2 => {
+            rk.put_with(mut g, a.thing("pin"), 82.0, 4.0, 0.0, 0.62, 0.62)
+            let f = part_of(k, 0.16, 0.34)
+            p.x = -6.0 + 60.0 * part_of(k, 0.50, 0.90)
+            if k > 0.5 { p.run = 1.0; p.step = t * 11.0; p.y = low - 14.0 * part_of(k, 0.50, 0.75) + 6.0 * sin(k * 3.0) }
+            if f > 0.0 { thread_to(mut g, a, 6.0, low - 6.0, rk.mix(hx, 82.0, f), rk.mix(hy, 8.0, f), if f < 1.0 { -8.0 } else { 9.0 * (1.0 - part_of(k, 0.34, 0.44)) + 3.0 }) }
+            p.toss = f * (1.0 - part_of(k, 0.34, 0.4))
+            a.cat.draw_cat(mut g, p)
+            mini_ball(mut g, a, rk.mix(hx, 82.0, f), rk.mix(hy, 8.0, f), f * 9.0)
+        }
+        3 => {
+            let f = 1.0 - part_of(k, 0.18, 0.72)
+            thread_to(mut g, a, 6.0, low - 14.0, rk.mix(hx, 84.0, f), rk.mix(hy, low - 10.0, f), 5.0 * f)
+            p.x = -6.0
+            p.pull = down
+            a.cat.draw_cat(mut g, p)
+            mini_ball(mut g, a, rk.mix(hx, 84.0, f), rk.mix(hy, low - 10.0, f), -f * 12.0)
+        }
+        4 => {
+            let q: [(f32, f32); 3] = [(-14.0, 26.0), (30.0, -6.0), (82.0, -26.0)]
+            for i in 1..3u64 { rk.put_with(mut g, a.thing("star_on"), q[i].0, q[i].1 + 8.0, 0.0, 0.5, 0.5) }
+            let f = part_of(k, 0.14, 0.30)
+            thread_to(mut g, a, q[0].0, low - 4.0, q[1].0, q[1].1, 5.0)
+            if f > 0.0 { thread_to(mut g, a, q[1].0, q[1].1, rk.mix(q[1].0, q[2].0, f), rk.mix(q[1].1, q[2].1, f), 4.0) }
+            p.size = 0.5
+            let go = part_of(k, 0.40, 0.92)
+            p.x = rk.mix(-4.0, 60.0, go)
+            p.y = if p.x < 30.0 { rk.mix(low - 12.0, -8.0, part_of(p.x, -4.0, 30.0)) } else { rk.mix(-8.0, -22.0, part_of(p.x, 30.0, 82.0)) }
+            if go > 0.0 && go < 1.0 { p.run = 1.0; p.step = t * 11.0 }
+            a.cat.draw_cat(mut g, p)
+            mini_ball(mut g, a, rk.mix(q[1].0, q[2].0, f), rk.mix(q[1].1, q[2].1, f), f * 9.0)
+        }
+        5 => {
+            let f = part_of(k, 0.14, 0.28)
+            rk.put_with(mut g, a.thing("ring"), 40.0, -40.0, 0.0, 0.55, 0.55)
+            let s = sin((k - 0.28) * 14.0) * 0.55
+            if f < 1.0 {
+                p.x = -4.0
+                if f > 0.0 { thread_to(mut g, a, 8.0, low - 16.0, rk.mix(8.0, 40.0, f), rk.mix(low - 16.0, -38.0, f), 0.0) }
+                a.cat.draw_cat(mut g, p)
+                mini_ball(mut g, a, rk.mix(hx, 40.0, f), rk.mix(hy, -38.0, f), f * 9.0)
+            } else {
+                let (x, y) = (40.0 - sin(s) * 74.0, -38.0 + cos(s) * 74.0)
+                p.x = x
+                p.y = y
+                p.hang = true
+                p.lean = s
+                thread_to(mut g, a, 40.0, -38.0, x + 2.0, y - 30.0, 0.0)
+                a.cat.draw_cat(mut g, p)
+                mini_ball(mut g, a, 40.0, -38.0, 0.0)
+            }
+        }
+        6 => {
+            let f = rk.smooth(part_of(k, 0.24, 0.72))
+            let x = 92.0 - 34.0 * f
+            g.color(white())
+            rk.put_with(mut g, a.thing("drawer"), x, -2.0, 0.0, 0.32, 0.5)
+            rk.put_with(mut g, a.thing("button"), x - 24.0, 18.0, 0.0, 0.5, 0.5)
+            thread_to(mut g, a, 2.0, low - 14.0, x - 24.0, 18.0, 0.0)
+            p.x = -10.0
+            p.pull = down
+            a.cat.draw_cat(mut g, p)
+            mini_ball(mut g, a, x - 24.0, 18.0, 0.0)
+        }
+        7 => {
+            let f = rk.smooth(part_of(k, 0.18, 0.76))
+            let y = low - 58.0 * f
+            g.color(col(0xFF9FB8))
+            for i in 0..5u32 { g.rect(16.0 + i.to_f32() * 12.0, -56.0, 2.0, y + 56.0) }
+            g.color(col(0x2F9A90))
+            g.rect(8.0, y + 4.0, 64.0, low - y)
+            g.color(white())
+            rk.put_with(mut g, a.thing("loom_bed"), 40.0, y - 2.0, 0.0, 0.46, 0.4)
+            p.x = 40.0
+            p.y = y - 2.0
+            p.pull = down * 0.6
+            a.cat.draw_cat(mut g, p)
+        }
+        8 => {
+            let f = part_of(k, 0.14, 0.30)
+            let x = 78.0
+            p.x = -8.0
+            a.cat.draw_cat(mut g, p)
+            g.color(white())
+            let hop = if f >= 1.0 && k < 0.8 { abs(sin(t * 18.0)) * 5.0 } else { 0.0 }
+            rk.put_with(mut g, a.thing("mouse"), x, low - hop, 0.0, 0.8, 0.8)
+            rk.put_with(mut g, a.thing("mouse_ear"), x - 3.0, low - 22.0 - hop, -0.25, 0.8, 0.8)
+            if f > 0.0 { thread_to(mut g, a, 6.0, low - 14.0, rk.mix(hx, x, f), rk.mix(hy, low - 14.0 - hop, f), -4.0) }
+            mini_ball(mut g, a, rk.mix(hx, x, f), rk.mix(hy, low - 14.0 - hop, f), f * 9.0)
+            if f >= 1.0 && k < 0.8 { g.color(white()); rk.put_with(mut g, a.thing("heart"), x, low - 48.0 - 10.0 * part_of(k, 0.3, 0.8), 0.0, 1.0, 1.0) }
+        }
+        _ => {
+            let f = rk.smooth(part_of(k, 0.16, 0.76))
+            rk.put_with(mut g, a.thing("knob"), 40.0, -48.0, 0.0, 0.62, 0.62)
+            p.x = 40.0
+            p.y = rk.mix(low + 12.0, -14.0, f)
+            p.hang = true
+            thread_to(mut g, a, 40.0, -40.0, 42.0, p.y - 28.0, 0.0)
+            a.cat.draw_cat(mut g, p)
+            mini_ball(mut g, a, 40.0, -42.0, 0.0)
+        }
+    }
+}
+
+/// Every sign that is in the picture: a card on a needle.
+fn World.draw_signs(w: World, mut g: b2d.Game, a: Art, l: rk.Look, keys: Keys, t: f32) needs { b2d.Host } {
+    for s in w.l.signs {
+        let (x, y, kind) = (s.x, s.y, s.kind)
+        if abs(x - w.cx) > w.vw * 0.5 + 130.0 { continue }
+        // It comes up when he is near.
+        let near = 1.0 - part_of(abs(x - w.c.x), 330.0, 460.0)
+        let k = 0.86 + 0.14 * near
+        g.push()
+        g.move_by(x, y)
+        g.color(white())
+        rk.put_with(mut g, a.thing("pole"), 0.0, -74.0, 0.0, 1.0, 1.0)
+        g.move_by(0.0, -132.0)
+        g.turn(sin(t * 1.6 + x) * 0.012)
+        g.scale(k, k)
+        soft(mut g, a, -106.0, -63.0, 212.0, 126.0, col(0xFFF6E2), col(0xF0A0B4))
+        sign_picture(mut g, a, l, kind, keys, t)
+        g.pop()
+    }
+}

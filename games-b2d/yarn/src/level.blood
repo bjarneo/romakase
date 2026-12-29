@@ -1,0 +1,202 @@
+/// A level: its lands of wool and what stands on them. art/levels.py writes the files that this part reads.
+namespace game
+
+/// How a land moves.
+@derive(Copy, Eq)
+enum How {
+    Still
+    /// To and fro.
+    Loop
+    /// The kitten pulls it with the thread: a door, a drawer or a boat.
+    Pull
+    /// A loom: it goes up while the kitten on it winds.
+    Loom
+    /// It starts when the kitten stands on it, and goes to its end: the whale.
+    Trip
+    /// It sinks under the kitten and comes up again.
+    Sink
+}
+
+/// A piece of the world. Its top is a line of heights, one for each 32 units.
+struct Land {
+    x: f32
+    n: u64
+    tops: Vec<f32>
+    /// Its lower edge.
+    low: f32
+    cloth: u32
+    /// It holds only from above.
+    soft: bool
+    /// What it looks like, when it is not ground: a drawer, a boat, a door.
+    look: u32
+    how: How = .Still
+    /// Where it goes from its place, and how long that takes.
+    gx: f32 = 0.0
+    gy: f32 = 0.0
+    secs: f32 = 1.0
+    phase: f32 = 0.0
+    /// How far it is on its way: 0 to 1.
+    k: f32 = 0.0
+    /// Where it is now, and how it moved in this step.
+    ox: f32 = 0.0
+    oy: f32 = 0.0
+    dx: f32 = 0.0
+    dy: f32 = 0.0
+    /// It leans and sinks a little under a weight.
+    sink: Spring = Spring {}
+    idle: f32 = 0.0
+}
+fn Land.x0(l: Land) -> f32 { l.x + l.ox }
+fn Land.x1(l: Land) -> f32 { l.x + l.ox + l.n.to_f32() * COL }
+fn Land.dyn(l: Land) -> bool { l.how != .Still }
+/// The height of its top at `x`.
+fn Land.top(l: Land, x: f32) -> f32 {
+    let q = rk.clamp((x - l.x - l.ox) / COL, 0.0, l.n.to_f32() - 0.0001)
+    let i = floor(q).to_u64()
+    rk.mix(l.tops[i], l.tops[i + 1], q - i.to_f32()) + l.oy + l.sink.x
+}
+fn Land.has(l: Land, x: f32) -> bool { x >= l.x0() && x <= l.x1() }
+fn Land.under(l: Land) -> f32 { l.low + l.oy + l.sink.x }
+
+@derive(Copy, Eq)
+enum Hook {
+    /// The head of a pin or of a long needle: the thread gets tight, and the kitten can stand on it.
+    Pin
+    /// A ring in the air: the kitten swings on it.
+    Ring
+    /// A large button: hold B to pull.
+    Button
+    /// A star at night. It is a pin that starts to shine.
+    Star
+    /// A mouse that carries something.
+    Mouse
+    /// A crab: the ball turns it on its back.
+    Crab
+}
+@derive(Copy)
+struct Pin {
+    kind: Hook
+    x: f32
+    y: f32
+    /// The land that it stands on, or -1, and its place without the movement of that land.
+    land: i32 = -1
+    hx: f32 = 0.0
+    hy: f32 = 0.0
+    /// The land that it pulls, or the number of the mouse or of the crab.
+    who: i32 = -1
+    on: bool = true
+    /// How long its needle is, down to the depth. 0 is a pin that sticks in the land.
+    pole: f32 = 0.0
+    lit: f32 = 0.0
+    glow: f32 = 0.0
+    hit: Spring = Spring {}
+}
+
+/// A thing that is only to look at.
+@derive(Copy)
+struct Deco { name: u32, x: f32, y: f32, size: f32, flip: bool, layer: u32, land: i32 }
+/// One order for the computer that plays: see bot.blood.
+/// `side`: 0 is always, 1 is only for a round with all bells, and 2 is only for a round without them.
+struct Order { what: str, a: f32, b: f32, c: f32, side: u32 }
+/// A picture that helps.
+@derive(Copy)
+struct Sign { x: f32, y: f32, kind: u32 }
+
+struct Level {
+    n: u64 = 0
+    place: u32 = 1
+    name: str = ""
+    sx: f32 = 100.0
+    sy: f32 = 0.0
+    gx: f32 = 1000.0
+    gy: f32 = 0.0
+    /// The left and the right end, and the height from which the kitten falls.
+    x0: f32 = 0.0
+    x1: f32 = 2000.0
+    deep: f32 = 500.0
+    top: f32 = -900.0
+    /// The surface of the sea of wool, or 0.
+    sea: f32 = 0.0
+    /// The large pompom that rolls behind the kitten: where it starts, or 0, and where it stops.
+    roll: f32 = 0.0
+    roll_end: f32 = 0.0
+    /// How many stars must shine before the last door opens.
+    stars: u32 = 0
+    star_door: i32 = -1
+    lands: Vec<Land> = []
+    pins: Vec<Pin> = []
+    bells: Vec<(f32, f32)> = []
+    beads: Vec<(f32, f32)> = []
+    sheep: Vec<(f32, f32, i32)> = []
+    crabs: Vec<(f32, f32, f32, f32, i32)> = []
+    moths: Vec<(f32, f32)> = []
+    mice: Vec<(f32, f32, f32, f32, i32, f32)> = []
+    signs: Vec<Sign> = []
+    decos: Vec<Deco> = []
+    names: Vec<str> = []
+    orders: Vec<Order> = []
+}
+
+fn num(s: str) -> f32 { (std.num.parse_f64(s) catch { Malformed { .. } => 0.0 }).to_f32() }
+
+/// Read a level: each line has a word and numbers.
+fn Level.read(n: u64) -> Level needs { b2d.Host } fails { b2d.Error } {
+    let bytes = b2d.read_file("l${n + 1}.txt")?
+    let text = std.text.from_utf8(bytes) ?? ""
+    let l = Level { n }
+    for line in text.lines() {
+        let f = line.split(" ")
+        if f.len() < 2 { continue }
+        let v: [f32; 10] = [0.0; 10]
+        for i in 1..std.num.min(f.len(), 11) { v[i - 1] = num(f[i]) }
+        match f[0] {
+            "place" => { l.place = v[0].to_u32() }
+            "name" => { for i in 1..f.len() { if i > 1 { l.name.push(" ") }; l.name.push(f[i]) } }
+            "start" => { l.sx = v[0]; l.sy = v[1] }
+            "goal" => { l.gx = v[0]; l.gy = v[1] }
+            "ends" => { l.x0 = v[0]; l.x1 = v[1]; l.top = v[2]; l.deep = v[3] }
+            "sea" => { l.sea = v[0] }
+            "roll" => { l.roll = v[0]; l.roll_end = v[1] }
+            "stars" => { l.stars = v[0].to_u32(); l.star_door = v[1].to_i32() }
+            // land X LOW CLOTH SOFT LOOK TOPS...
+            "land" => {
+                let tops: Vec<f32> = []
+                for i in 6..f.len() { tops.push(num(f[i])) }
+                l.lands.push(Land { x: v[0], n: tops.len() - 1, tops: move tops, low: v[1], cloth: v[2].to_u32(), soft: v[3] > 0.5, look: v[4].to_u32() })
+            }
+            // move LAND HOW GX GY SECONDS PHASE
+            "move" => {
+                let i = v[0].to_u64()
+                l.lands[i].how = match v[1].to_u32() { 1 => .Loop, 2 => .Pull, 3 => .Loom, 4 => .Trip, 5 => .Sink, _ => .Still }
+                l.lands[i].gx = v[2]
+                l.lands[i].gy = v[3]
+                l.lands[i].secs = rk.max(0.1, v[4])
+                l.lands[i].phase = v[5]
+            }
+            // pin KIND X Y LAND WHO POLE
+            "pin" => {
+                let kind: Hook = match v[0].to_u32() { 1 => .Ring, 2 => .Button, 3 => .Star, _ => .Pin }
+                l.pins.push(Pin { kind, x: v[1], y: v[2], hx: v[1], hy: v[2], land: v[3].to_i32(), who: v[4].to_i32(), pole: v[5] })
+            }
+            "bell" => l.bells.push((v[0], v[1]))
+            "bead" => l.beads.push((v[0], v[1]))
+            "sheep" => l.sheep.push((v[0], v[1], v[2].to_i32()))
+            "crab" => l.crabs.push((v[0], v[1], v[2], v[3], v[4].to_i32()))
+            "moth" => l.moths.push((v[0], v[1]))
+            // mouse X Y FROM TO GIFT SIZE: a gift below 0 is a rain of beads, 0 and more is a land that opens.
+            "mouse" => l.mice.push((v[0], v[1], v[2], v[3], v[4].to_i32(), v[5]))
+            "sign" => l.signs.push(Sign { x: v[0], y: v[1], kind: v[2].to_u32() })
+            // deco NAME X Y SIZE FLIP LAYER LAND
+            "deco" => {
+                let at: u32 = l.names.len().to_u32()
+                for i in 0..l.names.len() { if l.names[i] == f[1] { at = i.to_u32() } }
+                if at.to_u64() == l.names.len() { l.names.push(f[1].clone()) }
+                l.decos.push(Deco { name: at, x: v[1], y: v[2], size: v[3], flip: v[4] > 0.5, layer: v[5].to_u32(), land: v[6].to_i32() })
+            }
+            // do SIDE WHAT A B C
+            "do" => l.orders.push(Order { what: f[2].clone(), a: v[2], b: v[3], c: v[4], side: v[0].to_u32() })
+            _ => {}
+        }
+    }
+    l
+}

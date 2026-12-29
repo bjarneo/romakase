@@ -1,0 +1,88 @@
+/// A plain picture with lines, for tests of the rules.
+namespace game
+
+fn plain_view(mut g: b2d.Game, w: World, v: rk.View, l: rk.Look) needs { b2d.Host } {
+    v.camera(mut g, w.cx, w.cy, 1.0, 0.0)
+    for q in w.lands {
+        g.color(col(if q.soft { 0xC79B6A } else { 0x7FA650 }))
+        for i in 0..q.n {
+            let x = q.x0() + i.to_f32() * COL
+            let (a, b) = (q.tops[i] + q.oy + q.sink.x, q.tops[i + 1] + q.oy + q.sink.x)
+            let u = rk.min(q.under(), w.cy + 700.0)
+            g.polygon([x, a, x + COL, b, x + COL, u, x, u])
+        }
+    }
+    if w.l.sea != 0.0 { g.color(col(0x3B7FD0)); g.rect(w.cx - 800.0, w.l.sea, 1600.0, 600.0) }
+    for i in 0..w.pins.len() {
+        let p = w.pins[i]
+        if !p.on { continue }
+        g.color(ink())
+        g.line_width(6.0)
+        if p.pole > 0.0 { g.line(p.x, p.y + 10.0, p.x, p.y + p.pole) }
+        if p.kind == .Ring { g.circle_line(p.x, p.y, 24.0) } else { g.color(col(if p.kind == .Button { 0xFFD23B } else { 0xE83F6F })); g.circle(p.x, p.y + 12.0, 13.0) }
+        if p.glow > 0.02 { g.color(col(0xFFFFFF).with_alpha(p.glow)); g.circle_line(p.x, p.y + 10.0, 34.0) }
+    }
+    for b in w.bells { if !b.got { g.color(col(0xFFD23B)); g.circle(b.x, b.y, 17.0) } }
+    for b in w.beads { if !b.got { g.color(col(0xFFFFFF)); g.circle(b.x, b.y, 7.0) } }
+    for s in w.sheep { g.color(col(0xFFFFFF)); g.ellipse(s.x, s.y - 34.0 * s.squash.x, 56.0, 34.0 * s.squash.x) }
+    for s in w.crabs { g.color(col(if s.state == 2 { 0x999999 } else if s.state == 1 { 0xFF2020 } else { 0xE07040 })); g.ellipse(s.x, s.y - 24.0, 40.0, 22.0) }
+    for s in w.moths { g.color(col(0xA080E0)); g.circle(s.x, s.y, 14.0) }
+    for s in w.mice { if s.state != 3 { g.color(col(0x707070)); g.ellipse(s.x, s.y - 16.0 * s.size, 26.0 * s.size, 16.0 * s.size) } }
+    if w.pom.on { g.color(col(0xFFB0C8)); g.circle(w.pom.x, w.pom.y, w.pom.r) }
+    g.line_width(7.0)
+    g.color(col(0xF0407A))
+    for s in w.y.spans { plain_rope(mut g, s.pts) }
+    if w.y.ball == .Fly || w.c.hang || (w.y.ball == .Hook && w.y.nodes.len() == 0) { plain_rope(mut g, w.y.line) }
+    if w.y.ball == .Back { plain_rope(mut g, w.y.tail) }
+    g.circle(w.y.x, w.y.y, 23.0 * w.y.size.x)
+    let c = w.c
+    g.push()
+    g.move_by(c.x, c.y)
+    g.turn(c.lean * c.face)
+    g.color(col(0xFF9A3C))
+    g.round_rect(-24.0, -TALL * c.squash, 48.0, TALL * c.squash, 16.0)
+    g.color(ink())
+    g.circle(c.face * 12.0, -TALL * 0.7, 5.0)
+    g.pop()
+    g.color(col(0xD04030))
+    g.circle(w.bird.x, w.bird.y, 12.0)
+    g.color(col(0xB08040))
+    g.rect_line(w.l.gx - 50.0, w.l.gy - 60.0, 100.0, 60.0, 10.0)
+    v.hud(mut g)
+    rk.words(mut g, l, "bells ${w.bell_bits()}  beads ${w.got}  order ${w.bot.i}  falls ${w.falls}  t ${w.t.to_u32()}", 20.0, 30.0, 26.0, white(), .Left)
+}
+fn plain_rope(mut g: b2d.Game, p: Vec<Pt>) needs { b2d.Host } { if p.len() > 1 { for i in 1..p.len() { g.line(p[i - 1].x, p[i - 1].y, p[i].x, p[i].y) } } }
+
+/// All poses of the kitten in rows.
+fn cats(mut g: b2d.Game, a: Art, v: rk.View, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    g.color(col(0xBFD8C0))
+    g.rect(0.0, 0.0, v.w, v.h)
+    for i in 0..15u64 {
+        let p = Pose { x: 130.0 + (i % 5).to_f32() * 250.0, y: 215.0 + (i / 5).to_f32() * 235.0, size: 2.0, t: t + i.to_f32(), shut: i == 9 }
+        g.color(ink().with_alpha(0.3))
+        g.rect(p.x - 100.0, p.y, 200.0, 2.0)
+        match i {
+            1 => { p.run = 1.0; p.step = t * 11.0; p.lean = 0.1; p.vx = 345.0 }
+            2 => { p.air = true; p.vy = -600.0; p.vx = 300.0; p.lean = -0.25; p.squash = 1.1 }
+            3 => { p.air = true; p.vy = 660.0; p.vx = 300.0; p.lean = 0.25 }
+            4 => { p.hang = true; p.lean = 0.4 * sin(t * 3.0) }
+            5 => { p.pull = 1.0; p.lean = -0.24 }
+            6 => { p.sit = 1.0 }
+            7 => { p.toss = std.f32.fract(t) }
+            8 => { p.dance = 1.0; p.glad = 1.0 }
+            10 => { p.hurt = 1.0; p.air = true }
+            11 => { p.carried = true }
+            12 => { p.thread = true; p.run = 0.6; p.step = t * 8.0 }
+            _ => {}
+        }
+        if i > 4 { p.hat = (i % 8).to_i32(); p.scarf = ((i + 3) % 8).to_i32() }
+        a.cat.draw_cat(mut g, p)
+        g.color(white())
+        if i < 2 { rk.put_with(mut g, a.cat.ball, p.x + 82.0, p.y - 46.0, t * 3.0, 1.9, 1.9) }
+    }
+    a.cat.draw_bird(mut g, Bird { t, flap: t * 14.0 }, v.w - 60.0, 70.0, 2.0)
+    let line: Vec<Pt> = []
+    for i in 0..30u32 { let x = 60.0 + i.to_f32() * 24.0; let y = 40.0 + 24.0 * sin(i.to_f32() * 0.4); line.push(Pt { x, y, px: x, py: y }) }
+    rope(mut g, a.cat.thread, places(line), 1.0, white())
+}

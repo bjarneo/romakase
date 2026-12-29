@@ -1,0 +1,105 @@
+/// The blanket: each level is one patch of it. The kitten jumps from patch to patch.
+namespace game
+
+const ICONS: [str; 16] = ["pin", "sheep", "button", "mouse", "ring", "hang_sock", "loom_bed", "pompom", "sail", "hang_fish", "crab", "whale", "star_on", "moth_wing", "hang_moon", "basket"]
+
+struct Blanket { at: u64, t: f32, jump: f32, from: u64, no: f32, menu_age: f32, fresh: u64 }
+fn Blanket.new(at: u64, fresh: u64) -> Blanket { Blanket { at, t: 0.0, jump: 1.0, from: at, no: 0.0, menu_age: 0.0, fresh } }
+
+/// The middle of a patch.
+fn patch(v: rk.View, i: u64) -> (f32, f32) { (v.w * 0.5 + ((i % 4).to_f32() - 1.5) * 152.0, v.h * 0.5 + 6.0 + ((i / 4).to_f32() - 1.5) * 126.0) }
+
+/// Returns the level that he starts.
+fn Blanket.update(mut m: Blanket, g: b2d.Game, b: Book, v: rk.View, h: rk.Hand, dt: f32, mut out: Vec<Did>) -> Option<u64> needs { b2d.Host } {
+    m.t += dt
+    m.jump = rk.min(1.0, m.jump + dt * 3.6)
+    m.no = rk.max(0.0, m.no - dt)
+    let to = m.at
+    if h.step_x > 0 { to = if m.at + 1 < LEVELS { m.at + 1 } else { m.at } }
+    if h.step_x < 0 && m.at > 0 { to = m.at - 1 }
+    if h.step_y > 0 && m.at + 4 < LEVELS { to = m.at + 4 }
+    if h.step_y < 0 && m.at >= 4 { to = m.at - 4 }
+    let start = h.a_hit && m.t > 0.35
+    if g.mouse_pressed(.Left) {
+        let p = g.mouse()
+        for i in 0..LEVELS { let (x, y) = patch(v, i); if abs(p.x / v.s - x) < 70.0 && abs(p.y / v.s - y) < 58.0 { if i == m.at { start = true } else { to = i } } }
+    }
+    if to != m.at {
+        if b.open(to) { m.from = m.at; m.at = to; m.jump = 0.0; out.push(.Jump) } else { m.no = 0.35; out.push(.Bump) }
+    }
+    if start { out.push(.Hook); return .Some(m.at) }
+    .None
+}
+fn Blanket.draw(m: Blanket, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, b: Book, keys: Keys) needs { b2d.Host } {
+    v.hud(mut g)
+    let (cx, cy) = (v.w * 0.5, v.h * 0.5 + 6.0)
+    soft(mut g, a, cx - 318.0, cy - 268.0, 636.0, 536.0, col(0xF6B8C6), col(0xFFF6E8))
+    for i in 0..LEVELS {
+        let (x, y) = patch(v, i)
+        let open = b.open(i)
+        let here = i == m.at
+        // The new patch grows on the blanket.
+        let k = if i == m.fresh && open { rk.pop((m.t - 0.5) * 2.0) } else { 1.0 }
+        let wave = sin(m.t * 1.8 + i.to_f32() * 0.7) * 0.012
+        g.push()
+        g.move_by(x + (if here && m.no > 0.0 { sin(m.no * 60.0) * 5.0 } else { 0.0 }), y)
+        g.turn(wave)
+        g.color(white())
+        if k < 1.0 || !open { rk.put(mut g, a.ui("patch_0"), 0.0, 0.0) }
+        if open {
+            g.scale(k * (if here { 1.08 } else { 1.0 }), k * (if here { 1.08 } else { 1.0 }))
+            rk.put(mut g, a.ui("patch_${i / 4 + 1}"), 0.0, 0.0)
+            icon(mut g, a, i, m.t)
+            for q in 0..3u32 { small_bell(mut g, a, (q.to_f32() - 1.0) * 25.0, 45.0, 0.62, b.found[i] & (1 << q) != 0) }
+            if b.bows & (1 << i.to_u32()) != 0 { g.color(white()); rk.put_with(mut g, a.thing("bow"), 50.0, -40.0, 0.2, 1.0, 1.0) }
+        } else { rk.put_with(mut g, a.ui("padlock"), 0.0, -4.0, if m.no > 0.0 && i == m.at + 1 { sin(m.no * 50.0) * 0.2 } else { 0.0 }, 1.0, 1.0) }
+        g.pop()
+    }
+    // The kitten.
+    let (x0, y0) = patch(v, m.from)
+    let (x1, y1) = patch(v, m.at)
+    let e = rk.smooth(m.jump)
+    let air = m.jump < 1.0
+    let p = Pose { x: rk.mix(x0, x1, e) - 40.0, y: rk.mix(y0, y1, e) + 34.0 - 150.0 * e * (1.0 - e), size: 0.78, t: m.t, face: if x1 < x0 { -1.0 } else { 1.0 }, hat: b.hat, scarf: b.scarf, air, vy: (m.jump - 0.5) * 700.0, sit: if air { 0.0 } else { part_of(m.jump + m.t, 1.0, 4.0) } }
+    a.cat.draw_cat(mut g, p)
+    g.color(white())
+    rk.put_with(mut g, a.cat.ball, p.x + 22.0 * p.face, p.y - 12.0, m.t * 0.2, 0.62, 0.62)
+    // Its name, and what he has.
+    let line = "${m.at + 1}  ${a.names[m.at]}"
+    rk.words(mut g, l, line, cx, 44.0, 44.0, col(0xFFF3DC), .Middle)
+    small_bell(mut g, a, v.w - 132.0, 46.0, 1.3, true)
+    rk.words(mut g, l, "${b.bells()}", v.w - 102.0, 44.0, 36.0, white(), .Left)
+    rk.help(mut g, l, v, [keys.a.clone(), "Play", keys.b.clone(), "Back"])
+}
+/// The small picture on a patch.
+fn icon(mut g: b2d.Game, a: Art, i: u64, t: f32) needs { b2d.Host } {
+    let n = ICONS[i]
+    let p = if n.starts_with("hang") { a.plant(n) } else { a.thing(n) }
+    // Each picture gets the same room.
+    let k = rk.min(60.0 / p.w, 50.0 / p.h) * (if i == 11 || i == 6 { 1.15 } else { 1.0 })
+    let turn = sin(t * 2.0 + i.to_f32()) * 0.07
+    g.color(white())
+    if n == "moth_wing" {
+        rk.put_with(mut g, p, -3.0, -4.0, 0.0, 1.0, 1.0)
+        rk.put_with(mut g, p, 3.0, -4.0, 0.0, -1.0, 1.0)
+        rk.put(mut g, a.thing("moth"), 0.0, -4.0)
+        return
+    }
+    if n == "sheep" {
+        for q in [-14.0f32, 12.0] { rk.put_with(mut g, a.thing("sheep_leg"), q, 13.0, 0.0, 0.55, 0.55) }
+        rk.put_with(mut g, p, 0.0, 14.0, 0.0, 0.55, 0.55)
+        rk.put_with(mut g, a.thing("sheep_head"), 27.0, 1.0, 0.0, 0.55, 0.55)
+        rk.put_with(mut g, a.thing("lid"), 30.0, 2.0, 0.0, 0.55, 0.55)
+        return
+    }
+    if n == "crab" {
+        for s in [-1.0f32, 1.0] { rk.put_with(mut g, a.thing("blade"), s * 26.0, -14.0, s * 0.3 - 0.25, 0.6, 0.6); rk.put_with(mut g, a.thing("blade"), s * 26.0, -14.0, s * 0.3 + 0.25, -0.6, 0.6) }
+        for s in [-1.0f32, 1.0] { rk.put_with(mut g, a.thing("stalk_eye"), s * 9.0, -16.0, s * 0.12, 0.8, 0.8) }
+    }
+    g.push()
+    g.move_by(0.0, -5.0)
+    g.turn(turn)
+    // The middle of the picture, not its foot.
+    g.place(p.image.anchored(0.5, 0.5), b2d.Place { x: 0.0, y: 0.0, sx: p.k * k, sy: p.k * k })
+    g.pop()
+}

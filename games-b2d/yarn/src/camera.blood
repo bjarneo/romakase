@@ -1,0 +1,104 @@
+/// The camera. The levels are made for a picture of 1280 x 720 units, the "eye". The aim uses the eye on every screen,
+/// so that each level is the same everywhere. A narrow screen, such as 640x480, shows only a part of the eye.
+/// The real picture moves in the eye, so that it shows the kitten and the pin that comes next.
+namespace game
+
+const EYE_W: f32 = 1280.0
+const EYE_H: f32 = 720.0
+
+/// Whether a place is at a height that can be the next aim. To the side the reach of the ball is the limit.
+fn World.in_eye(w: World, y: f32) -> bool { abs(y - w.eye_y) <= EYE_H * 0.5 + 10.0 }
+/// Whether the player really sees a place, with some units around it.
+fn World.shown(w: World, x: f32, y: f32, edge: f32) -> bool { abs(x - w.cx) <= w.vw * 0.5 - edge && abs(y - w.cy) <= w.vh * 0.5 - edge }
+
+/// Keep a picture of the size `wide` x `high` in the level.
+fn World.fence(w: World, x: f32, y: f32, wide: f32, high: f32) -> (f32, f32) {
+    // At the end the kitten stands near the border: a narrow picture may go over it, so that he is not cut.
+    let over = if w.c.life == .Won && wide < EYE_W { 90.0 * rk.smooth(rk.min(1.0, w.over)) } else { 0.0f32 }
+    let fx = if w.l.x1 - w.l.x0 < wide { (w.l.x0 + w.l.x1) * 0.5 } else { rk.clamp(x, w.l.x0 + wide * 0.5, w.l.x1 - wide * 0.5 + over) }
+    let fy = rk.max(y, w.l.top + high * 0.5)
+    let low = (if w.l.sea != 0.0 { w.l.sea + 250.0 } else { w.l.deep + 60.0 }) - high * 0.5
+    (fx, rk.min(fy, low))
+}
+
+/// The eye: ahead of the kitten, and calm in its height.
+fn World.film(mut w: World, dt: f32) {
+    let c = w.c
+    let ahead = c.face * 105.0
+    if c.life == .Carried { ahead = 0.0 }
+    if w.pom.on && !w.pom.sleeps { ahead = 60.0 }
+    // At the end he dances beside the card.
+    if c.life == .Won && w.over > 0.9 { ahead = -345.0 }
+    w.look += (ahead - w.look) * rk.ease(2.4, dt)
+    let tx = c.x + w.look
+    if c.hang && w.y.to >= 0 { let p = w.pins[w.y.to.to_u64()]; tx = rk.mix(c.x, p.x, 0.55) + w.look * 0.6 }
+    // It follows the ground, and the air only when he goes far up or down.
+    let gy = if c.on != .Air { c.y } else { w.ground_y }
+    if c.y < w.ground_y - 190.0 { gy = c.y + 190.0 }
+    if c.y > w.ground_y + 20.0 { gy = c.y - 20.0 }
+    if c.hang { gy = rk.min(c.y + 60.0, w.pins[w.y.to.to_u64()].y + 330.0) }
+    if c.life == .Down { gy = w.ground_y }
+    w.ground_y += (gy - w.ground_y) * rk.ease(if c.on != .Air { 7.0 } else { 10.0 }, dt)
+    w.eye_x += (tx - w.eye_x) * rk.ease(7.5, dt)
+    w.eye_y += (w.ground_y - 105.0 - w.eye_y) * rk.ease(6.5, dt)
+    let (ex, ey) = w.fence(w.eye_x, w.eye_y, EYE_W, EYE_H)
+    w.eye_x = ex
+    w.eye_y = ey
+    w.frame(dt)
+}
+
+/// One step of a soft move to `to` without a swing at the end. It returns the place and the speed.
+fn glide(x: f32, v: f32, to: f32, quick: f32, dt: f32) -> (f32, f32) {
+    let d = x - to
+    let u = (v + quick * d) * dt
+    let e = std.f32.exp(-quick * dt)
+    (to + (d + u) * e, (v - quick * u) * e)
+}
+/// The real picture: it moves in the eye to what the player must see.
+fn World.frame(mut w: World, dt: f32) {
+    let c = w.c
+    let (half, tall) = (w.vw * 0.5, w.vh * 0.5)
+    let calm = c.life == .Play && !(w.pom.on && !w.pom.sleeps)
+    // The ground on both sides, when he stands: -1 and 1 say that it ends there, and `deep` is the lower ground.
+    let (end, deep): (f32, f32) = (0.0, -1.0e9)
+    if c.grounded() && c.life == .Play {
+        for s in [-1.0f32, 1.0] {
+            // When he runs, look at the place where he is soon.
+            let x = c.x + s * 120.0 + (if s * c.vx > 0.0 { c.vx * 0.4 } else { 0.0 })
+            // A land that moves, such as the whale, is not the ground: he must see where it goes.
+            if w.floor(x, c.y - 130.0, c.y + 130.0) is .Some(q) { if q.on != .Land || q.at == c.at || !w.lands[q.at.to_u64()].dyn() { continue } }
+            end += s
+            if w.floor(x, c.y + 130.0, c.y + 540.0) is .Some(q) { deep = rk.max(deep, q.y) }
+        }
+    }
+    // On a pin or a shelf he can go straight down.
+    if c.life == .Play && (c.on == .Pin || c.on == .Land && c.at >= 0 && w.lands[c.at.to_u64()].soft) { if w.floor(c.x, c.y + 130.0, c.y + 540.0) is .Some(q) { deep = rk.max(deep, q.y) } }
+    // While he falls, the place below him.
+    if c.on == .Air && !c.hang && c.vy > 0.0 && c.life == .Play { if w.floor(c.x + c.vx * 0.3, c.y, c.y + 540.0) is .Some(q) { deep = q.y } }
+    // A narrow picture looks further ahead: most of all while he swings, and over a gap when he waits at its edge.
+    let ahead = if c.life == .Carried { sign(w.bx - c.sx) * 0.6 } else if !calm { 0.0 } else if c.hang { c.face * 0.95 } else if end != 0.0 && abs(c.vx) < 40.0 { end * 0.7 } else { c.face * 0.5 }
+    w.lead += (ahead - w.lead) * rk.ease(if c.hang { 1.3 } else { 2.2 }, dt)
+    let (x, y) = (w.eye_x + w.lead * rk.max(0.0, EYE_W * 0.5 - half), w.eye_y)
+    // From a high place he sees where he lands.
+    if deep > -1.0e8 { y = rk.min(rk.max(y, deep - tall + 46.0), c.y + tall - 150.0) }
+    let next = if w.y.want >= 0 { w.y.want } else if w.y.ball == .Fly || w.y.ball == .Hook { w.y.to } else { -1 }
+    if c.life == .Play && next >= 0 {
+        let p = w.pins[next.to_u64()]
+        x = rk.clamp(x, p.x - half + 64.0, p.x + half - 64.0)
+        y = rk.clamp(y, p.y - tall + 56.0, p.y + tall - 56.0)
+        // The kitten is more important than the pin.
+        y = rk.clamp(y, c.y - tall + 70.0, c.y + tall - 130.0)
+    }
+    if c.life != .Down { x = rk.clamp(x, c.x - half + 120.0, c.x + half - 120.0) }
+    let (fx, fy) = w.fence(x, y, w.vw, w.vh)
+    // The picture starts and stops softly.
+    let (px, vx) = glide(w.pan_x, w.pan_vx, fx - w.eye_x, if c.hang { 5.0 } else { 9.0 }, dt)
+    let (py, vy) = glide(w.pan_y, w.pan_vy, fy - w.eye_y, 8.0, dt)
+    w.pan_x = px
+    w.pan_vx = vx
+    w.pan_y = py
+    w.pan_vy = vy
+    let (cx, cy) = w.fence(w.eye_x + w.pan_x, w.eye_y + w.pan_y, w.vw, w.vh)
+    w.cx = if c.life == .Play { rk.clamp(cx, c.x - half + 50.0, c.x + half - 50.0) } else { cx }
+    w.cy = cy
+}
