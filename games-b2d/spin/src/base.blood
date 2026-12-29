@@ -1,0 +1,38 @@
+/// Small helpers for the whole game, and what happens in a room: sounds and small pictures follow from it.
+namespace game
+
+const DT: f32 = 0.016666668
+const PI: f32 = 3.1415927
+const LEVELS: u64 = 24
+
+fn abs(x: f32) -> f32 { std.f32.abs(x) }
+fn sin(x: f32) -> f32 { std.f32.sin(x) }
+fn cos(x: f32) -> f32 { std.f32.cos(x) }
+fn floor(x: f32) -> f32 { std.f32.floor(x) }
+fn far(x: f32, y: f32) -> f32 { std.f32.hypot(x, y) }
+fn sign(x: f32) -> f32 { if x < 0.0 { -1.0 } else { 1.0 } }
+fn col(c: u32) -> b2d.Color { b2d.hex(c) }
+fn cell(x: f32) -> i32 { floor(x).to_i32() }
+/// Move a number to another one, at most `by` far.
+fn near_to(x: f32, to: f32, by: f32) -> f32 { if x < to { rk.min(to, x + by) } else { rk.max(to, x - by) } }
+fn whole(s: str) -> u32 { number(s).to_u32() }
+fn number(s: str) -> f32 { (std.num.parse_f64(s) catch { Malformed { .. } => 0.0 }).to_f32() }
+fn word(s: str, i: u64, other: u32) -> u32 {
+    let f = s.split(" ")
+    if i < f.len() { whole(f[i]) } else { other }
+}
+/// A number from 0 to 1 that is always the same for the same place.
+fn luck(a: i32, b: i32, seed: i32) -> f32 {
+    let k = std.f32.fract(sin(a.to_f32() * 127.1 + b.to_f32() * 311.7 + seed.to_f32() * 74.7) * 43758.547)
+    if k < 0.0 { k + 1.0 } else { k }
+}
+
+/// What happened in the room in this step.
+@derive(Copy, Eq)
+enum What {
+    Jump, Land, Step, Bump, Turn, TurnEnd, NoTurn, Coin, Friend, Open, Win, Peg, Thud, Push, Click, Flap, Splash, Stroke
+    Sleepy, Asleep, Wake, Zip, ZipEnd, Lamp, Nibble, Eaten, Blow, Ride, Pop, Snap, Fling, Magnet, Clunk, Tap, Tick, Again, Drip, Swish
+}
+/// Where it happened, in cells, and how strong it was.
+@derive(Copy)
+struct Ev { what: What, x: f32, y: f32, k: f32 }

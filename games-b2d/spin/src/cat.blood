@@ -1,0 +1,65 @@
+/// The cat behind the glass. It follows the sock with its eyes, and it turns its head with the drum.
+namespace game
+
+@derive(Copy)
+struct Cat { x: Spring, y: Spring, tilt: Spring, open: f32, wide: f32, blink: f32, glad: f32, ear: f32, bored: f32, paw: f32, side: f32, age: f32 }
+fn Cat.new() -> Cat {
+    let zero = Spring { x: 0.0, v: 0.0 }
+    Cat { x: zero, y: Spring { x: 60.0, v: 0.0 }, tilt: zero, open: 0.0, wide: 0.0, blink: 2.0, glad: 0.0, ear: 0.0, bored: 0.0, paw: 0.0, side: 1.0, age: 0.0 }
+}
+/// `x` and `y` are where the sock is: -1 to 1 over the drum. `turn` is how far the picture still has to turn.
+fn Cat.update(mut c: Cat, dt: f32, x: f32, y: f32, turn: f32, moves: bool) {
+    c.age += dt
+    c.x.go(x * 62.0, 26.0, 9.0, dt)
+    c.y.go(66.0 + y * 34.0, 26.0, 9.0, dt)
+    c.tilt.go(x * 0.12 - turn * 0.26, 60.0, 9.0, dt)
+    if moves { c.bored = 0.0 } else { c.bored += dt }
+    c.blink -= dt
+    if c.blink < 0.0 { c.blink = 2.4 + luck((c.age * 60.0).to_i32(), 4, 3) * 3.0; c.ear = 0.4 }
+    c.ear = rk.max(0.0, c.ear - dt)
+    c.open = rk.max(0.0, c.open - dt)
+    c.wide = rk.max(0.0, c.wide - dt)
+    c.glad = rk.max(0.0, c.glad - dt)
+    c.paw = rk.max(0.0, c.paw - dt)
+}
+fn Cat.wonder(mut c: Cat, s: f32) { c.wide = rk.max(c.wide, s); c.bored = 0.0 }
+/// The cat puts a paw on the glass beside the sock.
+fn Cat.pat(mut c: Cat, side: f32) { c.paw = 1.1; c.side = side; c.wonder(1.2) }
+fn Cat.draw(c: Cat, mut g: b2d.Game, a: Art, x: f32, y: f32, k: f32, look_x: f32, look_y: f32, tint: b2d.Color) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    g.color(tint)
+    let sleeps = c.bored > 14.0
+    let breath = sin(c.age * 1.6) * 3.0
+    rk.put_with(mut g, a.cat_tail, 96.0 + c.x.x * 0.3, 214.0, sin(c.age * 1.9) * 0.2 + 0.25, 1.0, 1.0)
+    rk.put_with(mut g, a.cat_body, c.x.x * 0.4, 118.0 - breath, 0.0, 1.0, 1.0)
+    g.push()
+    g.move_by(c.x.x, c.y.x + breath + (if sleeps { 34.0 } else { 0.0 }))
+    g.turn(c.tilt.x + (if sleeps { 0.1 } else { 0.0 }))
+    let flick: f32 = if c.ear > 0.0 { sin(c.ear * 40.0) * 0.12 } else { 0.0 }
+    rk.put_with(mut g, a.cat_ear, -66.0, -58.0, -0.32 + flick, 1.0, 1.0)
+    rk.put_with(mut g, a.cat_ear, 66.0, -58.0, 0.32, -1.0, 1.0)
+    rk.put(mut g, a.cat_head, 0.0, 0.0)
+    for s in [-1.0f32, 1.0] {
+        let ex = s * 45.0
+        if c.glad > 0.0 { rk.put(mut g, a.cat_glad, ex, -8.0) } else if sleeps || c.blink < 0.14 { rk.put(mut g, a.cat_shut, ex, -8.0) } else {
+            // The eyes shine at night, so they keep their own colour.
+            g.color(tint.mix(col(0xFFFFFF), 0.7))
+            rk.put(mut g, a.cat_eye, ex, -8.0)
+            rk.put(mut g, if c.wide > 0.0 { a.cat_big } else { a.cat_pupil }, ex + rk.clamp(look_x, -1.0, 1.0) * 10.0, -8.0 + rk.clamp(look_y, -1.0, 1.0) * 8.0)
+            g.color(tint)
+            if c.bored > 9.0 { rk.put_with(mut g, a.cat_lid, ex, -13.0, 0.0, 0.92, 0.75) }
+        }
+    }
+    rk.put(mut g, if c.open > 0.0 { a.cat_open } else { a.cat_smile }, 0.0, 0.0)
+    g.pop()
+    // The paws hold the window sill, and one of them touches the glass.
+    for s in [-1.0f32, 1.0] {
+        let up = if s == c.side { rk.smooth(rk.min(1.0, rk.min(c.paw * 5.0, (1.1 - c.paw) * 6.0))) } else { 0.0 }
+        let px = c.x.x * 0.5 + s * (92.0 + up * 34.0)
+        if up > 0.05 { rk.put_with(mut g, a.cat_pads, px, 158.0 - up * 120.0, s * 0.16 * up, 1.0, 1.0 + up * 0.3) } else { rk.put(mut g, a.cat_paw, px, 176.0) }
+    }
+    g.pop()
+    g.color(col(0xFFFFFF))
+}

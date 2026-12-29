@@ -1,0 +1,341 @@
+/// The things of the washing machine: buttons, coins, zips, bubbles, pegs that snap, lamps, moths and magnets.
+namespace game
+
+const BUBBLE_UP: f32 = 2.1
+const BUBBLE_EVERY: f32 = 2.6
+
+// ---------------------------------------------------------------------------------------------- buttons
+
+/// The sock walks against a button. Returns whether it moves.
+fn World.push_btn(mut w: World, h: Hero, s: f32) -> bool {
+    for i in 0..w.btns.len() {
+        let b = w.btns[i]
+        let gap = (b.x - h.x) * s - 0.5 - HW
+        if abs(b.y - h.y) > 0.6 || gap < -0.05 || gap > 0.08 { continue }
+        if b.slides { return true }
+        if b.held || !b.rest || b.on_head { return false }
+        if h.push < 0.1 { return true }
+        let to = b.x + s
+        if w.full(cell(to), cell(b.y)) { return false }
+        b.to = to
+        b.slides = true
+        w.btns[i] = b
+        w.tell(.Push, b.x, b.y, 1.0)
+        return true
+    }
+    false
+}
+fn World.move_btns(mut w: World, dt: f32) {
+    // The lowest one moves first, so that a pile falls together.
+    let order: Vec<u64> = []
+    for i in 0..w.btns.len() { order.push(i) }
+    for a in 1..order.len() {
+        let k = a
+        while k > 0 && w.btns[order[k]].y > w.btns[order[k - 1]].y { let q = order[k]; order[k] = order[k - 1]; order[k - 1] = q; k -= 1 }
+    }
+    let gone: i32 = -1
+    for i in order {
+        let b = w.btns[i]
+        b.jolt = rk.max(0.0, b.jolt - dt * 3.0)
+        if b.slides {
+            b.x = near_to(b.x, b.to, 3.4 * dt)
+            if b.x == b.to { b.slides = false }
+            b.rest = false
+            w.btns[i] = b
+        } else if b.metal && w.beam(b) is .Some(m) {
+            w.pulled(i, m, dt)
+        } else {
+            b.held = false
+            let (low, head) = w.btn_floor(i)
+            b.v = rk.min(FALL, b.v + PULL * dt)
+            let y = b.y + b.v * dt
+            if y >= low - EDGE {
+                if b.v > 3.0 { b.jolt = 1.0; w.tell(.Thud, b.x, b.y + 0.5, rk.clamp(b.v / FALL, 0.2, 1.0)) }
+                b.y = low
+                b.v = 0.0
+                b.rest = true
+                b.on_head = head
+            } else { b.y = y; b.rest = false; b.on_head = false }
+            w.btns[i] = b
+        }
+        // A buttonhole catches a button that comes over it.
+        for k in 0..w.holes.len() {
+            let q = w.holes[k]
+            if !q.full && gone < 0 && far(q.x - w.btns[i].x, q.y - w.btns[i].y) < 0.3 {
+                w.holes[k] = Hole { full: true, age: 0.0, color: if b.metal { 4 } else { b.color }, ..q }
+                w.tell(.Click, q.x, q.y, 1.0)
+                gone = i.to_i32()
+            }
+        }
+    }
+    if gone >= 0 { let k = 0i32; w.btns.retain({ (q) -> bool => { k += 1; k - 1 != gone } }) }
+    for i in 0..w.holes.len() { w.holes[i].age += dt }
+    // The flaps of a group open when each of its holes has a button.
+    for group in 0..2u32 {
+        let (all, some) = (true, false)
+        for q in w.holes { if q.group == group { some = true; if !q.full || q.age < 0.25 { all = false } } }
+        if !some || !all { continue }
+        let k = group.to_u64()
+        if w.flap[k] == 0.0 {
+            for i in 0..w.cells.len() { if w.cells[i] == FLAP_A + group.to_u8() { w.cells[i] = AIR } }
+            w.calm = false
+            w.tell(.Flap, w.h.x, w.h.y, 1.0)
+        }
+        w.flap[k] = rk.min(1.0, w.flap[k] + dt * 2.5)
+    }
+}
+/// How low a button can fall: the ground, another button, or the head of the sock.
+fn World.btn_floor(w: World, i: u64) -> (f32, bool) {
+    let b = w.btns[i]
+    let c = cell(b.x)
+    let row = cell(b.y)
+    while row < w.n && !w.solid(c, row + 1) { row += 1 }
+    let low = row.to_f32() + 0.5
+    for k in 0..w.btns.len() {
+        let o = w.btns[k]
+        if k != i && abs(o.x - b.x) < 0.95 && o.y > b.y + 0.3 { low = rk.min(low, o.y - 1.0) }
+    }
+    let h = w.h
+    if h.mode != .Asleep && abs(h.x - b.x) < 0.5 + HW - 0.05 && h.y - HH > b.y + 0.3 {
+        let on = h.y - HH - 0.5
+        if on < low - 0.02 { return (rk.max(b.y, on), true) }
+    }
+    (rk.max(b.y, low), false)
+}
+/// The magnet that pulls this button now.
+fn World.beam(w: World, b: Btn) -> Option<Magnet> {
+    if !w.pull { return .None }
+    for m in w.magnets {
+        let (dx, dy) = step_of(m.d)
+        let (ox, oy) = (b.x - m.x, b.y - m.y)
+        if abs(ox * dy - oy * dx) > 0.3 { continue }
+        let long = ox * dx + oy * dy
+        if long < 0.6 { continue }
+        let clear = true
+        let k: f32 = 1.0
+        while k < long - 0.4 { if w.solid(cell(m.x + dx * k), cell(m.y + dy * k)) { clear = false; break }; k += 1.0 }
+        if clear { return .Some(m) }
+    }
+    .None
+}
+fn World.pulled(mut w: World, i: u64, m: Magnet, dt: f32) {
+    let b = w.btns[i]
+    let (dx, dy) = step_of(m.d)
+    if !b.held { b.held = true; b.v = 0.0; w.tell(.Magnet, b.x, b.y, 1.0) }
+    // It comes to the line first, and then along it to the magnet.
+    if dx != 0.0 { b.y = near_to(b.y, m.y, 5.0 * dt) } else { b.x = near_to(b.x, m.x, 5.0 * dt) }
+    b.v = rk.min(9.0, b.v + 26.0 * dt)
+    let go = b.v * dt
+    let long = (b.x - m.x) * dx + (b.y - m.y) * dy
+    let stop: f32 = 1.0
+    for k in 0..w.btns.len() {
+        let o = w.btns[k]
+        let far_o = (o.x - m.x) * dx + (o.y - m.y) * dy
+        if k != i && abs((o.x - m.x) * dy - (o.y - m.y) * dx) < 0.9 && far_o < long && far_o > 0.0 { stop = rk.max(stop, far_o + 1.0) }
+    }
+    let h = w.h
+    let far_h = (h.x - m.x) * dx + (h.y - m.y) * dy
+    if abs((h.x - m.x) * dy - (h.y - m.y) * dx) < 0.9 && far_h < long && far_h > 0.0 { stop = rk.max(stop, far_h + 0.5 + (if dx != 0.0 { HW } else { HH })) }
+    let to = rk.max(rk.min(long, stop), long - go)
+    if long > stop + 0.01 && to <= stop + 0.001 { w.tell(.Clunk, b.x, b.y, 1.0); b.jolt = 1.0 }
+    if to <= stop + 0.001 { b.v = 0.0 }
+    b.rest = to <= stop + 0.001
+    b.x += dx * (to - long)
+    b.y += dy * (to - long)
+    b.to = b.x
+    b.on_head = false
+    w.btns[i] = b
+}
+
+fn World.move_coins(mut w: World, dt: f32) {
+    for i in 0..w.coins.len() {
+        let c = w.coins[i]
+        if c.taken { continue }
+        let row = cell(c.y)
+        let x = cell(c.x)
+        while row < w.n && !w.solid(x, row + 1) { row += 1 }
+        let low = row.to_f32() + 0.5
+        for b in w.btns { if abs(b.x - c.x) < 0.6 && b.y > c.y + 0.5 { low = rk.min(low, b.y - 1.0) } }
+        if c.y < low - 0.001 {
+            c.v = rk.min(FALL, c.v + PULL * 0.9 * dt)
+            c.y = rk.min(low, c.y + c.v * dt)
+            if c.y >= low - 0.001 { if c.v > 3.0 { w.tell(.Clunk, c.x, c.y, 0.25) }; c.v = 0.0 }
+            w.coins[i] = c
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- zips
+
+/// Pull the slider of a zip a little. The cells behind it open.
+fn World.pull_zip(mut w: World, i: u64, by: f32) {
+    let z = w.zips[i]
+    let was = floor(z.at * 5.0)
+    z.at = rk.min(z.long.to_f32(), z.at + by)
+    let (dx, dy) = step_of(z.d)
+    if floor(z.at * 5.0) != was { w.tell(.Zip, z.x + dx * z.at, z.y + dy * z.at, z.at / z.long.to_f32()) }
+    while z.open < z.long && z.at >= z.open.to_f32() + 0.7 {
+        let k = z.open.to_f32() + 0.5
+        w.set(z.x + dx * k, z.y + dy * k, AIR)
+        z.open += 1
+        w.calm = false
+    }
+    if z.open >= z.long && z.at >= z.long.to_f32() - 0.01 { z.done = true; w.tell(.ZipEnd, z.x + dx * z.at, z.y + dy * z.at, 1.0) }
+    w.zips[i] = z
+}
+fn World.move_zips(mut w: World, dt: f32, hand: rk.Hand) {
+    let h = w.h
+    if h.mode != .Walk || hand.b { return }
+    for i in 0..w.zips.len() {
+        let z = w.zips[i]
+        if z.done { continue }
+        let (dx, dy) = step_of(z.d)
+        let (sx, sy) = (z.x + dx * z.at, z.y + dy * z.at)
+        if dx != 0.0 {
+            // It walks over the zip, or under it, and takes the slider with it.
+            let along = (h.x - z.x) * dx
+            if abs(h.y - z.y) < 1.15 && along > z.at - 0.15 && along < z.at + 0.55 && hand.x * dx > 0.3 { w.pull_zip(i, rk.min(SPEED * dt, along - z.at + 0.02)) }
+        } else if dy > 0.0 {
+            // It hangs on the slider, and its weight pulls it down.
+            if abs(h.x - z.x) < 1.0 && abs(h.y - sy) < 0.6 && h.vy > -1.0 { w.h.mode = .Slide; w.h.age = 0.0; w.h.on = i.to_i32(); w.h.vx = 0.0; w.h.vy = 0.0; w.h.ground = false; return }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the rest
+
+fn World.move_things(mut w: World, dt: f32, hand: rk.Hand) {
+    w.move_zips(dt, hand)
+    let h = w.h
+    // Pegs that snap.
+    for i in 0..w.snaps.len() {
+        let s = w.snaps[i]
+        s.age += dt
+        s.wait = rk.max(0.0, s.wait - dt)
+        w.snaps[i] = s
+        if s.wait <= 0.0 && h.mode == .Walk && far(h.x - s.x, h.y - s.y) < 0.52 {
+            w.h.mode = .Caught
+            w.h.age = 0.0
+            w.h.on = i.to_i32()
+            w.h.vx = 0.0
+            w.h.vy = 0.0
+            w.h.ground = false
+            w.tell(.Snap, s.x, s.y, 1.0)
+        }
+    }
+    // Bubbles.
+    for i in 0..w.bottles.len() {
+        let b = w.bottles[i]
+        b.wait -= dt
+        if b.wait <= 0.0 {
+            b.wait = BUBBLE_EVERY
+            let slot: i32 = -1
+            for k in 0..w.bubbles.len() { if w.bubbles[k].gone && w.h.on != k.to_i32() { slot = k.to_i32() } }
+            let new = Bubble { x: b.x, y: b.y, age: 0.0, stop: 0.0, rider: false, gone: false }
+            if slot >= 0 { w.bubbles[slot.to_u64()] = new } else { w.bubbles.push(new) }
+            w.tell(.Blow, b.x, b.y, 1.0)
+        }
+        w.bottles[i] = b
+    }
+    for i in 0..w.bubbles.len() {
+        let b = w.bubbles[i]
+        b.age += dt
+        if b.gone { w.bubbles[i] = b; continue }
+        if !(w.h.mode == .Ride && w.h.on == i.to_i32()) {
+            let up = w.reach_y(b.x, b.y, 0.44, 0.44, -BUBBLE_UP * dt)
+            b.y += up
+            if abs(up) < BUBBLE_UP * dt * 0.5 { b.stop += dt } else { b.stop = 0.0 }
+            if b.stop > 0.5 || b.age > 14.0 { b.gone = true; w.tell(.Pop, b.x, b.y, 0.4) }
+            if !b.gone && w.h.mode == .Walk && b.age > 0.25 && (w.h.age > 0.45 || w.h.ground) && far(b.x - h.x, b.y - h.y) < 0.62 {
+                w.h.mode = .Ride
+                w.h.age = 0.0
+                w.h.on = i.to_i32()
+                w.h.ground = false
+                w.h.foam = -1
+                w.h.sleepy = 0.0
+                b.stop = 0.0
+                w.tell(.Ride, b.x, b.y, 1.0)
+            }
+        }
+        w.bubbles[i] = b
+    }
+    // Lamps: the one that it touches is the one that shines.
+    for i in 0..w.lamps.len() {
+        let q = w.lamps[i]
+        q.age += dt
+        let near = far(q.x - h.x, q.y - h.y) < 0.8 && h.mode != .Asleep
+        if near && !q.near && w.lit != i.to_i32() { w.lit = i.to_i32(); q.age = 0.0; w.tell(.Lamp, q.x, q.y, 1.0) }
+        q.near = near
+        w.lamps[i] = q
+    }
+    if w.moths.len() > 0 { w.move_moths(dt) }
+    // The switch of the magnets.
+    for i in 0..w.switches.len() {
+        let q = w.switches[i]
+        q.age += dt
+        let near = far(q.x - h.x, q.y - h.y) < 0.75 && h.mode != .Asleep
+        if near && !q.near { w.pull = !w.pull; q.age = 0.0; w.tell(.Magnet, q.x, q.y, 1.0) }
+        q.near = near
+        w.switches[i] = q
+    }
+    for i in 0..w.taps.len() {
+        let q = w.taps[i]
+        q.age += dt
+        if !q.on && q.left <= 0.0 && far(q.x - h.x, q.y - h.y) < 0.8 && h.mode != .Asleep { q.on = true; q.age = 0.0; q.left = TAP_FULL; w.tell(.Tap, q.x, q.y, 1.0) }
+        w.taps[i] = q
+    }
+}
+
+/// Moths fly to the light, and eat the wool in their way.
+fn World.move_moths(mut w: World, dt: f32) {
+    if w.lit < 0 { return }
+    let lamp = w.lamps[w.lit.to_u64()]
+    for i in 0..w.moths.len() {
+        let q = w.moths[i]
+        let d = far(q.tx - q.x, q.ty - q.y)
+        if d > 0.01 {
+            if q.busy > 0.0 {
+                q.busy -= dt
+                if q.busy <= 0.0 { w.set(q.tx, q.ty, AIR); w.calm = false; w.tell(.Eaten, q.tx, q.ty, 1.0) }
+            } else {
+                let go = rk.min(d, 3.0 * dt)
+                q.x += (q.tx - q.x) / d * go
+                q.y += (q.ty - q.y) / d * go
+            }
+        } else if w.path(q.x, q.y, lamp.x, lamp.y) is .Some(s) {
+            q.tx = s.x
+            q.ty = s.y
+            q.there = false
+            if abs(s.x - q.x) > 0.1 { q.face = sign(s.x - q.x) }
+            if w.at(cell(s.x), cell(s.y)) == WOOL { q.busy = 0.5; w.tell(.Nibble, s.x, s.y, 1.0) }
+        } else { q.there = true }
+        w.moths[i] = q
+    }
+}
+/// The next cell on the shortest way of a moth, or nothing when it is there or when there is no way.
+fn World.path(w: World, x: f32, y: f32, tx: f32, ty: f32) -> Option<Spot> {
+    let n = w.n
+    let (from, to) = (cell(y) * n + cell(x), cell(ty) * n + cell(tx))
+    if from == to { return .None }
+    // Search from the light, so that the first cell beside the moth is the next one.
+    let seen = Vec.filled<bool>((n * n).to_u64(), false)
+    let line: Vec<i32> = [to]
+    seen[to.to_u64()] = true
+    let at: u64 = 0
+    while at < line.len() {
+        let c = line[at]
+        at += 1
+        let (cx, cy) = (c % n, c / n)
+        for d in 0..4u32 {
+            let (dx, dy) = step_of(d)
+            let (a, b) = (cx + dx.to_i32(), cy + dy.to_i32())
+            if a < 0 || b < 0 || a >= n || b >= n { continue }
+            let k = b * n + a
+            if k == from { return .Some(Spot { x: cx.to_f32() + 0.5, y: cy.to_f32() + 0.5 }) }
+            if seen[k.to_u64()] || !(w.cells[k.to_u64()] == AIR || w.cells[k.to_u64()] == WOOL) { continue }
+            seen[k.to_u64()] = true
+            line.push(k)
+        }
+    }
+    .None
+}

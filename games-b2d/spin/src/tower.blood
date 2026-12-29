@@ -1,0 +1,176 @@
+/// The map: four washing machines with six windows each. Behind each window is one room.
+namespace game
+
+const MACHINES: [str; 4] = ["Cotton", "Wool", "Night", "Hot Spin"]
+struct Tower { at: u64, age: f32, pops: f32 }
+fn Tower.new(at: u64) -> Tower { Tower { at, age: 0.0, pops: 0.0 } }
+
+/// How wide one machine is, and where a window is.
+fn machine_wide(v: rk.View) -> f32 { rk.min(290.0, (v.w - 44.0) / 4.0 - 12.0) }
+fn machine_x(v: rk.View, m: u64) -> f32 { v.w * 0.5 + (m.to_f32() - 1.5) * (machine_wide(v) + 14.0) }
+fn window_spot(v: rk.View, i: u64) -> (f32, f32, f32) {
+    let w = machine_wide(v)
+    let k = i % 6
+    (machine_x(v, i / 6) + ((k % 2).to_f32() - 0.5) * w * 0.46, v.h * 0.5 - 92.0 + (k / 2).to_f32() * 127.0, rk.min(51.0, w * 0.195))
+}
+/// The still picture of the map. It takes the page of the wall.
+fn Wall.paint_map(mut o: Wall, mut g: b2d.Game, a: Art, v: rk.View) needs { b2d.Host } {
+    o.made = false
+    let (ink, white) = (col(rk.INK), paper())
+    g.begin_canvas(o.page)
+    g.clear(col(0xBFE9E4))
+    g.scale(o.s, o.s)
+    bathroom(mut g, a, v, col(0xBFE9E4), col(0xA8DBD6), v.h * 0.5 + 262.0)
+    let w = machine_wide(v)
+    let (top, high) = (v.h * 0.5 - 248.0, 540.0f32)
+    for m in 0..4u64 {
+        let x = machine_x(v, m)
+        let base = col(WALL[m])
+        let dark = col(WALL_DARK[m])
+        g.color(ink.with_alpha(0.25))
+        g.ellipse(x, top + high + 14.0, w * 0.56, 18.0)
+        for s in [-1.0f32, 1.0] { g.color(ink); g.round_rect(x + s * w * 0.34 - 22.0, top + high - 14.0, 44.0, 34.0, 9.0) }
+        g.color(ink)
+        g.round_rect(x - w * 0.5 - 7.0, top - 7.0, w + 14.0, high + 14.0, 32.0)
+        g.color(dark)
+        g.round_rect(x - w * 0.5, top, w, high, 26.0)
+        g.color(base)
+        g.round_rect(x - w * 0.5, top, w - 12.0, high - 14.0, 26.0)
+        g.color(white.with_alpha(0.28))
+        g.round_rect(x - w * 0.5 + 12.0, top + 8.0, w - 44.0, 9.0, 4.5)
+        g.round_rect(x - w * 0.5 + 9.0, top + 26.0, 8.0, high - 90.0, 4.0)
+        // The panel with its picture and its lamps.
+        g.color(ink)
+        g.round_rect(x - w * 0.42 - 5.0, top + 24.0, w * 0.84 + 10.0, 68.0, 17.0)
+        g.color(col(0xFFF4DC))
+        g.round_rect(x - w * 0.42, top + 29.0, w * 0.84, 58.0, 13.0)
+        let sign: rk.Part = match m { 0 => a.motif[4], 1 => a.motif[5], 2 => a.motif[3], _ => a.motif[7] }
+        g.color(dark)
+        rk.put_with(mut g, sign, x - w * 0.42 + 30.0, top + 58.0, 0.0, 0.95, 0.95)
+        g.color(ink)
+        g.round_rect(x - w * 0.43, top + 104.0, w * 0.86, 6.0, 3.0)
+        for k in 0..6u64 {
+            let (wx, wy, r) = window_spot(v, m * 6 + k)
+            g.color(ink)
+            g.circle(wx, wy + 3.0, r + 11.0)
+            g.color(col(0xE6ECF6))
+            g.circle(wx, wy, r + 6.0)
+            g.color(col(0xA9B6CE))
+            g.line_width(3.0)
+            g.arc(wx, wy, r + 3.0, 0.2, PI - 0.2)
+            g.color(ink)
+            g.circle(wx, wy, r + 1.0)
+        }
+    }
+    g.end_canvas()
+    g.color(white)
+}
+/// A bathroom wall with tiles, and a floor. It is the still ground of three screens.
+fn bathroom(mut g: b2d.Game, a: Art, v: rk.View, tile: b2d.Color, joint: b2d.Color, floor_y: f32) needs { b2d.Host } {
+    let white = paper()
+    g.color(joint)
+    g.rect(0.0, 0.0, v.w, v.h)
+    let y: f32 = -20.0
+    let row: i32 = 0
+    while y < floor_y {
+        for i in 0..18i32 {
+            let q = luck(i, row, 5)
+            g.color(tile.mix(white, if q > 0.8 { 0.55 } else { 0.18 * q }))
+            g.round_rect(i.to_f32() * 78.0 - 30.0, y, 73.0, 73.0, 9.0)
+        }
+        y += 78.0
+        row += 1
+    }
+    rk.sky(mut g, a.white, 0.0, 0.0, v.w, 190.0, white.with_alpha(0.35), white.with_alpha(0.0))
+    rk.sky(mut g, a.white, 0.0, floor_y - 60.0, v.w, 60.0, joint.mix(col(rk.INK), 0.35).with_alpha(0.0), joint.mix(col(rk.INK), 0.35).with_alpha(0.55))
+    g.color(joint.mix(col(rk.INK), 0.5))
+    g.rect(0.0, floor_y, v.w, v.h - floor_y)
+    let wide: f32 = 120.0
+    for i in 0..14i32 { for j in 0..3i32 {
+        if (i + j) % 2 != 0 { continue }
+        let (y0, y1) = (floor_y + j.to_f32() * 48.0 + 6.0, floor_y + j.to_f32() * 48.0 + 54.0)
+        // The floor goes away from the eye, so its lines meet far behind.
+        let (k0, k1) = (0.7 + (y0 - floor_y) * 0.0021, 0.7 + (y1 - floor_y) * 0.0021)
+        let (c, x0, x1) = (v.w * 0.5, (i.to_f32() - 7.0) * wide, (i.to_f32() - 6.0) * wide)
+        let l = joint.mix(white, 0.35)
+        g.quad(a.white, b2d.Corner { x: c + x0 * k0 * 1.6, y: y0, color: l }, b2d.Corner { x: c + x1 * k0 * 1.6, y: y0, color: l }, b2d.Corner { x: c + x1 * k1 * 1.6, y: y1, color: l }, b2d.Corner { x: c + x0 * k1 * 1.6, y: y1, color: l })
+    } }
+}
+/// Show the page of the wall as it is, over the whole screen.
+fn Wall.show_all(o: Wall, mut g: b2d.Game) needs { b2d.Host } { g.color(paper()); g.place(o.page.image, b2d.Place { x: 0.0, y: 0.0, sx: 1.0 / o.s, sy: 1.0 / o.s }) }
+
+/// Returns the room that the child chose.
+fn Tower.update(mut t: Tower, mut g: b2d.Game, h: rk.Hand, save: Save, mut snd: Sounds) -> Option<u64> needs { b2d.Host } {
+    t.age += g.dt()
+    t.pops = rk.max(0.0, t.pops - g.dt() * 4.0)
+    let was = t.at
+    let (m, k) = (t.at / 6, t.at % 6)
+    let c = m * 2 + k % 2
+    let row = k / 2
+    if h.step_x > 0 { c = (c + 1) % 8 }
+    if h.step_x < 0 { c = (c + 7) % 8 }
+    if h.step_y > 0 { row = (row + 1) % 3 }
+    if h.step_y < 0 { row = (row + 2) % 3 }
+    t.at = c / 2 * 6 + row * 2 + c % 2
+    if t.at != was { snd.tick(mut g); t.pops = 1.0 }
+    let hit = h.a_hit && t.age > 0.3
+    if g.mouse_pressed(.Left) && t.age > 0.3 {
+        let v = rk.View.of(g)
+        let p = g.mouse()
+        for i in 0..LEVELS { let (x, y, r) = window_spot(v, i); if far(p.x / v.s - x, p.y / v.s - y) < r + 8.0 { t.at = i; hit = true } }
+    }
+    if hit { if save.open(t.at) { snd.ok(mut g); return .Some(t.at) } else { snd.no(mut g); t.pops = 1.0 } }
+    .None
+}
+fn Tower.draw(t: Tower, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, wall: Wall, save: Save, levels: Vec<Level>) needs { b2d.Host } {
+    v.hud(mut g)
+    wall.show_all(mut g)
+    let time = t.age
+    let first = save.next()
+    for m in 0..4u64 { rk.plain(mut g, l, MACHINES[m], machine_x(v, m) + 20.0, v.h * 0.5 - 192.0, rk.min(32.0, machine_wide(v) * 0.118), col(0x4A2F55), .Middle) }
+    for i in 0..LEVELS {
+        let (x, y, r) = window_spot(v, i)
+        let on = t.at == i
+        let place = i / 6
+        let grow = if on { 1.0 + t.pops * 0.12 } else { 1.0 }
+        if !save.open(i) {
+            g.color(paper())
+            rk.put_with(mut g, a.door, x, y, if on { sin(time * 30.0) * t.pops * 0.2 } else { 0.0 }, r / 41.0 * grow, r / 41.0 * grow)
+        } else {
+            let done = save.got[i] > 0
+            g.color(if done { col([0x9FE3F7u32, 0xFFC9DC, 0x5A62C0, 0xFFD98A][place]) } else { col([0x2F6F88u32, 0x7A3F70, 0x20245E, 0x9A4A2A][place]) })
+            g.circle(x, y, r - 2.0)
+            if done {
+                let p = Pose { mood: if on { .Glad } else { .Calm }, lean: sin(time * (if on { 6.0 } else { 2.0 }) + i.to_f32()) * 0.1, shut: std.f32.fract(time * 0.3 + i.to_f32() * 0.17) < 0.03 }
+                draw_sock(mut g, a.sock, i + 1, p, x - 5.0, y + r * 0.72, r * 1.18, 1.0, 0.0)
+                stars(mut g, a, x, y + r + 4.0, 0.42, 27.0, save.got[i])
+            } else {
+                // A new room: its number and foam.
+                g.color(paper().with_alpha(0.5))
+                for k in 0..3u32 { let q = std.f32.fract(time * 0.5 + k.to_f32() * 0.33); g.circle(x - 16.0 + k.to_f32() * 16.0, y + r * 0.6 - q * r * 1.1, 4.0 + 3.0 * q) }
+                rk.words(mut g, l, "${i + 1}", x, y - (if i == first { abs(sin(time * 5.0)) * 7.0 } else { 0.0 }), 42.0, paper(), .Middle)
+            }
+        }
+        g.color(paper().with_alpha(0.8))
+        g.line_width(r * 0.1)
+        g.arc(x, y, r * 0.8, -PI * 0.95, -PI * 0.62)
+        if on {
+            g.color(col(rk.INK))
+            g.line_width(15.0)
+            g.circle_line(x, y, r + 13.0 + sin(time * 6.0) * 2.0)
+            g.color(col(0xFFD23B))
+            g.line_width(8.0)
+            g.circle_line(x, y, r + 13.0 + sin(time * 6.0) * 2.0)
+        }
+    }
+    // What is chosen now.
+    let open = save.open(t.at)
+    let name = if open { "${t.at + 1}  ${levels[t.at].name}" } else { "Still asleep" }
+    let low = v.h * 0.5 + 317.0
+    label(mut g, l, name, v.w * 0.5, low, 460.0, false, 1.0, time)
+    if save.got[t.at] > 0 { stars(mut g, a, v.w * 0.5 + 310.0, low, 0.75, 52.0, save.got[t.at]) }
+    let high = v.h * 0.5 - 300.0
+    g.color(paper())
+    rk.put_with(mut g, a.star, v.w * 0.5 - 66.0, high, 0.0, 0.95, 0.95)
+    rk.words(mut g, l, "${save.stars()} / 72", v.w * 0.5 - 30.0, high, 42.0, paper(), .Left)
+}

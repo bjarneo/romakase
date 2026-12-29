@@ -1,0 +1,420 @@
+/// The still picture of a room: the steel of the drum and all clothes in it, on one canvas. The game only turns this picture.
+namespace game
+
+/// One piece of clothing: two colours and a pattern.
+@derive(Copy)
+struct Cloth { base: u32, second: u32, kind: u32 }
+/// The clothes of the four machines. Kinds: 0 stripes, 1 dots, 2 plaid, 3 check, 4 to 12 a small picture, 13 denim, 14 towel, 15 wide stripes, 16 zigzag.
+const WARDROBE: [Cloth; 28] = [
+    Cloth { base: 0xFFC21F, second: 0xFFF2B8, kind: 1 }, Cloth { base: 0x2F8FF0, second: 0xBFE6FF, kind: 13 }, Cloth { base: 0xFF6FA8, second: 0xFFFFFF, kind: 3 }, Cloth { base: 0x35C46A, second: 0xD8FF9A, kind: 15 }
+    Cloth { base: 0xFFFFFF, second: 0x35B7E8, kind: 0 }, Cloth { base: 0xA765FF, second: 0xFFD23B, kind: 4 }, Cloth { base: 0x18C8C0, second: 0xFFFFFF, kind: 5 }
+    Cloth { base: 0xB5338A, second: 0xFFC4E4, kind: 16 }, Cloth { base: 0xF0A01F, second: 0xFFF0C0, kind: 9 }, Cloth { base: 0x1F9A8F, second: 0xC4F5E4, kind: 2 }, Cloth { base: 0xF5EAD2, second: 0xD8455A, kind: 6 }
+    Cloth { base: 0x7A4FD8, second: 0xFFE07A, kind: 1 }, Cloth { base: 0xE8553C, second: 0xFFD9A0, kind: 15 }, Cloth { base: 0x4F8F3F, second: 0xE8F2A0, kind: 3 }
+    Cloth { base: 0x5B3FE0, second: 0xFFE58A, kind: 7 }, Cloth { base: 0x18A8B8, second: 0xB8FFF0, kind: 10 }, Cloth { base: 0xE03FA0, second: 0xFFD0F0, kind: 4 }, Cloth { base: 0x2F55C8, second: 0x8FC4FF, kind: 0 }
+    Cloth { base: 0x8F5BFF, second: 0xF0DCFF, kind: 1 }, Cloth { base: 0x23B07A, second: 0xD0FFC4, kind: 9 }, Cloth { base: 0xF08A3C, second: 0xFFE9B0, kind: 2 }
+    Cloth { base: 0xFF3F6F, second: 0xFFFFFF, kind: 5 }, Cloth { base: 0x1FB8E8, second: 0xFFFFFF, kind: 15 }, Cloth { base: 0x9ADF2F, second: 0x2F8F4A, kind: 9 }, Cloth { base: 0xFFFFFF, second: 0xFF5F8F, kind: 14 }
+    Cloth { base: 0x8A3FE8, second: 0xFFC83B, kind: 11 }, Cloth { base: 0x12B59A, second: 0xFFF29A, kind: 0 }, Cloth { base: 0xFFE03B, second: 0xFF7A2F, kind: 16 }
+]
+/// The steel, and its dark side.
+const STEEL: [u32; 4] = [0xA9BFD4, 0xC9B4C8, 0x5B5F9E, 0xD8A98A]
+const STEEL_DARK: [u32; 4] = [0x7D97B2, 0xA48AA8, 0x3E4180, 0xB87F62]
+
+/// How much of the drum the glass in the middle takes.
+const GLASS: f32 = 0.72
+/// The outside cells are cut a little by the round edge.
+const CUT: f32 = 0.4
+
+@derive(Copy)
+struct Drum { page: b2d.Canvas, cloth: b2d.Canvas, one: b2d.Canvas, size: f32 }
+fn Drum.new(mut g: b2d.Game, size: f32) -> Drum needs { b2d.Host } {
+    let px = rk.clamp(size, 200.0, 2200.0).to_u32()
+    Drum { page: g.make_canvas(px, px), cloth: g.make_canvas(px, px), one: g.make_canvas(px, px), size: px.to_f32() }
+}
+
+/// Which cells are ground. Everything outside is ground too.
+struct Mask { on: Vec<bool>, n: i32 }
+fn Mask.full(m: Mask, x: i32, y: i32) -> bool { x < 0 || y < 0 || x >= m.n || y >= m.n || m.on[(y * m.n + x).to_u64()] }
+/// Whether an edge starts at this corner and goes right, down, left or up, with the ground on its right side.
+fn Mask.is_edge(m: Mask, x: i32, y: i32, w: i32) -> bool {
+    match w { 0 => m.full(x, y) && !m.full(x, y - 1), 1 => m.full(x - 1, y) && !m.full(x, y), 2 => m.full(x - 1, y - 1) && !m.full(x - 1, y), _ => m.full(x, y - 1) && !m.full(x - 1, y - 1) }
+}
+/// Go around every piece of ground. Returns closed lines that lie `d` inside of its edge, with round corners.
+fn around(m: Mask, d: f32, out: f32, inner: f32) -> Vec<Vec<f32>> {
+    let lines: Vec<Vec<f32>> = []
+    let n = m.n
+    let seen = Vec.filled<bool>(((n + 1) * (n + 1) * 4).to_u64(), false)
+    for sy in 0..n + 1 { for sx in 0..n + 1 { for sw in 0..4i32 {
+        if seen[((sy * (n + 1) + sx) * 4 + sw).to_u64()] || !m.is_edge(sx, sy, sw) { continue }
+        let line: Vec<f32> = []
+        let (x, y, w) = (sx, sy, sw)
+        for _ in 0..2000u32 {
+            let k = ((y * (n + 1) + x) * 4 + w).to_u64()
+            if seen[k] { break }
+            seen[k] = true
+            let (dx, dy) = way_of(w)
+            x += dx.to_i32()
+            y += dy.to_i32()
+            // Right first, so that two cells that only touch at a corner stay two.
+            let next: i32 = if m.is_edge(x, y, (w + 1) % 4) { (w + 1) % 4 } else if m.is_edge(x, y, w) { w } else { (w + 3) % 4 }
+            if next != w {
+                let (ex, ey) = way_of(next)
+                let round = next == (w + 1) % 4
+                let r = if round { out } else { inner }
+                let (cx, cy) = (x.to_f32() - dx * r + ex * r, y.to_f32() - dy * r + ey * r)
+                let far_r = if round { rk.max(0.02, r - d) } else { -(r + d) }
+                // From the left side of the old way to the left side of the new one.
+                for i in 0..6u32 {
+                    let q = i.to_f32() / 5.0 * PI * 0.5
+                    let (s, c) = std.f32.sin_cos(q)
+                    // left(a) = (dy, -dx)
+                    line.push(cx + (dy * c + ey * s) * far_r)
+                    line.push(cy + (-dx * c - ex * s) * far_r)
+                }
+            }
+            w = next
+        }
+        if line.len() > 6 { let (a, b, c, e) = (line[0], line[1], line[2], line[3]); line.push(a); line.push(b); line.push(c); line.push(e); lines.push(line) }
+    } } }
+    lines
+}
+fn way_of(w: i32) -> (f32, f32) { match w { 0 => (1.0, 0.0), 1 => (0.0, 1.0), 2 => (-1.0, 0.0), _ => (0.0, -1.0) } }
+
+/// Short marks along a line: stitches.
+fn stitches(mut g: b2d.Game, line: Vec<f32>, long: f32, gap: f32) needs { b2d.Host } {
+    let left = long
+    let on = true
+    for i in 1..line.len() / 2 {
+        let (x0, y0, x1, y1) = (line[i * 2 - 2], line[i * 2 - 1], line[i * 2], line[i * 2 + 1])
+        let all = far(x1 - x0, y1 - y0)
+        if all < 0.0001 { continue }
+        let at: f32 = 0.0
+        while at < all {
+            let go = rk.min(left, all - at)
+            if on { g.line(x0 + (x1 - x0) * at / all, y0 + (y1 - y0) * at / all, x0 + (x1 - x0) * (at + go) / all, y0 + (y1 - y0) * (at + go) / all) }
+            at += go
+            left -= go
+            if left <= 0.0001 { on = !on; left = if on { long } else { gap } }
+        }
+    }
+}
+
+/// Take away everything that is not ground. The corners of the clothes become round, and their inside corners soft.
+fn cut_out(mut g: b2d.Game, m: Mask, out: f32, inner: f32) needs { b2d.Host } {
+    let n = m.n
+    g.blend(.Replace)
+    g.color(col(0xFFFFFF).with_alpha(0.0))
+    for y in 0..n { for x in 0..n {
+        let (fx, fy) = (x.to_f32(), y.to_f32())
+        if !m.full(x, y) {
+            let p: Vec<f32> = []
+            for i in 0..4i32 {
+                let (sx, sy) = corner(i)
+                if !(m.full(x + sx, y) && m.full(x, y + sy) && m.full(x + sx, y + sy)) { p.push(fx + 0.5 + sx.to_f32() * 0.5); p.push(fy + 0.5 + sy.to_f32() * 0.5); continue }
+                for k in 0..6u32 {
+                    let (s, c) = std.f32.sin_cos(PI + i.to_f32() * PI * 0.5 + k.to_f32() / 5.0 * PI * 0.5)
+                    p.push(fx + 0.5 + sx.to_f32() * (0.5 - inner) + c * inner)
+                    p.push(fy + 0.5 + sy.to_f32() * (0.5 - inner) + s * inner)
+                }
+            }
+            g.polygon(p)
+        } else {
+            for i in 0..4i32 {
+                let (sx, sy) = corner(i)
+                if m.full(x + sx, y) || m.full(x, y + sy) { continue }
+                let (vx, vy) = (fx + 0.5 + sx.to_f32() * 0.5, fy + 0.5 + sy.to_f32() * 0.5)
+                let (cx, cy) = (vx - sx.to_f32() * out, vy - sy.to_f32() * out)
+                let old = (cx + sx.to_f32() * out, cy)
+                for k in 1..6u32 {
+                    let (s, c) = std.f32.sin_cos(k.to_f32() / 5.0 * PI * 0.5)
+                    let new = (cx + sx.to_f32() * c * out, cy + sy.to_f32() * s * out)
+                    g.triangle(vx, vy, old.0, old.1, new.0, new.1)
+                    old = new
+                }
+            }
+        }
+    } }
+    g.blend(.Alpha)
+}
+fn corner(i: i32) -> (i32, i32) { match i { 0 => (-1, -1), 1 => (1, -1), 2 => (1, 1), _ => (-1, 1) } }
+
+/// The pattern of a cloth over the whole drum. It only lands on the cloth.
+fn pattern(mut g: b2d.Game, a: Art, c: Cloth, n: f32, turn: f32) needs { b2d.Host } {
+    let ink = col(rk.INK)
+    let (base, two) = (col(c.base), col(c.second))
+    g.push()
+    g.move_by(n * 0.5, n * 0.5)
+    g.turn(turn)
+    let m = n * 0.78
+    g.color(two)
+    match c.kind {
+        0 => { let x = -m; while x < m { g.rect(x, -m, 0.17, m * 2.0); x += 0.42 } }
+        1 => { let y = -m; let odd = false; while y < m { let x = -m + (if odd { 0.24 } else { 0.0 }); while x < m { g.circle(x, y, 0.1); x += 0.48 }; y += 0.4; odd = !odd } }
+        2 => {
+            let x = -m
+            while x < m {
+                g.color(two.with_alpha(0.5))
+                g.rect(x, -m, 0.3, m * 2.0)
+                g.rect(-m, x, m * 2.0, 0.3)
+                g.color(base.mix(ink, 0.45).with_alpha(0.8))
+                g.rect(x + 0.52, -m, 0.06, m * 2.0)
+                g.rect(-m, x + 0.52, m * 2.0, 0.06)
+                x += 0.8
+            }
+        }
+        3 => { let x = -m; while x < m { g.color(two.with_alpha(0.45)); g.rect(x, -m, 0.25, m * 2.0); g.rect(-m, x, m * 2.0, 0.25); x += 0.5 } }
+        13 => {
+            g.color(base.mix(ink, 0.2).with_alpha(0.55))
+            g.line_width(0.035)
+            let x = -m * 2.0
+            while x < m { g.line(x, -m, x + m * 2.0, m); x += 0.15 }
+            g.color(col(0xFFC04A))
+            g.line_width(0.045)
+            for k in [-1.7f32, -1.58, 1.3, 1.42] { stitches(mut g, [k, -m, k, m], 0.13, 0.08) }
+        }
+        14 => {
+            for y in 0..34u32 { for x in 0..34u32 { g.color(two.with_alpha(if (x + y) % 2 == 0 { 0.16 } else { 0.07 })); g.circle(x.to_f32() * 0.3 - m, y.to_f32() * 0.3 - m, 0.1) } }
+            g.color(two)
+            for k in [-2.0f32, 0.6, 3.0] { g.rect(-m, k, m * 2.0, 0.26); g.rect(-m, k + 0.36, m * 2.0, 0.08) }
+        }
+        15 => { let x = -m; while x < m { g.rect(-m, x, m * 2.0, 0.36); g.rect(-m, x + 0.46, m * 2.0, 0.07); x += 0.95 } }
+        16 => {
+            g.line_width(0.13)
+            let y = -m
+            while y < m { let p: Vec<f32> = []; for i in 0..60u32 { p.push(-m + i.to_f32() * 0.27); p.push(y + (if i % 2 == 0 { 0.0 } else { 0.2 })) }; g.lines(p); y += 0.52 }
+        }
+        _ => {
+            let part = a.motif[(c.kind - 4).to_u64() % 9]
+            let y = -m
+            let odd = false
+            while y < m {
+                let x = -m + (if odd { 0.38 } else { 0.0 })
+                while x < m { rk.put_with(mut g, part, x, y, -turn + (if odd { 0.25 } else { -0.2 }), 0.0115, 0.0115); x += 0.76 }
+                y += 0.6
+                odd = !odd
+            }
+        }
+    }
+    g.pop()
+}
+
+/// Make the picture of a room as it lies at the start.
+fn Drum.paint(d: Drum, mut g: b2d.Game, a: Art, w: World, place: u32, seed: i32) needs { b2d.Host } {
+    let n = w.n
+    let f = n.to_f32()
+    let k = d.size / (f - CUT * 2.0)
+    let ink = col(rk.INK)
+    let white = col(0xFFFFFF)
+    let ground = Mask { on: [], n }
+    for c in w.cells { ground.on.push(c == CLOTH) }
+    // Which cloth lies in which cell: each cell takes the nearest of some places.
+    let spots: Vec<(f32, f32, u64)> = []
+    let first = (luck(seed, 3, 1) * 7.0).to_u64()
+    let order: u64 = 0
+    for y in 0..4u32 { for x in 0..4u32 {
+        let (jx, jy) = (luck(x.to_i32(), y.to_i32(), seed), luck(y.to_i32(), x.to_i32() + 9, seed))
+        spots.push(((x.to_f32() + 0.15 + jx * 0.7) * f / 4.0, (y.to_f32() + 0.15 + jy * 0.7) * f / 4.0, (first + order * 3) % 7))
+        order += 1
+    } }
+    let which: Vec<u64> = []
+    for y in 0..n { for x in 0..n {
+        let (best, at): (f32, u64) = (999.0, 0)
+        for s in spots { let q = far(s.0 - x.to_f32() - 0.5, (s.1 - y.to_f32() - 0.5) * 1.15); if q < best { best = q; at = s.2 } }
+        which.push(at)
+    } }
+    g.begin_canvas(d.cloth)
+    g.clear(ink)
+    g.end_canvas()
+    for c in 0..7u64 {
+        let mine = Mask { on: [], n }
+        let any = false
+        for i in 0..which.len() { let q = ground.on[i] && which[i] == c; if q { any = true }; mine.on.push(q) }
+        if !any { continue }
+        let cloth = WARDROBE[(place * 7).to_u64() + c]
+        let base = col(cloth.base)
+        let turn = (luck(c.to_i32(), 5, seed) - 0.5) * 1.6
+        g.begin_canvas(d.one)
+        g.clear(base)
+        in_cells(mut g, k)
+        pattern(mut g, a, cloth, f, turn)
+        // Folds: a dark one with a light one beside it.
+        for i in 0..which.len() {
+            if luck(i.to_i32(), 11, seed) > 0.62 { continue }
+            let (x, y) = ((i % n.to_u64()).to_f32() + luck(i.to_i32(), 1, seed), (i / n.to_u64()).to_f32() + luck(i.to_i32(), 2, seed))
+            let q = luck(i.to_i32(), 4, seed) * PI * 2.0
+            g.color(ink.with_alpha(0.2))
+            rk.put_with(mut g, a.fold, x, y, q, 0.0115, 0.015)
+            g.color(white.with_alpha(0.34))
+            rk.put_with(mut g, a.fold, x + sin(q) * 0.12, y - cos(q) * 0.12, q, 0.0095, 0.009)
+        }
+        g.end_canvas()
+        g.begin_canvas(d.cloth)
+        g.push()
+        in_cells(mut g, k)
+        g.color(ink)
+        grown(mut g, mine, 0.15, seed)
+        g.color(white)
+        for y in 0..n { for x in 0..n { if mine.on[(y * n + x).to_u64()] { piece(mut g, d.one.image, k, x, y, seed) } } }
+        // Its own stitches along its edge.
+        in_cells(mut g, k)
+        g.color(base.mix(white, 0.75))
+        g.line_width(0.034)
+        for l in around(mine, -0.02, 0.24, 0.2) { stitches(mut g, l, 0.13, 0.09) }
+        g.pop()
+        g.end_canvas()
+    }
+    g.begin_canvas(d.cloth)
+    in_cells(mut g, k)
+    // Pockets, tags and patches where there is room for them.
+    let count: u32 = 0
+    for y in 1..n - 1 { for x in 1..n - 1 {
+        let whole = true
+        for e in 0..4i32 { let (dx, dy) = way_of(e); if !ground.on[((y + dy.to_i32()) * n + x + dx.to_i32()).to_u64()] { whole = false } }
+        let q = luck(x, y, seed + 31)
+        if !ground.on[(y * n + x).to_u64()] || (!whole && q > 0.12) || q > 0.55 { continue }
+        let part = a.extra[(q * 97.0).to_u64() % 6]
+        let base = col(WARDROBE[(place * 7).to_u64() + which[(y * n + x).to_u64()]].base)
+        g.color(if (q * 97.0).to_u64() % 6 == 0 { base.mix(white, 0.3) } else { white })
+        rk.put_with(mut g, part, x.to_f32() + 0.5, y.to_f32() + 0.5, (luck(y, x, seed) - 0.5) * 1.2, 0.0105, 0.0105)
+        count += 1
+    } }
+    cut_out(mut g, ground, 0.27, 0.2)
+    // The hem: a light band along every edge, a row of stitches, and the thick line around all.
+    g.color(white.with_alpha(0.32))
+    g.line_width(0.17)
+    for l in around(ground, 0.14, 0.27, 0.2) { g.lines(l) }
+    g.color(ink.with_alpha(0.16))
+    g.line_width(0.05)
+    for l in around(ground, 0.245, 0.27, 0.2) { g.lines(l) }
+    g.color(white)
+    g.line_width(0.036)
+    for l in around(ground, 0.155, 0.27, 0.2) { stitches(mut g, l, 0.13, 0.09) }
+    g.color(ink)
+    g.line_width(0.085)
+    for l in around(ground, 0.035, 0.27, 0.2) { g.lines(l) }
+    g.end_canvas()
+
+    // Now the page: steel, the shadow of the clothes, and the clothes.
+    g.begin_canvas(d.page)
+    g.clear(white.with_alpha(0.0))
+    steel(mut g, a, d.size, place)
+    g.push()
+    in_cells(mut g, k)
+    g.color(ink.with_alpha(0.14))
+    g.line_width(0.26)
+    for l in around(ground, 0.0, 0.27, 0.2) { g.lines(l) }
+    g.color(ink.with_alpha(0.16))
+    g.line_width(0.14)
+    for l in around(ground, 0.0, 0.27, 0.2) { g.lines(l) }
+    g.pop()
+    g.color(white)
+    g.image(d.cloth.image, 0.0, 0.0)
+    // The steel edge of the drum, with small holes that show how it turns.
+    let r = d.size * 0.5
+    band(mut g, a, r, r, r * 0.966, r * 1.01, col(STEEL[place.to_u64()]).mix(white, 0.25), col(STEEL[place.to_u64()]))
+    g.color(ink)
+    g.line_width(r * 0.014)
+    g.circle_line(r, r, r * 0.966)
+    for i in 0..64u32 { let (s, c) = std.f32.sin_cos(i.to_f32() / 64.0 * PI * 2.0); g.color(col(STEEL_DARK[place.to_u64()]).mix(ink, 0.35)); g.circle(r + c * r * 0.984, r + s * r * 0.984, r * 0.0075) }
+    g.end_canvas()
+}
+/// Draw in cells of the room from now on.
+fn in_cells(mut g: b2d.Game, k: f32) needs { b2d.Host } { g.scale(k, k); g.move_by(-CUT, -CUT) }
+/// Clothes lie over each other, so each piece is a little larger than its cells, and its edge is soft.
+fn grown(mut g: b2d.Game, m: Mask, by: f32, seed: i32) needs { b2d.Host } {
+    for y in 0..m.n { for x in 0..m.n {
+        if !m.on[(y * m.n + x).to_u64()] { continue }
+        let (px, py) = (x.to_f32(), y.to_f32())
+        g.round_rect(px - by, py - by, 1.0 + by * 2.0, 1.0 + by * 2.0, 0.24)
+        for e in 0..4i32 {
+            let (dx, dy) = way_of(e)
+            let bulge = 0.13 + 0.09 * luck(x * 5 + e, y, seed)
+            g.ellipse(px + 0.5 + dx * (0.42 + by), py + 0.5 + dy * (0.42 + by), if dx != 0.0 { bulge } else { 0.42 }, if dy != 0.0 { bulge } else { 0.42 })
+        }
+    } }
+}
+/// One cell of a cloth with its soft edges, cut out of the picture of its pattern.
+fn piece(mut g: b2d.Game, i: b2d.Image, k: f32, x: i32, y: i32, seed: i32) needs { b2d.Host } {
+    let by: f32 = 0.1
+    let (cx, cy) = (x.to_f32() + 0.5, y.to_f32() + 0.5)
+    let h = 0.5 + by
+    cut_piece(mut g, i, k, cx, cy, h, h, 0.24)
+    for e in 0..4i32 {
+        let (dx, dy) = way_of(e)
+        let bulge = 0.13 + 0.09 * luck(x * 5 + e, y, seed)
+        let (rx, ry): (f32, f32) = if dx != 0.0 { (bulge, 0.42) } else { (0.42, bulge) }
+        cut_piece(mut g, i, k, cx + dx * (0.42 + by), cy + dy * (0.42 + by), rx, ry, 9.0)
+    }
+}
+/// A round box or an ellipse of a picture. Its border fades over the width of about one pixel.
+fn cut_piece(mut g: b2d.Game, i: b2d.Image, k: f32, cx: f32, cy: f32, rx: f32, ry: f32, r: f32) needs { b2d.Host } {
+    let (white, none) = (col(0xFFFFFF), col(0xFFFFFF).with_alpha(0.0))
+    let many: u32 = 24
+    let thin = 1.3 / k
+    let old: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    for s in 0..many + 1 {
+        let (sn, cs) = std.f32.sin_cos(s.to_f32() / many.to_f32() * PI * 2.0)
+        let now: [f32; 4] = if r > 5.0 { [cx + cs * rx, cy + sn * ry, cx + cs * (rx - thin), cy + sn * (ry - thin)] } else {
+            // A quarter of a circle at each corner.
+            let (px, py) = (cx + round_sign(cs) * (rx - r), cy + round_sign(sn) * (ry - r))
+            [px + cs * r, py + sn * r, px + cs * (r - thin), py + sn * (r - thin)]
+        }
+        if s > 0 {
+            let mid = pin(i, k, cx, cy, white)
+            g.quad(i, mid, pin(i, k, old[2], old[3], white), pin(i, k, now[2], now[3], white), mid)
+            g.quad(i, pin(i, k, old[2], old[3], white), pin(i, k, old[0], old[1], none), pin(i, k, now[0], now[1], none), pin(i, k, now[2], now[3], white))
+        }
+        old = now
+    }
+}
+fn pin(i: b2d.Image, k: f32, x: f32, y: f32, color: b2d.Color) -> b2d.Corner { b2d.Corner { x, y, u: rk.clamp((x - CUT) * k, 0.0, i.w), v: rk.clamp((y - CUT) * k, 0.0, i.h), color } }
+fn round_sign(x: f32) -> f32 { if x < -0.0001 { -1.0 } else if x > 0.0001 { 1.0 } else { 0.0 } }
+/// A ring from one radius to another.
+fn band(mut g: b2d.Game, a: Art, x: f32, y: f32, from: f32, to: f32, one: b2d.Color, two: b2d.Color) needs { b2d.Host } {
+    g.color(col(0xFFFFFF))
+    let steps: u32 = 96
+    for i in 0..steps {
+        let (s0, c0) = std.f32.sin_cos(i.to_f32() / steps.to_f32() * PI * 2.0)
+        let (s1, c1) = std.f32.sin_cos((i.to_f32() + 1.03) / steps.to_f32() * PI * 2.0)
+        g.quad(a.white, b2d.Corner { x: x + c0 * from, y: y + s0 * from, color: one }, b2d.Corner { x: x + c1 * from, y: y + s1 * from, color: one }, b2d.Corner { x: x + c1 * to, y: y + s1 * to, color: two }, b2d.Corner { x: x + c0 * to, y: y + s0 * to, color: two })
+    }
+}
+/// The wall of the drum around the glass, with its rows of holes and three ridges.
+fn steel(mut g: b2d.Game, a: Art, size: f32, place: u32) needs { b2d.Host } {
+    let r = size * 0.5
+    let p = place.to_u64()
+    let (base, dark) = (col(STEEL[p]), col(STEEL_DARK[p]))
+    let (ink, white) = (col(rk.INK), col(0xFFFFFF))
+    band(mut g, a, r, r, r * GLASS, r, base.mix(white, 0.12), dark)
+    for i in 0..4u32 {
+        let q = i.to_f32() * PI * 0.5 + PI * 0.25
+        g.push()
+        g.move_by(r, r)
+        g.turn(q)
+        g.color(dark)
+        g.round_rect(r * (GLASS + 0.01), -r * 0.085, r * 0.4, r * 0.17, r * 0.06)
+        g.color(base.mix(white, 0.3))
+        g.round_rect(r * (GLASS + 0.01), -r * 0.085, r * 0.4, r * 0.115, r * 0.055)
+        g.pop()
+    }
+    for row in 0..4u32 {
+        let at = r * (GLASS + 0.055 + row.to_f32() * 0.062)
+        let many: u32 = 60
+        for i in 0..many {
+            let q = (i.to_f32() + (if row % 2 == 0 { 0.0 } else { 0.5 })) / many.to_f32() * PI * 2.0
+            let ridge = std.f32.fract(q / (PI * 0.5))
+            if abs(ridge - 0.5) < 0.09 { continue }
+            let (s, c) = std.f32.sin_cos(q)
+            g.color(white.with_alpha(0.55))
+            g.circle(r + c * at, r + s * at + r * 0.004, r * 0.0125)
+            g.color(dark.mix(ink, 0.45))
+            g.circle(r + c * at, r + s * at, r * 0.0115)
+        }
+    }
+    // The rubber around the glass.
+    g.color(ink)
+    g.line_width(r * 0.045)
+    g.circle_line(r, r, r * GLASS)
+    g.color(dark.mix(ink, 0.35))
+    g.line_width(r * 0.022)
+    g.circle_line(r, r, r * GLASS)
+}

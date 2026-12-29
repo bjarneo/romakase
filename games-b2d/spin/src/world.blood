@@ -1,0 +1,391 @@
+/// One room of a drum with everything in it. Down is always down here: when the drum turns, the room itself
+/// gets new numbers, so that nothing else has to know about the turn. One unit is one cell, and (0, 0) is the top left.
+namespace game
+
+/// Half of the sock.
+const HW: f32 = 0.32
+const HH: f32 = 0.44
+const PULL: f32 = 30.0
+const FALL: f32 = 13.0
+/// How long a turn takes. The room stands still in this time.
+const TURN: f32 = 0.52
+/// Water has 4 by 4 small cells in each cell.
+const FINE: i32 = 4
+
+@derive(Copy)
+struct Spot { x: f32, y: f32 }
+/// A button. It is a box: it falls, and the sock can push it.
+@derive(Copy)
+struct Btn { x: f32, y: f32, v: f32, to: f32, slides: bool, metal: bool, color: u32, held: bool, rest: bool, jolt: f32, on_head: bool }
+@derive(Copy)
+struct Hole { x: f32, y: f32, group: u32, full: bool, age: f32, color: u32 }
+@derive(Copy)
+struct Coin { x: f32, y: f32, v: f32, taken: bool, age: f32 }
+@derive(Copy)
+struct Peg { x: f32, y: f32, on: bool, age: f32 }
+/// A zip goes from its slider over some cells in the direction `d`: 0 up, 1 right, 2 down, 3 left.
+@derive(Copy)
+struct Zip { x: f32, y: f32, d: u32, long: i32, at: f32, open: i32, done: bool }
+@derive(Copy)
+struct Lamp { x: f32, y: f32, near: bool, age: f32 }
+@derive(Copy)
+struct Moth { x: f32, y: f32, tx: f32, ty: f32, busy: f32, there: bool, face: f32 }
+@derive(Copy)
+struct Bottle { x: f32, y: f32, wait: f32, d: u32 }
+@derive(Copy)
+struct Bubble { x: f32, y: f32, age: f32, stop: f32, rider: bool, gone: bool }
+@derive(Copy)
+struct Magnet { x: f32, y: f32, d: u32 }
+@derive(Copy)
+struct Switch { x: f32, y: f32, near: bool, age: f32 }
+/// A clothes peg that snaps. It throws the sock to where it points.
+@derive(Copy)
+struct Snap { x: f32, y: f32, d: u32, age: f32, wait: f32 }
+@derive(Copy)
+struct Foam { x: f32, y: f32, v: f32, press: f32 }
+@derive(Copy)
+struct Tap { x: f32, y: f32, on: bool, left: f32, age: f32 }
+
+@derive(Copy, Eq)
+enum Mode { Walk, Hang, Ride, Caught, Slide, Asleep }
+@derive(Copy)
+struct Hero {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    face: f32
+    mode: Mode
+    /// Seconds in this mode.
+    age: f32
+    ground: bool
+    late: f32
+    want: f32
+    jumps: bool
+    /// Seconds in which it flies without a will of its own, after a throw.
+    flung: f32
+    /// Which foam it stands on, which bubble it rides, or which peg holds it. -1 is none.
+    foam: i32
+    on: i32
+    push: f32
+    pushes: bool
+    in_water: bool
+    under: bool
+    sleepy: f32
+    stroke: f32
+    step: f32
+    /// Where it was when it fell asleep.
+    sx: f32
+    sy: f32
+}
+
+struct World {
+    n: i32
+    cells: Vec<u8>
+    /// Quarter turns with the clock since the start.
+    rot: u32
+    h: Hero
+    /// The last places of the sock, for the partner that follows.
+    trail: Vec<Spot>
+    btns: Vec<Btn>
+    holes: Vec<Hole>
+    coins: Vec<Coin>
+    pegs: Vec<Peg>
+    zips: Vec<Zip>
+    lamps: Vec<Lamp>
+    lit: i32
+    moths: Vec<Moth>
+    bottles: Vec<Bottle>
+    bubbles: Vec<Bubble>
+    magnets: Vec<Magnet>
+    pull: bool
+    switches: Vec<Switch>
+    snaps: Vec<Snap>
+    foams: Vec<Foam>
+    taps: Vec<Tap>
+    /// How far each group of flaps is open.
+    flap: [f32; 2]
+    friend: Spot
+    found: bool
+    exit: Spot
+    /// How far the way out is open.
+    open: f32
+    /// How much water is in each small cell, or nothing when the room is dry.
+    water: Vec<f32>
+    wet: bool
+    calm: bool
+    beat: u32
+    peg: u64
+    turning: f32
+    way: i32
+    want: i32
+    want_age: f32
+    turns: u32
+    /// The drum that turns by itself.
+    auto_wait: f32
+    auto_way: Vec<u8>
+    auto_at: u64
+    auto_left: f32
+    hand: bool
+    time: f32
+    won: bool
+    /// Seconds since the end of the room.
+    won_age: f32
+    evs: Vec<Ev>
+}
+
+/// A point of the room after a quarter turn. 1 is with the clock, and -1 is against it.
+fn turned(x: f32, y: f32, n: f32, way: i32) -> (f32, f32) { if way > 0 { (n - y, x) } else { (y, n - x) } }
+fn turned_way(d: u32, way: i32) -> u32 { if way > 0 { (d + 1) % 4 } else { (d + 3) % 4 } }
+fn step_of(d: u32) -> (f32, f32) { match d { 0 => (0.0, -1.0), 1 => (1.0, 0.0), 2 => (0.0, 1.0), _ => (-1.0, 0.0) } }
+
+fn World.new(l: Level) -> World {
+    let n = l.n
+    let hero = Hero {
+        x: 1.5, y: 1.5, vx: 0.0, vy: 0.0, face: 1.0, mode: .Hang, age: 0.0, ground: false, late: 0.0, want: 0.0, jumps: false, flung: 0.0, foam: -1, on: 0
+        push: 0.0, pushes: false, in_water: false, under: false, sleepy: 0.0, stroke: 0.0, step: 0.0, sx: 0.0, sy: 0.0
+    }
+    let w = World {
+        n, cells: Vec.filled<u8>((n * n).to_u64(), AIR), rot: 0, h: hero, trail: [], btns: [], holes: [], coins: [], pegs: [], zips: [], lamps: [], lit: -1
+        moths: [], bottles: [], bubbles: [], magnets: [], pull: true, switches: [], snaps: [], foams: [], taps: [], flap: [0.0, 0.0]
+        friend: Spot { x: 0.0, y: 0.0 }, found: false, exit: Spot { x: 0.0, y: 0.0 }, open: 0.0, water: [], wet: false, calm: true, beat: 0, peg: 0
+        turning: 0.0, way: 1, want: 0, want_age: 0.0, turns: 0, auto_wait: l.auto_wait, auto_way: std.bytes.of_str(l.auto_way), auto_at: 0, auto_left: l.auto_wait
+        hand: l.hand, time: 0.0, won: false, won_age: 0.0, evs: []
+    }
+    // The first peg is always the one at the start.
+    for y in 0..n { for x in 0..n { if l.at(x, y) == 83 { w.pegs.push(Peg { x: x.to_f32() + 0.5, y: y.to_f32() + 0.5, on: true, age: 9.0 }) } } }
+    let water = false
+    for y in 0..n { for x in 0..n { let c = l.at(x, y); if c == 126 || c == 84 { water = true } } }
+    if water { w.water = Vec.filled<f32>((n * n * FINE * FINE).to_u64(), 0.0); w.wet = true; w.calm = false }
+    for y in 0..n { for x in 0..n { w.put_letter(l, x, y) } }
+    if w.pegs.len() > 0 { w.h.x = w.pegs[0].x; w.h.y = w.pegs[0].y }
+    for _ in 0..40u32 { w.trail.push(Spot { x: w.h.x, y: w.h.y }) }
+    w
+}
+/// Make the thing that one letter of a room stands for.
+fn World.put_letter(mut w: World, l: Level, x: i32, y: i32) {
+    let i = (y * w.n + x).to_u64()
+    let (cx, cy) = (x.to_f32() + 0.5, y.to_f32() + 0.5)
+    match l.at(x, y) {
+        35 => { w.cells[i] = CLOTH }                                                                                     // #
+        61 => { w.cells[i] = FLAP_A }                                                                                    // =
+        37 => { w.cells[i] = FLAP_B }                                                                                    // %
+        119 => { w.cells[i] = WOOL }                                                                                     // w
+        122 => { w.cells[i] = ZIP }                                                                                      // z
+        90 => {                                                                                                          // Z
+            w.cells[i] = ZIP
+            // The zip goes to the side where its next cell is.
+            let d: u32 = if l.at(x + 1, y) == 122 { 1 } else if l.at(x - 1, y) == 122 { 3 } else if l.at(x, y + 1) == 122 { 2 } else { 0 }
+            let (sx, sy) = step_of(d)
+            let long: i32 = 1
+            while l.at(x + sx.to_i32() * long, y + sy.to_i32() * long) == 122 { long += 1 }
+            w.zips.push(Zip { x: cx - sx * 0.5, y: cy - sy * 0.5, d, long, at: 0.0, open: 0, done: false })
+        }
+        80 => w.pegs.push(Peg { x: cx, y: cy, on: false, age: 9.0 })                                                     // P
+        70 => { w.friend = Spot { x: cx, y: cy } }                                                                       // F
+        88 => { w.exit = Spot { x: cx, y: cy } }                                                                         // X
+        99 => w.coins.push(Coin { x: cx, y: cy, v: 0.0, taken: false, age: 0.0 })                                        // c
+        111 => w.btns.push(new_btn(cx, cy, false, w.btns.len().to_u32()))                                                // o
+        105 => w.btns.push(new_btn(cx, cy, true, 4))                                                                     // i
+        79 => w.holes.push(Hole { x: cx, y: cy, group: 0, full: false, age: 0.0, color: 0 })                             // O
+        81 => w.holes.push(Hole { x: cx, y: cy, group: 1, full: false, age: 0.0, color: 0 })                             // Q
+        76 => w.lamps.push(Lamp { x: cx, y: cy, near: false, age: 9.0 })                                                 // L
+        109 => w.moths.push(Moth { x: cx, y: cy, tx: cx, ty: cy, busy: 0.0, there: true, face: 1.0 })                    // m
+        98 => w.bottles.push(Bottle { x: cx, y: cy, wait: 0.5, d: 0 })                                                   // b
+        94 => { w.cells[i] = IRON; w.magnets.push(Magnet { x: cx, y: cy, d: 0 }) }                                       // ^
+        62 => { w.cells[i] = IRON; w.magnets.push(Magnet { x: cx, y: cy, d: 1 }) }                                       // >
+        118 => { w.cells[i] = IRON; w.magnets.push(Magnet { x: cx, y: cy, d: 2 }) }                                      // v
+        60 => { w.cells[i] = IRON; w.magnets.push(Magnet { x: cx, y: cy, d: 3 }) }                                       // <
+        115 => w.switches.push(Switch { x: cx, y: cy, near: false, age: 9.0 })                                           // s
+        117 => w.snaps.push(Snap { x: cx, y: cy, d: 0, age: 9.0, wait: 0.0 })                                            // u
+        41 => w.snaps.push(Snap { x: cx, y: cy, d: 1, age: 9.0, wait: 0.0 })                                             // )
+        110 => w.snaps.push(Snap { x: cx, y: cy, d: 2, age: 9.0, wait: 0.0 })                                            // n
+        40 => w.snaps.push(Snap { x: cx, y: cy, d: 3, age: 9.0, wait: 0.0 })                                             // (
+        102 => w.foams.push(Foam { x: cx, y: cy, v: 0.0, press: 0.0 })                                                   // f
+        84 => w.taps.push(Tap { x: cx, y: cy, on: false, left: 0.0, age: 9.0 })                                          // T
+        126 => { for a in 0..FINE { for b in 0..FINE { w.water[((y * FINE + a) * w.n * FINE + x * FINE + b).to_u64()] = 1.0 } } }  // ~
+        _ => {}
+    }
+}
+fn new_btn(x: f32, y: f32, metal: bool, color: u32) -> Btn { Btn { x, y, v: 0.0, to: x, slides: false, metal, color, held: false, rest: true, jolt: 0.0, on_head: false } }
+
+fn World.tell(mut w: World, what: What, x: f32, y: f32, k: f32) { w.evs.push(Ev { what, x, y, k }) }
+/// What is in a cell. Everything outside of the drum is ground.
+fn World.at(w: World, x: i32, y: i32) -> u8 { if x < 0 || y < 0 || x >= w.n || y >= w.n { CLOTH } else { w.cells[(y * w.n + x).to_u64()] } }
+fn World.set(mut w: World, x: f32, y: f32, c: u8) { let (a, b) = (cell(x), cell(y)); if a >= 0 && b >= 0 && a < w.n && b < w.n { w.cells[(b * w.n + a).to_u64()] = c } }
+fn World.solid(w: World, x: i32, y: i32) -> bool { w.at(x, y) != AIR }
+/// Whether a cell has ground or a button.
+fn World.full(w: World, x: i32, y: i32) -> bool {
+    if w.solid(x, y) { return true }
+    for b in w.btns { if abs(b.x - x.to_f32() - 0.5) < 0.9 && abs(b.y - y.to_f32() - 0.5) < 0.9 { return true } }
+    false
+}
+
+// ---------------------------------------------------------------------------------------------- the turn
+
+/// Whether the drum can turn now: the sock has a hold, and no button falls.
+fn World.can_turn(w: World) -> bool {
+    if w.turning > 0.0 || w.won { return false }
+    let h = w.h
+    let hold = match h.mode { .Walk => h.ground || h.in_water, .Hang => true, .Ride => true, _ => false }
+    if !hold { return false }
+    for b in w.btns { if !b.rest { return false } }
+    true
+}
+/// Turn the whole room by a quarter. The picture follows slowly.
+fn World.turn(mut w: World, way: i32) {
+    let n = w.n
+    let f = n.to_f32()
+    w.rot = (if way > 0 { w.rot + 1 } else { w.rot + 3 }) % 4
+    w.way = way
+    w.turning = TURN
+    let old = w.cells.clone()
+    for y in 0..n { for x in 0..n {
+        let (nx, ny) = if way > 0 { (n - 1 - y, x) } else { (y, n - 1 - x) }
+        w.cells[(ny * n + nx).to_u64()] = old[(y * n + x).to_u64()]
+    } }
+    if w.wet {
+        let m = n * FINE
+        let was = w.water.clone()
+        for y in 0..m { for x in 0..m {
+            let (nx, ny) = if way > 0 { (m - 1 - y, x) } else { (y, m - 1 - x) }
+            w.water[(ny * m + nx).to_u64()] = was[(y * m + x).to_u64()]
+        } }
+        w.calm = false
+    }
+    for i in 0..w.btns.len() {
+        let b = w.btns[i]
+        // A button always lies in one cell.
+        let (x, y) = turned(floor(b.x) + 0.5, floor(b.y) + 0.5, f, way)
+        w.btns[i] = Btn { x, y, to: x, v: 0.0, slides: false, rest: false, held: false, on_head: false, ..b }
+    }
+    for i in 0..w.holes.len() { let q = w.holes[i]; let (x, y) = turned(q.x, q.y, f, way); w.holes[i] = Hole { x, y, ..q } }
+    for i in 0..w.coins.len() { let q = w.coins[i]; let (x, y) = turned(floor(q.x) + 0.5, floor(q.y) + 0.5, f, way); w.coins[i] = Coin { x, y, v: 0.0, ..q } }
+    for i in 0..w.pegs.len() { let q = w.pegs[i]; let (x, y) = turned(q.x, q.y, f, way); w.pegs[i] = Peg { x, y, ..q } }
+    for i in 0..w.zips.len() { let q = w.zips[i]; let (x, y) = turned(q.x, q.y, f, way); w.zips[i] = Zip { x, y, d: turned_way(q.d, way), ..q } }
+    for i in 0..w.lamps.len() { let q = w.lamps[i]; let (x, y) = turned(q.x, q.y, f, way); w.lamps[i] = Lamp { x, y, ..q } }
+    for i in 0..w.moths.len() { let q = w.moths[i]; let (x, y) = turned(q.x, q.y, f, way); let (tx, ty) = turned(q.tx, q.ty, f, way); w.moths[i] = Moth { x, y, tx, ty, ..q } }
+    for i in 0..w.bottles.len() { let q = w.bottles[i]; let (x, y) = turned(q.x, q.y, f, way); w.bottles[i] = Bottle { x, y, d: turned_way(q.d, way), ..q } }
+    for i in 0..w.bubbles.len() { let q = w.bubbles[i]; let (x, y) = turned(q.x, q.y, f, way); w.bubbles[i] = Bubble { x, y, stop: 0.0, ..q } }
+    for i in 0..w.magnets.len() { let q = w.magnets[i]; let (x, y) = turned(q.x, q.y, f, way); w.magnets[i] = Magnet { x, y, d: turned_way(q.d, way) } }
+    for i in 0..w.switches.len() { let q = w.switches[i]; let (x, y) = turned(q.x, q.y, f, way); w.switches[i] = Switch { x, y, ..q } }
+    for i in 0..w.snaps.len() { let q = w.snaps[i]; let (x, y) = turned(q.x, q.y, f, way); w.snaps[i] = Snap { x, y, d: turned_way(q.d, way), ..q } }
+    for i in 0..w.foams.len() { let q = w.foams[i]; let (x, y) = turned(floor(q.x) + 0.5, floor(q.y) + 0.5, f, way); w.foams[i] = Foam { x, y, v: 0.0, press: 0.0 } }
+    for i in 0..w.taps.len() { let q = w.taps[i]; let (x, y) = turned(q.x, q.y, f, way); w.taps[i] = Tap { x, y, ..q } }
+    for i in 0..w.trail.len() { let q = w.trail[i]; let (x, y) = turned(q.x, q.y, f, way); w.trail[i] = Spot { x, y } }
+    let (a, b) = turned(w.friend.x, w.friend.y, f, way)
+    w.friend = Spot { x: a, y: b }
+    let (a, b) = turned(w.exit.x, w.exit.y, f, way)
+    w.exit = Spot { x: a, y: b }
+    let (x, y) = turned(w.h.x, w.h.y, f, way)
+    let (sx, sy) = turned(w.h.sx, w.h.sy, f, way)
+    w.h = Hero { x, y, sx, sy, vx: 0.0, vy: 0.0, ground: false, late: 0.0, flung: 0.0, foam: -1, jumps: false, push: 0.0, pushes: false, ..w.h }
+    if w.h.mode == .Caught || w.h.mode == .Slide { w.h.mode = .Walk }
+    w.make_room()
+    w.tell(.Turn, x, y, way.to_f32())
+}
+/// The sock is higher than wide, so after a turn its head or its feet can be in the ground. Move it out.
+fn World.make_room(mut w: World) {
+    let h = w.h
+    let (l, r) = (cell(h.x - HW + 0.01), cell(h.x + HW - 0.01))
+    let (up, down) = (cell(h.y - HH), cell(h.y + HH))
+    let mid = cell(h.y)
+    let (low, top) = (false, false)
+    for x in l..r + 1 {
+        if down != mid && w.full(x, down) { low = true }
+        if up != mid && w.full(x, up) { top = true }
+    }
+    if low && top { h.y = mid.to_f32() + 0.5 } else if low { h.y = down.to_f32() - HH - 0.001 } else if top { h.y = mid.to_f32() + HH + 0.001 }
+    w.h = h
+}
+
+// ---------------------------------------------------------------------------------------------- one step
+
+/// One sixtieth of a second.
+fn World.step(mut w: World, hand: rk.Hand) {
+    let dt = DT
+    w.time += dt
+    if w.turning > 0.0 {
+        w.turning -= dt
+        if w.turning <= 0.0 { w.turning = 0.0; w.tell(.TurnEnd, w.h.x, w.h.y, 1.0) }
+        // A press in this time waits for its end.
+        w.ask(hand)
+        return
+    }
+    if w.won { w.won_age += dt; w.open = rk.min(1.0, w.open + dt * 2.0); return }
+    w.ask(hand)
+    if w.want != 0 {
+        w.want_age += dt
+        if w.can_turn() { let way = w.want; w.want = 0; w.turns += 1; w.turn(way); return }
+        if w.want_age > 1.1 { w.want = 0 }
+    }
+    if w.auto_wait > 0.0 && w.h.mode != .Asleep && !(w.h.mode == .Hang && w.time < 2.5) {
+        let was = w.auto_left
+        w.auto_left -= dt
+        for k in 1..4u32 { let at = k.to_f32() * 0.6; if was > at && w.auto_left <= at { w.tell(.Tick, w.h.x, w.h.y, k.to_f32()) } }
+        if w.auto_left <= 0.0 {
+            let way: i32 = w.next_auto()
+            w.auto_at += 1
+            w.auto_left = w.auto_wait
+            w.turn(way)
+            return
+        }
+    }
+    w.move_btns(dt)
+    w.move_coins(dt)
+    if w.wet { w.flow(dt); w.move_foams(dt) }
+    w.move_things(dt, hand)
+    w.move_hero(dt, hand)
+    w.meet(dt)
+}
+/// The direction of the next turn that the drum does by itself.
+fn World.next_auto(w: World) -> i32 {
+    if w.auto_way.len() == 0 { return 1 }
+    if w.auto_way[w.auto_at % w.auto_way.len()] == 76 { -1 } else { 1 }
+}
+fn World.ask(mut w: World, hand: rk.Hand) {
+    if !w.hand { return }
+    let way: i32 = if hand.r_hit || (hand.b && hand.step_x > 0) { 1 } else if hand.l_hit || (hand.b && hand.step_x < 0) { -1 } else { 0 }
+    if way != 0 { w.want = way; w.want_age = 0.0 }
+}
+
+/// Coins, pegs, the partner and the way out.
+fn World.meet(mut w: World, dt: f32) {
+    let h = w.h
+    let near = h.mode != .Asleep
+    for i in 0..w.coins.len() {
+        let c = w.coins[i]
+        c.age += dt
+        if !c.taken && near && far(c.x - h.x, c.y - h.y) < 0.8 { c.taken = true; c.age = 0.0; w.tell(.Coin, c.x, c.y, 1.0) }
+        w.coins[i] = c
+    }
+    for i in 0..w.pegs.len() {
+        let p = w.pegs[i]
+        p.age += dt
+        if near && w.peg != i && far(p.x - h.x, p.y - h.y) < 0.75 {
+            w.pegs[w.peg].on = false
+            w.peg = i
+            p.on = true
+            p.age = 0.0
+            w.tell(.Peg, p.x, p.y, 1.0)
+        }
+        w.pegs[i] = p
+    }
+    if !w.found && near && far(w.friend.x - h.x, w.friend.y - h.y) < 0.8 {
+        w.found = true
+        w.tell(.Friend, w.friend.x, w.friend.y, 1.0)
+        w.tell(.Open, w.exit.x, w.exit.y, 1.0)
+        for i in 0..w.trail.len() { w.trail[i] = w.friend }
+    }
+    if w.found {
+        w.open = rk.min(1.0, w.open + dt * 1.6)
+        if near && far(w.exit.x - h.x, w.exit.y - h.y) < 0.6 { w.won = true; w.tell(.Win, w.exit.x, w.exit.y, 1.0) }
+    }
+    // The partner goes where the sock went.
+    let last = w.trail[w.trail.len() - 1]
+    if far(last.x - h.x, last.y - h.y) > 0.07 {
+        for i in 1..w.trail.len() { w.trail[i - 1] = w.trail[i] }
+        let end = w.trail.len() - 1
+        w.trail[end] = Spot { x: h.x, y: h.y }
+    }
+}

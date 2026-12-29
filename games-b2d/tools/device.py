@@ -49,6 +49,7 @@ SCENES = {
     "pinball": ["table0", "multi1", "multi2"],
     "powder": ["zone2", "night", "race1"],
     "snails": ["work6", "work3", "work7"],
+    "spin": ["way 9 5", "way 17 4", "way 24 4", "title"],
     "sumo": ["title", "arena1"],
     "underbed": ["race 7", "race 4", "race 3"],
     "yarn": ["win-0", "play-4", "play-11"],

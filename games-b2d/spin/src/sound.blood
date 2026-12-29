@@ -1,0 +1,75 @@
+/// What the game sounds like. Each event of a room has its own sound, and each place has its own song.
+namespace game
+
+const SFX: [str; 44] = [
+    "jump1", "jump2", "land", "step1", "step2", "bump", "turn", "stop", "coin1", "coin2", "friend", "open", "leave", "peg", "thud", "push", "click", "flap"
+    "stroke1", "stroke2", "yawn", "wake", "zip1", "zip2", "zipend", "lamp", "nibble1", "nibble2", "eaten", "blow", "ride", "pop", "snap", "fling", "magnet", "clunk", "tap", "tick", "again", "swish"
+    "star", "choose", "ok", "no"
+]
+struct Sounds { all: Map<str, b2d.Sound>, dice: b2d.Random, song: str, want: str, again: bool, zip_at: f32, step_n: u32, quiet: bool }
+fn Sounds.load(mut g: b2d.Game, quiet: bool) -> Sounds needs { b2d.Host } {
+    let all: Map<str, b2d.Sound> = Map.new()
+    if !quiet { for n in SFX { let s = g.load_sound("${n}.ogg") catch { _ => { continue } }; all.insert(n.clone(), s) } }
+    Sounds { all, dice: b2d.Random.new(3), song: "", want: "", again: true, zip_at: 0.0, step_n: 0, quiet }
+}
+fn Sounds.play(mut s: Sounds, mut g: b2d.Game, name: str, volume: f32, pitch: f32, pan: f32) needs { b2d.Host } {
+    if s.all.lookup(name) is .Some(q) { g.play_with(q, b2d.Play { volume, pitch: pitch * s.dice.range(0.96, 1.05), pan }) }
+}
+fn Sounds.event(mut s: Sounds, mut g: b2d.Game, e: Ev, w: World) needs { b2d.Host } {
+    if s.quiet { return }
+    let pan = rk.clamp((e.x / w.n.to_f32() - 0.5) * 1.1, -0.6, 0.6)
+    s.step_n += 1
+    let odd = s.step_n % 2 == 1
+    match e.what {
+        .Jump => s.play(mut g, if s.dice.chance(0.5) { "jump1" } else { "jump2" }, 0.55, 1.0, pan)
+        .Land => s.play(mut g, "land", 0.25 + 0.4 * e.k, 1.1 - 0.25 * e.k, pan)
+        .Step => s.play(mut g, if odd { "step1" } else { "step2" }, 0.22, 1.0, pan)
+        .Bump => s.play(mut g, "bump", 0.4, 1.0, pan)
+        .Turn => s.play(mut g, "turn", 0.75, if e.k > 0.0 { 1.0 } else { 0.92 }, 0.0)
+        .TurnEnd => s.play(mut g, "stop", 0.55, 1.0, 0.0)
+        .Coin => { let n: u32 = 0; for c in w.coins { if c.taken { n += 1 } }; s.play(mut g, "coin1", 0.6, 0.9 + n.to_f32() * 0.12, pan) }
+        .Friend => s.play(mut g, "friend", 0.85, 1.0, pan)
+        .Open => s.play(mut g, "open", 0.6, 1.0, pan)
+        .Win => s.play(mut g, "leave", 0.8, 1.0, pan)
+        .Peg => s.play(mut g, "peg", 0.6, 1.0, pan)
+        .Thud => s.play(mut g, "thud", 0.3 + 0.55 * e.k, 1.15 - 0.25 * e.k, pan)
+        .Push => s.play(mut g, "push", 0.4, 1.0, pan)
+        .Click => s.play(mut g, "click", 0.8, 1.0, pan)
+        .Flap => s.play(mut g, "flap", 0.7, 1.0, 0.0)
+        .Stroke => s.play(mut g, if odd { "stroke1" } else { "stroke2" }, 0.45, 1.0, pan)
+        .Sleepy => s.play(mut g, "yawn", 0.6, 1.2, pan)
+        .Asleep => s.play(mut g, "ride", 0.6, 0.8, pan)
+        .Wake => s.play(mut g, "wake", 0.6, 1.0, pan)
+        .Zip => s.play(mut g, if odd { "zip1" } else { "zip2" }, 0.45, 0.85 + e.k * 0.5, pan)
+        .ZipEnd => s.play(mut g, "zipend", 0.7, 1.0, pan)
+        .Lamp => s.play(mut g, "lamp", 0.6, 1.0, pan)
+        .Nibble => s.play(mut g, if odd { "nibble1" } else { "nibble2" }, 0.6, 1.0, pan)
+        .Eaten => s.play(mut g, "eaten", 0.5, 1.0, pan)
+        .Blow => s.play(mut g, "blow", 0.25, 1.0, pan)
+        .Ride => s.play(mut g, "ride", 0.6, 1.1, pan)
+        .Pop => s.play(mut g, "pop", 0.25 + 0.4 * e.k, 1.0, pan)
+        .Snap => s.play(mut g, "snap", 0.7, 1.0, pan)
+        .Fling => s.play(mut g, "fling", 0.75, 1.0, pan)
+        .Magnet => s.play(mut g, "magnet", 0.55, 1.0, pan)
+        .Clunk => s.play(mut g, if e.k > 0.5 { "clunk" } else { "coin2" }, 0.25 + 0.4 * e.k, 1.0, pan)
+        .Tap => s.play(mut g, "tap", 0.6, 1.0, pan)
+        .Tick => s.play(mut g, "tick", 0.75, 1.3 - e.k * 0.1, 0.0)
+        .Swish => s.play(mut g, "swish", 0.35, 1.0, pan)
+        _ => {}
+    }
+}
+fn Sounds.win(mut s: Sounds) { s.music("win", false) }
+fn Sounds.star(mut s: Sounds, mut g: b2d.Game, i: u32) needs { b2d.Host } { s.play(mut g, "star", 0.7, 0.85 + i.to_f32() * 0.16, 0.0) }
+fn Sounds.tick(mut s: Sounds, mut g: b2d.Game) needs { b2d.Host } { s.play(mut g, "choose", 0.4, 1.0, 0.0) }
+fn Sounds.ok(mut s: Sounds, mut g: b2d.Game) needs { b2d.Host } { s.play(mut g, "ok", 0.6, 1.0, 0.0) }
+fn Sounds.no(mut s: Sounds, mut g: b2d.Game) needs { b2d.Host } { s.play(mut g, "no", 0.5, 1.0, 0.0) }
+fn Sounds.open(mut s: Sounds, mut g: b2d.Game) needs { b2d.Host } { s.play(mut g, "open", 0.9, 0.9, 0.0) }
+fn Sounds.pop(mut s: Sounds, mut g: b2d.Game, pitch: f32) needs { b2d.Host } { s.play(mut g, "jump1", 0.5, pitch, 0.0) }
+/// Ask for a song. `next_song` starts it when it is read.
+fn Sounds.music(mut s: Sounds, name: str, again: bool) { s.want = name.clone(); s.again = again }
+/// Call this in each frame. A song is read in the background first, so that no frame gets long.
+fn Sounds.next_song(mut s: Sounds, mut g: b2d.Game) needs { b2d.Host } {
+    if s.quiet || s.want == s.song || !g.prepare_music("${s.want}.ogg") { return }
+    s.song = s.want.clone()
+    g.play_music_with("${s.song}.ogg", b2d.Song { again: if s.again { 0.0 } else { -1.0 }, fade: if s.again { 0.6 } else { 0.15 } }) catch { _ => {} }
+}

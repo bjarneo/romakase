@@ -1,0 +1,70 @@
+/// How water looks: each small column of it is a smooth strip with a light line on top.
+namespace game
+
+const WATER: [u32; 4] = [0x2FB4F2, 0x3FA6E8, 0x3F6BE8, 0x2FB4F2]
+/// `t` is the time for the waves. In a turn the water stands still.
+fn draw_water(mut g: b2d.Game, a: Art, w: World, place: u32, t: f32) needs { b2d.Host } {
+    if !w.wet { return }
+    let m = w.n * FINE
+    let u = 1.0 / FINE.to_f32()
+    let (white, deep) = (col(0xFFFFFF), col(WATER[place.to_u64()]))
+    let (top_c, low_c) = (deep.mix(white, 0.3).with_alpha(0.72), deep.with_alpha(0.86))
+    g.color(white)
+    // The top of the water in each column of small cells: there can be more than one body over another.
+    let was: Vec<(f32, f32)> = []
+    let now: Vec<(f32, f32)> = []
+    let next = runs(w, 0, m)
+    for x in 0..m {
+        was = move now
+        now = move next
+        next = if x + 1 < m { runs(w, x + 1, m) } else { [] }
+        let x0 = x.to_f32() * u
+        for q in now {
+            // The edge meets the water beside it.
+            let left = meets(w, q, was, x, x - 1)
+            let right = meets(w, q, now_next(next), x, x + 1)
+            let (l, r) = (left + wave(x0, t), right + wave(x0 + u, t))
+            g.quad(a.white, b2d.Corner { x: x0, y: l, color: top_c }, b2d.Corner { x: x0 + u, y: r, color: top_c }, b2d.Corner { x: x0 + u, y: q.1, color: low_c }, b2d.Corner { x: x0, y: q.1, color: low_c })
+            let line = white.with_alpha(0.95)
+            let soft = white.with_alpha(0.32)
+            let open = !w.dry_wall(x, rk.max(0.0, floor(q.0 * FINE.to_f32() - 0.02)).to_i32()) || q.0 * FINE.to_f32() - floor(q.0 * FINE.to_f32()) > 0.05
+            if open {
+                g.quad(a.white, b2d.Corner { x: x0, y: l, color: line }, b2d.Corner { x: x0 + u, y: r, color: line }, b2d.Corner { x: x0 + u, y: r + 0.065, color: line }, b2d.Corner { x: x0, y: l + 0.065, color: line })
+                g.quad(a.white, b2d.Corner { x: x0, y: l + 0.12, color: soft }, b2d.Corner { x: x0 + u, y: r + 0.12, color: soft }, b2d.Corner { x: x0 + u, y: r + 0.18, color: soft }, b2d.Corner { x: x0, y: l + 0.18, color: soft })
+            }
+        }
+    }
+}
+fn now_next(v: Vec<(f32, f32)>) -> Vec<(f32, f32)> { v.clone() }
+fn wave(x: f32, t: f32) -> f32 { sin(x * 2.3 + t * 2.6) * 0.026 + sin(x * 4.9 - t * 3.4) * 0.014 }
+/// The bodies of water in one column: from where to where, in cells.
+fn runs(w: World, x: i32, m: i32) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    let y: i32 = 0
+    let u = 1.0 / FINE.to_f32()
+    while y < m {
+        let q = w.water[(y * m + x).to_u64()]
+        if q < 0.03 { y += 1; continue }
+        let top = (y.to_f32() + 1.0 - rk.min(1.0, q)) * u
+        y += 1
+        while y < m && w.water[(y * m + x).to_u64()] > 0.03 { y += 1 }
+        out.push((top, y.to_f32() * u))
+    }
+    out
+}
+/// The height at the border to the next column.
+fn meets(w: World, q: (f32, f32), other: Vec<(f32, f32)>, x: i32, nx: i32) -> f32 {
+    for o in other {
+        if o.0 >= q.1 || o.1 <= q.0 { continue }
+        // Water that stands against a roof has no free top: the water beside it keeps its straight edge at the wall.
+        if under_roof(w, x, q.0) || under_roof(w, nx, o.0) && o.0 > q.0 { return q.0 }
+        if abs(o.0 - q.0) < 1.6 { return (o.0 + q.0) * 0.5 }
+    }
+    if nx < 0 || nx >= w.n * FINE { return q.0 }
+    // Nothing is beside it: its edge is round.
+    if w.dry_wall(nx, (q.1 * FINE.to_f32() - 0.5).to_i32()) { q.0 } else { rk.mix(q.0, q.1, 0.55) }
+}
+fn under_roof(w: World, x: i32, top: f32) -> bool {
+    let row = floor(top * FINE.to_f32() + 0.02).to_i32()
+    top * FINE.to_f32() - row.to_f32() < 0.7 && row > 0 && w.dry_wall(x, row - 1)
+}

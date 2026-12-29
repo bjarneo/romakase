@@ -20,6 +20,7 @@ These games are for RomakaseOS. They use [b2d](https://github.com/bjarneo/b2d), 
 | `pinball` | Midnight Pinball: three haunted tables with missions | 1-4 |
 | `powder` | Powder Panic: ski down for ever, before the snow monster eats you | 1-2 |
 | `snails` | Paint Snails: four snails race over a grey garden and leave thick bright paint | 1-2 |
+| `spin` | A sock looks for its friends in a washing machine, and the whole drum turns by a quarter. Puzzle with 24 rooms. | 1 |
 | `sumo` | Sumo Slimes: push the others off the ice | 1-2 |
 | `underbed` | Under the Bed: toy cars race at night through a giant bedroom, in 3D | 1 |
 | `yarn` | Yarn Cat: a kitten and its ball of yarn in a world where all is knitted, 16 levels | 1-2 |

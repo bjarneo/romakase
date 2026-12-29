@@ -1,0 +1,166 @@
+/// Finds rooms: it puts walls and things at random places and keeps the rooms with the best way out.
+namespace game
+
+struct Plan { base: Level, walls_lo: i32, walls_hi: i32, puts: Vec<(u8, i32)>, need: str, lo: u32, hi: u32, turns: u32, coins: i32, dead: f32, blank: u8, most: u64 }
+
+fn read_plans(text: str) -> Vec<Plan> {
+    let out: Vec<Plan> = []
+    for part in text.split("\n\n") {
+        let l = read_levels(part)
+        if l.len() == 0 { continue }
+        let p = Plan { base: l[0].clone(), walls_lo: 3, walls_hi: 7, puts: [], need: "", lo: 8, hi: 40, turns: 2, coins: 3, dead: 0.0, blank: 46, most: 5000 }
+        for line in part.lines() {
+            let f = line.split(" ")
+            if line == "map" { break }
+            match f[0] {
+                // Rooms with water have too many states to see them all.
+                "most" => { p.most = whole(f[1]).to_u64() }
+                "walls" => { p.walls_lo = whole(f[1]).to_i32(); p.walls_hi = whole(f[2]).to_i32() }
+                "put" => p.puts.push((std.bytes.of_str(f[1])[0], whole(f[2]).to_i32()))
+                "need" => { p.need = f[1].clone() }
+                "acts" => { p.lo = whole(f[1]); p.hi = whole(f[2]) }
+                "turns" => { p.turns = whole(f[1]) }
+                "coins" => { p.coins = whole(f[1]).to_i32() }
+                "dead" => { p.dead = number(f[1]) }
+                _ => {}
+            }
+        }
+        out.push(move p)
+    }
+    out
+}
+fn swap_letters(l: Level, letters: str) -> Level {
+    let q = l.clone()
+    let set = std.bytes.of_str(letters)
+    for y in 0..q.rows.len() {
+        let row = std.bytes.of_str(q.rows[y])
+        for x in 0..row.len() { for c in set { if row[x] == c || c == 90 && row[x] == 122 { row[x] = if c == 94 || c == 62 || c == 118 || c == 60 || c == 90 { 35 } else { 46 } } } }
+        q.rows[y] = std.text.from_utf8(row) ?? ""
+    }
+    q
+}
+/// It writes the file after each good room, so that a stop in the middle loses nothing.
+fn make_rooms(plan: Plan, seed: u64, tries: u32, file: str) needs { b2d.Host } fails { b2d.Error } {
+    let dice = b2d.Random.new(seed)
+    let out = ""
+    let (ok, tried) = (0u32, 0u32)
+    for _ in 0..tries {
+        let l = plan.base.clone()
+        let n = l.n.to_u64()
+        let g: Vec<Vec<u8>> = []
+        for r in l.rows { g.push(std.bytes.of_str(r)) }
+        let walls = dice.below((plan.walls_hi - plan.walls_lo + 1).to_u64()).to_i32() + plan.walls_lo
+        for _ in 0..walls {
+            let (x, y) = (dice.below(n), dice.below(n))
+            let down = dice.chance(0.5)
+            let long = 1 + dice.below(4)
+            for k in 0..long {
+                let (a, b) = if down { (x, y + k) } else { (x + k, y) }
+                if a < n && b < n && g[b][a] == 63 { g[b][a] = 35 }
+            }
+        }
+        // Then the things, at free places.
+        let bad = false
+        for (c, count) in plan.puts {
+            for _ in 0..count {
+                let placed = false
+                for _ in 0..60u32 {
+                    let (x, y) = (dice.below(n), dice.below(n))
+                    if g[y][x] != 63 { continue }
+                    if c == 61 || c == 37 {
+                        // Flaps stand between two walls.
+                        let (up, down, left, right) = (g[y - 1][x] == 35, g[y + 1][x] == 35, g[y][x - 1] == 35, g[y][x + 1] == 35)
+                        if !(up && down && !left && !right || left && right && !up && !down) { continue }
+                    }
+                    if c == 94 || c == 62 || c == 118 || c == 60 || c == 117 || c == 110 || c == 40 || c == 41 {
+                        // Magnets and snapping pegs hold on to a wall behind them.
+                        let (bx, by) = match c { 94 | 117 => (x, y + 1), 62 | 41 => (x - 1, y), 118 | 110 => (x, y - 1), _ => (x + 1, y) }
+                        if g[by][bx] != 35 { continue }
+                    }
+                    if c == 122 {
+                        // A zip of 2 or 3 cells between two walls.
+                        let long = 2 + dice.below(2)
+                        let down = dice.chance(0.5)
+                        let good = true
+                        for k in 0..long { let (a, b) = if down { (x, y + k) } else { (x + k, y) }; if a + 1 >= n || b + 1 >= n || g[b][a] != 63 { good = false; break } }
+                        if !good { continue }
+                        let (ex, ey, fx, fy) = if down { (x, y + long, x, y - 1) } else { (x + long, y, x - 1, y) }
+                        if g[ey][ex] != 35 || g[fy][fx] != 35 { continue }
+                        let back = dice.chance(0.5)
+                        for k in 0..long { let (a, b) = if down { (x, y + k) } else { (x + k, y) }; g[b][a] = if back && k + 1 == long || !back && k == 0 { 90 } else { 122 } }
+                        placed = true
+                        break
+                    }
+                    g[y][x] = c
+                    placed = true
+                    break
+                }
+                if !placed { bad = true }
+            }
+        }
+        if bad { continue }
+        for y in 0..n { for x in 0..n { if g[y][x] == 63 { g[y][x] = 46 } } }
+        for y in 0..n { l.rows[y] = std.text.from_utf8(g[y].clone()) ?? "" }
+        tried += 1
+        if plan.need != "" {
+            let none = false
+            for one in plan.need.split(",") { if solve_from(World.new(swap_letters(l, one)), false, 5000, true).way != "" { none = true; break } }
+            if none { continue }
+        }
+        let a = solve(l, false, plan.most)
+        if a.way.len() < plan.lo.to_u64() || a.way.len() > plan.hi.to_u64() || a.turns < plan.turns || a.open && plan.most == 5000 { continue }
+        if a.dead.to_f32() > plan.dead * a.nodes.to_f32() { continue }
+        // Coins at places that make the way longer.
+        let top: f32 = -1.0
+        let good_rows: Vec<str> = []
+        let good_way = ""
+        for _ in 0..(if plan.coins > 0 { 4u32 } else { 1u32 }) {
+            let q = l.clone()
+            let rows: Vec<Vec<u8>> = []
+            for r in q.rows { rows.push(std.bytes.of_str(r)) }
+            let left = plan.coins
+            for _ in 0..200u32 {
+                if left == 0 { break }
+                let (x, y) = (dice.below(n), dice.below(n))
+                if rows[y][x] == 46 && (rows[y + 1][x] == 35 || dice.chance(0.2)) { rows[y][x] = 99; left -= 1 }
+            }
+            for y in 0..n { q.rows[y] = std.text.from_utf8(rows[y].clone()) ?? "" }
+            let b = solve(q, true, plan.most * 2)
+            if b.rich.len() == 0 { continue }
+            if b.rich.len().to_f32() > top { top = b.rich.len().to_f32(); good_rows = q.rows.clone(); good_way = b.rich.clone() }
+        }
+        if top < 0.0 { continue }
+        ok += 1
+        let score = a.way.len().to_f32() + a.turns.to_f32() * 1.5 + rk.min(12.0, top - a.way.len().to_f32()) * 0.5 - a.dead.to_f32() / a.nodes.to_f32() * 20.0
+        let text = "score ${score} way ${a.way} (${a.way.len()}, ${a.turns} turns) rich ${good_way} (${good_way.len()}) states ${a.nodes} dead ${a.dead}\n"
+        for r in good_rows { text.push(r); text.push("\n") }
+        out.push(text)
+        b2d.write_file(file, std.bytes.of_str(out))?
+    }
+    out.push("== ${plan.base.name}: ${tried} tried, ${ok} good\n")
+    b2d.write_file(file, std.bytes.of_str(out))?
+}
+/// "coins N WAY": a map of the places where this way would take a coin, for rooms that are too large for the search.
+fn coin_places(l: Level, way: str) needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let out = ""
+    let base = l.clone()
+    for y in 0..base.rows.len() {
+        let row = std.bytes.of_str(base.rows[y])
+        for x in 0..row.len() { if row[x] == 99 { row[x] = 46 } }
+        base.rows[y] = std.text.from_utf8(row) ?? ""
+    }
+    for y in 0..base.rows.len() {
+        let row = std.bytes.of_str(base.rows[y])
+        for x in 0..row.len() {
+            if row[x] != 46 && row[x] != 126 { out.push(std.text.from_utf8([row[x]]) ?? ""); continue }
+            let q = base.clone()
+            let new = row.clone()
+            new[x] = 99
+            q.rows[y] = std.text.from_utf8(new) ?? ""
+            let (won, _, coins, _) = replay(q, way, 3, 0.2)
+            out.push(if coins > 0 { if won { "c" } else { "?" } } else if won { "." } else { "-" })
+        }
+        out.push("\n")
+    }
+    b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(out))?
+}

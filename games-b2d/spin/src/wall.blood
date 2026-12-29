@@ -1,0 +1,152 @@
+/// What is around the drum: the back of the machine with its pipes, and the sock monsters. The still part is one canvas.
+namespace game
+
+const WALL: [u32; 4] = [0x3DB9AC, 0x9A5596, 0x343A86, 0xE0713F]
+const WALL_DARK: [u32; 4] = [0x23857F, 0x6B3570, 0x20245E, 0xA8452A]
+const PIPES: [u32; 4] = [0xFFD75E, 0x8FD8C8, 0x9AA2F2, 0xFFD9A0]
+const RUBBER: [u32; 4] = [0x2C6F78, 0x5A2A62, 0x1C1F52, 0x7E2F28]
+
+struct Wall { page: b2d.Canvas, made: bool, w: f32, h: f32, s: f32, place: u32, off_x: f32, off_y: f32 }
+fn Wall.new(mut g: b2d.Game, v: rk.View) -> Wall needs { b2d.Host } {
+    Wall { page: g.make_canvas(rk.clamp(v.w * v.s, 64.0, 4096.0).to_u32(), rk.clamp(v.h * v.s, 64.0, 4096.0).to_u32()), made: false, w: v.w, h: v.h, s: v.s, place: 0, off_x: 0.0, off_y: 0.0 }
+}
+/// Make the still picture for a place. `z` is the size of the drum: 1 on a screen that is 720 high.
+fn Wall.paint(mut o: Wall, mut g: b2d.Game, a: Art, place: u32, z: f32, off_x: f32, off_y: f32) needs { b2d.Host } {
+    o.made = true
+    o.place = place
+    let p = place.to_u64()
+    let (ink, white) = (col(rk.INK), col(0xFFFFFF))
+    let (base, dark, pipe) = (col(WALL[p]), col(WALL_DARK[p]), col(PIPES[p]))
+    g.begin_canvas(o.page)
+    g.clear(white.with_alpha(0.0))
+    g.scale(o.s, o.s)
+    g.move_by(o.w * 0.5 + off_x, o.h * 0.5 + off_y)
+    o.off_x = off_x
+    o.off_y = off_y
+    g.scale(z, z)
+    g.color(base)
+    let (w, h) = (o.w / z, o.h / z)
+    // It is larger than the screen, because the drum can lie beside the middle.
+    g.rect(-w, -h, w * 2.0, h * 2.0)
+    // Metal plates with a seam between them.
+    for i in 0..14u32 {
+        let x = i.to_f32() * 160.0 - 1200.0
+        g.color(if i % 2 == 0 { base.mix(white, 0.07) } else { base.mix(dark, 0.16) })
+        g.rect(x, -h, 160.0, h * 2.0)
+        g.color(dark.with_alpha(0.7))
+        g.rect(x - 2.5, -h, 5.0, h * 2.0)
+        g.color(white.with_alpha(0.18))
+        g.rect(x + 2.5, -h, 4.0, h * 2.0)
+    }
+    rk.sky(mut g, a.white, -w, -h * 0.5 - off_y / z, w * 2.0, h * 0.45, dark.with_alpha(0.65), dark.with_alpha(0.0))
+    rk.sky(mut g, a.white, -w, h * 0.12 - off_y / z, w * 2.0, h * 0.38, dark.with_alpha(0.0), dark.with_alpha(0.8))
+    for s in [-1.0f32, 1.0] {
+        // A tall pipe at the outside, with a side arm that goes behind the drum.
+        g.color(pipe)
+        let y = -h
+        while y < h { rk.put_with(mut g, a.pipe, s * 596.0, y + 48.0, 0.0, s, 1.0); y += 96.0 }
+        for k in 0..4u32 { rk.put_with(mut g, a.pipe, s * (548.0 - k.to_f32() * 96.0), -176.0 * s, -PI * 0.5 * s, 1.0, 1.0) }
+        rk.put(mut g, a.collar, s * 596.0, -176.0 * s - 50.0)
+        rk.put(mut g, a.collar, s * 596.0, -176.0 * s + 50.0)
+        rk.put_with(mut g, a.collar, s * 520.0, -176.0 * s, PI * 0.5, 1.0, 1.0)
+        rk.put(mut g, a.collar, s * 596.0, 262.0)
+        g.color(white)
+    }
+    // Thin wires with their own colours.
+    for i in 0..3u32 {
+        let line: Vec<f32> = []
+        for k in 0..26u32 { let y = -360.0 + k.to_f32() * 30.0; line.push(478.0 + i.to_f32() * 17.0 + sin(y * 0.013 + i.to_f32() * 0.4) * 18.0); line.push(y) }
+        g.color(ink)
+        g.line_width(14.0)
+        g.lines(line)
+        g.color(col([0xFF4D5Eu32, 0xFFD23B, 0x3F8FFF][i.to_u64()]))
+        g.line_width(6.5)
+        g.lines(line)
+    }
+    g.color(white)
+    rk.put_with(mut g, a.vent, -452.0, 34.0, 0.0, 1.0, 1.2)
+    rk.put_with(mut g, a.spring, -508.0, -62.0, 0.12, 1.0, 1.1)
+    rk.put_with(mut g, a.plate, 452.0, -64.0, 0.05, 1.0, 1.0)
+    rk.put_with(mut g, a.gauge, -330.0, 318.0, 0.0, 1.0, 1.0)
+    for (x, y) in [(-394.0f32, -196.0f32), (394.0, 196.0), (-520.0, 140.0), (520.0, -330.0), (-420.0, 330.0), (270.0, -334.0), (-250.0, -340.0), (640.0, 20.0)] { rk.put(mut g, a.bolt, x, y) }
+    // Fluff and lost things lie on the floor of the machine.
+    for i in 0..24u32 {
+        let x = i.to_f32() * 94.0 - 1130.0
+        let q = luck(i.to_i32(), 8, p.to_i32())
+        rk.put_with(mut g, if q > 0.45 { a.lint } else { a.lint_2 }, x, 352.0 - q * 10.0, (q - 0.5) * 0.4, 1.25, 1.2)
+    }
+    rk.put_with(mut g, a.key, -480.0, 318.0, -0.3, 1.0, 1.0)
+    rk.put_with(mut g, a.marble, 560.0, 322.0, 0.0, 1.0, 1.0)
+    rk.put_with(mut g, a.comb, 400.0, 334.0, 0.16, 1.0, 1.0)
+    rk.put_with(mut g, a.coin, -572.0, 326.0, 0.3, 0.9, 0.9)
+    // The rubber ring, and the hole in it.
+    let r: f32 = 352.0
+    let rubber = col(RUBBER[p])
+    g.color(ink.with_alpha(0.3))
+    g.circle(0.0, 8.0, r + 40.0)
+    g.color(ink)
+    g.circle(0.0, 0.0, r + 28.0)
+    g.color(rubber)
+    g.circle(0.0, 0.0, r + 22.0)
+    g.color(rubber.mix(white, 0.3))
+    g.line_width(6.0)
+    g.arc(0.0, 0.0, r + 14.0, -PI * 0.92, -PI * 0.55)
+    g.arc(0.0, 0.0, r + 14.0, -PI * 0.5, -PI * 0.43)
+    g.color(ink)
+    g.circle(0.0, 0.0, r + 5.0)
+    g.blend(.Replace)
+    g.color(white.with_alpha(0.0))
+    g.circle(0.0, 0.0, r - 3.0)
+    g.blend(.Alpha)
+    g.end_canvas()
+    g.color(white)
+}
+/// Show the still picture without its empty middle.
+fn Wall.show(o: Wall, mut g: b2d.Game, z: f32) needs { b2d.Host } {
+    let hole = 352.0 * z * 0.69
+    let (mx, my) = (o.w * 0.5 + o.off_x, o.h * 0.5 + o.off_y)
+    let (x0, x1, y0, y1) = (floor(mx - hole), floor(rk.min(o.w, mx + hole)), floor(my - hole), floor(rk.min(o.h, my + hole)))
+    let k = 1.0 / o.s
+    let i = o.page.image
+    g.color(col(0xFFFFFF))
+    for (x, y, w, h) in [(0.0f32, 0.0f32, x0, o.h), (x1, 0.0, o.w - x1, o.h), (x0, 0.0, x1 - x0, y0), (x0, y1, x1 - x0, o.h - y1)] {
+        if w <= 0.0 || h <= 0.0 { continue }
+        g.place(i.part(x * o.s, y * o.s, w * o.s, h * o.s), b2d.Place { x, y, sx: k, sy: k })
+    }
+}
+
+/// A sock monster at the side of the drum. It watches the sock, and it is glad when the sock gets on.
+@derive(Copy)
+struct Monster { kind: u64, up: Spring, want: f32, glad: f32, yell: f32, blink: f32, age: f32 }
+fn Monster.new(kind: u64) -> Monster { Monster { kind, up: Spring { x: 0.0, v: 0.0 }, want: 0.7, glad: 0.0, yell: 0.0, blink: 1.0 + kind.to_f32(), age: kind.to_f32() * 3.0 } }
+fn Monster.update(mut m: Monster, dt: f32) {
+    m.age += dt
+    m.up.go(m.want + sin(m.age * 0.7 + m.kind.to_f32() * 2.0) * 0.12, 60.0, 8.0, dt)
+    m.glad = rk.max(0.0, m.glad - dt)
+    m.yell = rk.max(0.0, m.yell - dt)
+    m.blink -= dt
+    if m.blink < 0.0 { m.blink = 2.0 + luck((m.age * 60.0).to_i32(), m.kind.to_i32(), 7) * 3.5 }
+}
+/// Draw it at a point. `lx` and `ly` are the way to the sock.
+fn Monster.draw(m: Monster, mut g: b2d.Game, a: Art, x: f32, y: f32, k: f32, lx: f32, ly: f32) needs { b2d.Host } {
+    let hop: f32 = if m.glad > 0.0 { abs(sin(m.age * 11.0)) * 16.0 } else { 0.0 }
+    let breath = 1.0 + sin(m.age * 2.4) * 0.02 + rk.clamp(m.up.v * 0.04, -0.15, 0.15)
+    g.push()
+    g.move_by(x, y - hop * k)
+    g.scale(k * (2.0 - breath), k * breath)
+    g.color(col(0xFFFFFF))
+    rk.put(mut g, a.mons[m.kind], 0.0, 0.0)
+    let long = rk.max(1.0, far(lx, ly))
+    let (px, py) = (lx / long, ly / long)
+    let eyes: [(f32, f32, f32); 3] = match m.kind { 0 => [(0.0, -16.0, 1.35), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)], 1 => [(-22.0, -14.0, 1.0), (22.0, -14.0, 1.0), (0.0, 0.0, 0.0)], _ => [(-24.0, -10.0, 0.7), (0.0, -24.0, 0.85), (24.0, -10.0, 0.7)] }
+    for (ex, ey, size) in eyes {
+        if size == 0.0 { continue }
+        if m.glad > 0.0 { rk.put_with(mut g, a.mon_glad, ex, ey, 0.0, size, size) } else if m.blink < 0.13 { rk.put_with(mut g, a.mon_shut, ex, ey, 0.0, size, size) } else { rk.put_with(mut g, a.mon_pupil, ex + px * 8.0 * size, ey + py * 8.0 * size, 0.0, size, size) }
+    }
+    if m.glad > 0.0 || m.yell > 0.0 { rk.put_with(mut g, a.mon_yell, 0.0, 18.0, 0.0, 0.8, 0.8) } else { rk.put_with(mut g, a.mon_mouth, 0.0, 22.0, 0.0, 0.9, 0.9) }
+    let wave: f32 = if m.glad > 0.0 { sin(m.age * 15.0) * 0.4 } else { 0.0 }
+    let up: f32 = if m.glad > 0.0 { -52.0 } else { 34.0 }
+    rk.put_with(mut g, a.mon_hand, -58.0, up, -0.3 + wave, 1.0, 1.0)
+    rk.put_with(mut g, a.mon_hand, 58.0, up, 0.3 + wave, -1.0, 1.0)
+    g.pop()
+}

@@ -1,0 +1,246 @@
+/// One room that a child plays: the world, its picture, and what is written around it.
+namespace game
+
+struct Room {
+    level: u64
+    w: World
+    tips: Tips
+    /// The seconds since the first button.
+    begun: f32
+    /// Seconds since the start, for the name at the top.
+    age: f32
+    /// The result comes after the last picture of the room.
+    done: f32
+    got: u32
+    new: u32
+    menu: rk.Menu
+    left: f32
+    hot_l: f32
+    hot_r: f32
+    /// How long the button for "wash again" is down.
+    hold: f32
+    coins: u32
+    /// The computer shows the way. It is not a win for the child.
+    watch: bool
+}
+@derive(Copy, Eq)
+enum Next { Stay, On, Again, Map }
+
+fn Room.new(l: Level, level: u64) -> Room {
+    Room { level, w: World.new(l), tips: Tips.new(), age: 0.0, done: 0.0, got: 0, new: 0, menu: rk.Menu.new(), left: 0.0, hot_l: 0.0, hot_r: 0.0, hold: 0.0, coins: 0, watch: false, begun: 0.0 }
+}
+/// Join the buttons of more than one picture, so that no press is lost.
+fn keep_hits(old: rk.Hand, new: rk.Hand) -> rk.Hand {
+    rk.Hand {
+        a_hit: old.a_hit || new.a_hit, b_hit: old.b_hit || new.b_hit, c_hit: old.c_hit || new.c_hit, l_hit: old.l_hit || new.l_hit, r_hit: old.r_hit || new.r_hit
+        a_up: old.a_up || new.a_up, step_x: if new.step_x != 0 { new.step_x } else { old.step_x }, step_y: if new.step_y != 0 { new.step_y } else { old.step_y }, ..new
+    }
+}
+fn no_hits(h: rk.Hand) -> rk.Hand { rk.Hand { a_hit: false, b_hit: false, c_hit: false, l_hit: false, r_hit: false, a_up: false, step_x: 0, step_y: 0, ..h } }
+
+/// Move the room on. Returns what the child wants to do next.
+fn Room.update(mut r: Room, mut g: b2d.Game, mut show: Show, mut snd: Sounds, mut save: Save, l: Level, a: Art, mut pilot: Pilot, hand: rk.Hand, last: rk.Hand) -> (Next, rk.Hand) needs { b2d.Host } {
+    let dt = rk.min(0.05, g.dt())
+    r.age += dt
+    if r.begun > 0.0 || r.w.turning > 0.0 || hand.a || abs(hand.x) > 0.3 { r.begun += dt }
+    r.left += dt
+    let now = keep_hits(last, hand)
+    let steps: u32 = 0
+    let _ = a
+    while r.left >= DT * 0.98 && steps < 3 {
+        r.left = rk.max(0.0, r.left - DT)
+        steps += 1
+        if pilot.on && !r.w.won { now = pilot.hand(r.w) }
+        r.w.step(now)
+        for e in r.w.evs {
+            show.event(e, r.w)
+            snd.event(mut g, e, r.w)
+            if e.what == .Coin { r.coins += 1 }
+        }
+        r.w.evs.clear()
+        show.update(DT, r.w, now)
+        r.tips.update(DT, r.w, now, r.level)
+        if now.l_hit { r.hot_l = 1.0 }
+        if now.r_hit { r.hot_r = 1.0 }
+        now = no_hits(now)
+        r.hot_l = rk.max(0.0, r.hot_l - DT * 3.0)
+        r.hot_r = rk.max(0.0, r.hot_r - DT * 3.0)
+    }
+    show.shake.update(g)
+    // The same button for a long moment washes the room again.
+    if r.w.won { r.hold = 0.0 } else if hand.c { r.hold += dt; if r.hold > 0.7 { return (.Again, now) } } else { r.hold = rk.max(0.0, r.hold - dt * 3.0) }
+    if r.watch && r.w.won_age > 1.6 { return (.Again, now) }
+    if r.w.won && r.w.won_age > 1.15 && !r.watch {
+        if r.done == 0.0 {
+            r.got = 1 | (if r.coins >= r.w.coins.len().to_u32() { 2 } else { 0 }) | (if r.w.time <= l.par { 4 } else { 0 })
+            r.new = r.got & ~save.got[r.level]
+            save.got[r.level] = save.got[r.level] | r.got
+            if save.best[r.level] == 0.0 || r.w.time < save.best[r.level] { save.best[r.level] = r.w.time }
+            save.write(mut g)
+            r.menu = rk.Menu.new()
+            snd.win()
+        }
+        let was = r.done
+        r.done += dt
+        for i in 0..3u32 { let at = 0.45 + i.to_f32() * 0.28; if was < at && r.done >= at && r.got >> i & 1 == 1 { snd.star(mut g, i) } }
+        if r.done > 0.9 {
+            let v = rk.View.of(g)
+            let chosen = r.menu.update(g, hand, 3)
+            if r.menu.tap(g, v, 3, result_x(v), result_y(v)) is .Some(n) { chosen = .Some(n) }
+            if hand.step_y != 0 { snd.tick(mut g) }
+            if chosen is .Some(n) { snd.ok(mut g); return (match n { 0 => .On, 1 => .Again, _ => .Map }, now) }
+        }
+    }
+    (.Stay, now)
+}
+fn result_x(v: rk.View) -> f32 { v.w * 0.5 }
+fn result_y(v: rk.View) -> f32 { v.h * 0.5 + 92.0 }
+
+/// What is written around the drum.
+fn Room.draw(r: Room, mut g: b2d.Game, show: Show, a: Art, look: rk.Look, l: Level, bot: bool) needs { b2d.Host } {
+    let v = show.view
+    let z = show.radius() / 352.0
+    let t = show.time
+    v.hud(mut g)
+    // The corners beside the drum are always free, on each form of screen.
+    let out = rk.min(v.w * 0.5 - 62.0 * z, 366.0 * z)
+    let (cx, cy) = (v.w * 0.5, v.h * 0.5)
+    let (left, right, low, top) = (cx - out, cx + out, cy + 298.0 * z, cy - 304.0 * z)
+    // Coins: empty places that fill.
+    let have = r.coins
+    let many = r.w.coins.len().to_u32()
+    for i in 0..many {
+        let k = z * (0.95 + (if i + 1 == have { show.coin_pop * 0.6 } else { 0.0 }))
+        let (x, y) = (left - 22.0 * z + i.to_f32() * 45.0 * z, top + (if i == 1 { -8.0 } else { 10.0 }) * z)
+        g.color(if i < have { paper() } else { col(0x2A1F45) })
+        rk.put_with(mut g, a.coin, x, y, 0.0, k, k)
+        if i >= have { g.color(col(0x6B6090)); g.line_width(4.0 * z); g.circle_line(x, y, 20.0 * z) }
+    }
+    g.color(paper())
+    // The partner: a question mark first, then its face.
+    let px = right - 8.0 * z
+    g.color(col(rk.INK))
+    g.circle(px, top + 4.0 * z, 47.0 * z)
+    g.color(if r.w.found { col(0xFF8FB5) } else { col(0x4A3F70) })
+    g.circle(px, top + 1.0 * z, 41.0 * z)
+    g.color(paper())
+    if r.w.found { draw_sock(mut g, a.sock, r.level + 1, Pose { mood: .Glad, lean: sin(t * 6.0) * 0.12 }, px - 6.0 * z, top + 34.0 * z, 58.0 * z, 1.0, 0.0) } else { rk.words(mut g, look, "?", px, top + 3.0 * sin(t * 4.0), 48.0 * z, col(0xFFD9F0), .Middle) }
+    // The signs to turn the drum.
+    if l.hand {
+        let ready = r.w.can_turn() || r.w.turning > 0.0
+        turn_sign(mut g, a, look, left, low, z, -1.0, r.hot_l, ready, t)
+        turn_sign(mut g, a, look, right, low, z, 1.0, r.hot_r, ready, t)
+    }
+    if l.auto_wait > 0.0 && !r.w.won { r.timer(mut g, a, left, if l.hand { low - 124.0 * z } else { low }, z, t) }
+    if r.watch { r.eyes(mut g, a, look, cx, cy, z, t) }
+    if !bot && !r.watch {
+        // Its name, for a moment. It goes when the child starts, because the sock can be behind it.
+        let k = rk.smooth(rk.min(r.age * 3.0, rk.min((3.2 - r.age) * 2.5, 1.0 - r.begun * 3.0)))
+        if k > 0.0 { let s = "${r.level + 1}  ${l.name}"; rk.words(mut g, look, s, cx, cy - 250.0 * z + (1.0 - k) * -40.0, 46.0, paper().with_alpha(k), .Middle) }
+        // Help comes from the monster on the left, or it stands over the sock where there is no room for it.
+        let side = v.w * 0.5 > show.radius() * 1.2
+        let size = if side { rk.min(1.0, (v.w * 0.5 - 352.0 * z) / 150.0) * z } else { 0.8 * z }
+        if side { r.tips.draw(mut g, a, look, rk.max(88.0 * size, cx - 500.0 * z), cy - 80.0 * z, size, t, show.hero.who) } else {
+            let (hx, hy) = show.on_screen(r.w, r.w.h.x, r.w.h.y)
+            r.tips.draw(mut g, a, look, rk.clamp(hx, 100.0, v.w - 100.0), if hy > 330.0 { hy - 190.0 } else { hy + 190.0 }, size, t, show.hero.who)
+        }
+    }
+    if r.hold > 0.05 {
+        let (x, y) = show.on_screen(r.w, r.w.h.x, r.w.h.y - 1.0)
+        g.color(col(rk.INK).with_alpha(0.7))
+        g.circle(x, y, 40.0 * z)
+        g.color(key_color("X"))
+        g.pie(x, y, 35.0 * z, -PI * 0.5, -PI * 0.5 + r.hold / 0.7 * PI * 2.0)
+        g.color(paper())
+        rk.put_with(mut g, a.round, x, y, -r.hold * 6.0, -0.6 * z, 0.6 * z)
+    }
+    if r.done > 0.0 && !bot { r.result(mut g, a, look, v, t) }
+}
+/// While the computer shows the way: two eyes that look, and the button that gives the sock back to the child.
+fn Room.eyes(r: Room, mut g: b2d.Game, a: Art, look: rk.Look, cx: f32, cy: f32, z: f32, t: f32) needs { b2d.Host } {
+    let (x, y) = (cx, cy - 262.0 * z + (1.0 - rk.smooth(rk.min(1.0, r.age * 3.0))) * -160.0)
+    g.color(col(rk.INK))
+    g.round_rect(x - 116.0 * z, y - 40.0 * z, 232.0 * z, 84.0 * z, 42.0 * z)
+    g.color(col(0xFFD23B))
+    g.round_rect(x - 110.0 * z, y - 34.0 * z, 220.0 * z, 70.0 * z, 35.0 * z)
+    let shut = std.f32.fract(t * 0.4) < 0.06
+    for s in [-1.0f32, 1.0] {
+        let ex = x - 46.0 * z + s * 25.0 * z
+        g.color(col(rk.INK))
+        g.ellipse(ex, y + 1.0, 25.0 * z, if shut { 5.0 * z } else { 28.0 * z })
+        if shut { continue }
+        g.color(paper())
+        g.ellipse(ex, y + 1.0, 20.0 * z, 23.0 * z)
+        g.color(col(rk.INK))
+        g.circle(ex + sin(t * 1.4) * 8.0 * z, y + 4.0 * z, 11.0 * z)
+        g.color(paper())
+        g.circle(ex + sin(t * 1.4) * 8.0 * z + 4.0 * z, y, 4.0 * z)
+    }
+    key(mut g, a, look, "A", x + 58.0 * z, y + rk.max(0.0, sin(t * 5.0)) * 4.0, z * 0.9, key_color("A"))
+}
+/// The clock of a drum that turns by itself: it shows the side and the time that is left.
+fn Room.timer(r: Room, mut g: b2d.Game, a: Art, x: f32, y: f32, z: f32, t: f32) needs { b2d.Host } {
+    let way = r.w.next_auto().to_f32()
+    let k = rk.clamp(r.w.auto_left / r.w.auto_wait, 0.0, 1.0)
+    let hurry = r.w.auto_left < 1.8 && r.w.turning <= 0.0
+    let s = z * (if hurry { 1.0 + 0.08 * sin(t * 22.0) } else { 1.0 })
+    g.color(col(rk.INK))
+    g.circle(x, y + 3.0 * s, 57.0 * s)
+    g.color(col(0x4A3F70))
+    g.circle(x, y, 51.0 * s)
+    g.color(if hurry { col(0xFF4D3A) } else if way > 0.0 { key_color("R") } else { key_color("L") })
+    if k > 0.01 { g.pie(x, y, 51.0 * s, -PI * 0.5, -PI * 0.5 + k * PI * 2.0) }
+    g.color(col(0xFFF4DC))
+    g.circle(x, y, 37.0 * s)
+    g.color(paper())
+    rk.put_with(mut g, a.round, x, y, sin(t * 3.0) * 0.12 * way, way * 0.8 * s, 0.8 * s)
+}
+/// The end of a room: both socks hang on a line, and the stars come.
+fn Room.result(r: Room, mut g: b2d.Game, a: Art, look: rk.Look, v: rk.View, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let k = rk.pop(rk.min(1.0, r.done * 2.2))
+    let (x, y) = (v.w * 0.5, v.h * 0.5 - 20.0)
+    g.color(col(rk.INK).with_alpha(0.45 * rk.min(1.0, r.done * 3.0)))
+    g.rect(0.0, 0.0, v.w, v.h)
+    g.push()
+    // The line comes down from the top. It does not grow, because letters of a new size take time.
+    g.move_by(x, y - 560.0 * (1.0 - k))
+    rk.panel(mut g, look, -270.0, -285.0, 540.0, 316.0, col(0x7FD6E8))
+    // The washing line.
+    g.color(col(rk.INK))
+    g.line_width(7.0)
+    g.lines([-262.0, -262.0, -130.0, -248.0, 0.0, -244.0, 130.0, -248.0, 262.0, -262.0])
+    g.color(paper())
+    g.line_width(3.0)
+    g.lines([-262.0, -262.0, -130.0, -248.0, 0.0, -244.0, 130.0, -248.0, 262.0, -262.0])
+    let who = r.level + 1
+    for i in 0..2u32 {
+        let s = i.to_f32() * 2.0 - 1.0
+        g.push()
+        g.move_by(s * 62.0, -246.0)
+        g.turn(sin(t * 2.6 + i.to_f32()) * 0.09)
+        let hop = Pose { mood: .Glad, ax: 0.3, ay: -0.2, bx: -0.3, by: -0.2, toe: -0.5 + sin(t * 5.0 + i.to_f32()) * 0.2 }
+        draw_sock(mut g, a.sock, who, hop, 0.0, 142.0, 118.0, -s, 0.0)
+        g.color(paper())
+        rk.put_with(mut g, a.peg_on, 0.0, 4.0, 0.0, 0.62, 0.62)
+        g.pop()
+    }
+    rk.words(mut g, look, "${NAMES[who]} is back", 0.0, -72.0, 42.0, paper(), .Middle)
+    for i in 0..3u32 {
+        let at = 0.45 + i.to_f32() * 0.28
+        let q = rk.pop(rk.clamp((r.done - at) * 4.0, 0.0, 1.0))
+        let sx = (i.to_f32() - 1.0) * 128.0
+        let on = r.got >> i & 1 == 1
+        g.color(paper())
+        rk.put_with(mut g, a.star_no, sx - 24.0, -12.0, 0.0, 0.95, 0.95)
+        if on && q > 0.0 { rk.put_with(mut g, a.star, sx - 24.0, -12.0, (1.0 - q) * 2.0, 0.95 * q, 0.95 * q) }
+        let small: rk.Part = match i { 0 => a.door, 1 => a.coin, _ => a.clock }
+        let size: f32 = match i { 0 => 0.44, _ => 0.62 }
+        rk.put_with(mut g, small, sx + 28.0, -8.0, 0.0, size, size)
+    }
+    g.pop()
+    if r.done > 0.7 {
+        let lines = ["Next", "Again", "Map"]
+        for i in 0..3u64 { label(mut g, look, lines[i], result_x(v), result_y(v) + i.to_f32() * 78.0, 250.0, r.menu.at == i, rk.pop(rk.clamp((r.done - 0.7 - i.to_f32() * 0.07) * 4.0, 0.0, 1.0)), t) }
+    }
+}

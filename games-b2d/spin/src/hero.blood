@@ -1,0 +1,271 @@
+/// How the sock moves.
+namespace game
+
+const SPEED: f32 = 4.6
+const JUMP: f32 = 9.3
+const EDGE: f32 = 0.001
+
+/// How far a box can go to the side before something stops it.
+fn World.reach_x(w: World, x: f32, y: f32, hw: f32, hh: f32, dx: f32) -> f32 {
+    if dx == 0.0 { return 0.0 }
+    let best = abs(dx)
+    let s = sign(dx)
+    let front = x + s * hw
+    for row in cell(y - hh + EDGE)..cell(y + hh - EDGE) + 1 {
+        if s > 0.0 {
+            for c in cell(front - EDGE)..cell(front + dx) + 1 { if w.solid(c, row) { best = rk.min(best, c.to_f32() - front) } }
+        } else {
+            for c in cell(front + dx)..cell(front + EDGE) + 1 { if w.solid(c, row) { best = rk.min(best, front - c.to_f32() - 1.0) } }
+        }
+    }
+    for b in w.btns {
+        if abs(b.y - y) >= 0.5 + hh - 0.02 { continue }
+        let gap = (b.x - front) * s - 0.5
+        if gap > -0.3 { best = rk.min(best, gap) }
+    }
+    rk.max(0.0, best) * s
+}
+/// The same up and down.
+fn World.reach_y(w: World, x: f32, y: f32, hw: f32, hh: f32, dy: f32) -> f32 {
+    if dy == 0.0 { return 0.0 }
+    let best = abs(dy)
+    let s = sign(dy)
+    let front = y + s * hh
+    for c in cell(x - hw + EDGE)..cell(x + hw - EDGE) + 1 {
+        if s > 0.0 {
+            for row in cell(front - EDGE)..cell(front + dy) + 1 { if w.solid(c, row) { best = rk.min(best, row.to_f32() - front) } }
+        } else {
+            for row in cell(front + dy)..cell(front + EDGE) + 1 { if w.solid(c, row) { best = rk.min(best, front - row.to_f32() - 1.0) } }
+        }
+    }
+    for b in w.btns {
+        if abs(b.x - x) >= 0.5 + hw - 0.02 { continue }
+        let gap = (b.y - front) * s - 0.5
+        if gap > -0.3 { best = rk.min(best, gap) }
+    }
+    rk.max(0.0, best) * s
+}
+/// The water at a place, from 0 to 1.
+fn World.wet_at(w: World, x: f32, y: f32) -> f32 {
+    if !w.wet { return 0.0 }
+    let m = w.n * FINE
+    let (a, b) = (cell(x * FINE.to_f32()), cell(y * FINE.to_f32()))
+    if a < 0 || b < 0 || a >= m || b >= m { 0.0 } else { w.water[(b * m + a).to_u64()] }
+}
+
+fn World.move_hero(mut w: World, dt: f32, hand: rk.Hand) {
+    w.h.age += dt
+    match w.h.mode {
+        .Walk => w.walk(dt, hand)
+        .Hang => {
+            let p = w.pegs[w.peg]
+            w.h.x = p.x
+            w.h.y = p.y
+            w.h.vx = 0.0
+            w.h.vy = 0.0
+            if w.h.age > 0.2 && (abs(hand.x) > 0.4 && !hand.b || hand.a_hit || hand.y > 0.4) {
+                w.h.mode = .Walk
+                w.h.age = 0.0
+                if hand.a_hit { w.h.vy = -4.0 }
+                if hand.x != 0.0 { w.h.face = sign(hand.x) }
+            }
+        }
+        .Ride => w.ride(dt, hand)
+        .Caught => w.caught(dt)
+        .Slide => w.slide(dt, hand)
+        .Asleep => {
+            // A bubble carries it back to the last peg.
+            let h = w.h
+            let p = w.pegs[w.peg]
+            let k = rk.smooth((h.age - 0.55) / 0.75)
+            w.h.x = rk.mix(h.sx, p.x, k)
+            w.h.y = rk.mix(h.sy, p.y, k)
+            if h.age > 1.4 { w.h.mode = .Hang; w.h.age = 0.0; w.h.sleepy = 0.0; w.h.vx = 0.0; w.h.vy = 0.0; w.tell(.Wake, p.x, p.y, 1.0) }
+        }
+    }
+}
+
+fn World.walk(mut w: World, dt: f32, hand: rk.Hand) {
+    let h = w.h
+    // The foam under it goes up and down.
+    if h.foam >= 0 {
+        let f = w.foams[h.foam.to_u64()]
+        if h.ground && abs(f.x - h.x) < 0.5 + HW {
+            let d = f.y - FOAM_TOP - HH - h.y
+            h.y += if d < 0.0 { w.reach_y(h.x, h.y, HW, HH, d) } else { d }
+        }
+    }
+    h.in_water = w.wet_at(h.x, h.y + 0.1) > 0.45
+    h.under = w.wet_at(h.x, h.y - HH * 0.6) > 0.45
+    let go: f32 = if hand.b || h.flung > 0.0 { 0.0 } else { hand.x }
+    h.flung = rk.max(0.0, h.flung - dt)
+    if h.flung <= 0.0 {
+        let most = SPEED * (if h.in_water && !h.ground { 0.62 } else if h.in_water { 0.7 } else { 1.0 })
+        h.vx = near_to(h.vx, go * most, (if h.ground { 42.0 } else { 27.0 }) * dt)
+    }
+    if abs(go) > 0.2 { h.face = sign(go) }
+    // Jump: a press shortly before the ground counts, and a press shortly after an edge too.
+    h.want = if hand.a_hit { 0.13 } else { rk.max(0.0, h.want - dt) }
+    h.late = if h.ground { 0.1 } else { rk.max(0.0, h.late - dt) }
+    if h.want > 0.0 && (h.late > 0.0 || (h.in_water && !h.under)) {
+        h.vy = -JUMP * (if h.in_water && h.late <= 0.0 { 0.92 } else { 1.0 })
+        h.ground = false
+        h.late = 0.0
+        h.want = 0.0
+        h.jumps = true
+        w.tell(.Jump, h.x, h.y + HH, 1.0)
+    } else if h.in_water && hand.a && h.under {
+        h.vy = near_to(h.vy, -4.0, 34.0 * dt)
+        h.stroke -= dt
+        h.jumps = false
+        if h.stroke <= 0.0 { h.stroke = 0.36; w.tell(.Stroke, h.x, h.y, 1.0) }
+    }
+    if h.jumps && !hand.a && h.vy < -3.6 && !h.in_water { h.vy = -3.6 }
+    if h.vy >= 0.0 { h.jumps = false }
+    let light: f32 = if h.under { 0.24 } else if h.in_water { 0.42 } else if h.flung > 0.0 && abs(h.vx) > 6.0 { 0.12 } else { 1.0 }
+    h.vy += PULL * light * dt
+    h.vy = rk.min(h.vy, if h.under { 2.6 } else { FALL })
+    // Walk against a button, and it slides one cell.
+    let dx = w.reach_x(h.x, h.y, HW, HH, h.vx * dt)
+    h.pushes = false
+    if abs(dx) + 0.0005 < abs(h.vx * dt) {
+        if h.ground && abs(go) > 0.4 {
+            h.pushes = w.push_btn(h, sign(go))
+            h.push = if h.pushes { h.push + dt } else { 0.0 }
+        }
+        h.vx = if h.pushes { h.vx * 0.5 } else { 0.0 }
+        h.flung = 0.0
+    }
+    h.x += dx
+    let dy = w.reach_y(h.x, h.y, HW, HH, h.vy * dt)
+    // The head goes around a corner that it only touches.
+    if h.vy < 0.0 && dy > h.vy * dt + 0.0005 {
+        for side in [0.1f32, -0.1, 0.2, -0.2, 0.28, -0.28] {
+            if abs(w.reach_x(h.x, h.y, HW, HH, side)) >= abs(side) - 0.001 && w.reach_y(h.x + side, h.y, HW, HH, h.vy * dt) <= h.vy * dt + 0.0005 {
+                h.x += side
+                dy = h.vy * dt
+                break
+            }
+        }
+    }
+    let was = h.ground
+    let speed = h.vy
+    h.ground = false
+    let old = h.foam
+    h.foam = -1
+    if h.vy >= 0.0 {
+        // Foam holds from above only.
+        let feet = h.y + HH
+        for i in 0..w.foams.len() {
+            let f = w.foams[i]
+            let top = f.y - FOAM_TOP
+            if abs(f.x - h.x) < 0.5 + HW - 0.05 && feet <= top + 0.12 && feet + dy >= top - 0.02 {
+                dy = rk.min(dy, top - feet)
+                h.foam = i.to_i32()
+                h.ground = true
+                h.vy = 0.0
+                if old < 0 { w.foams[i].v += rk.min(4.0, speed * 0.4) }
+            }
+        }
+    }
+    h.y += dy
+    if h.foam < 0 && abs(dy) + 0.0005 < abs(speed * dt) {
+        if speed > 0.0 { h.ground = true } else { w.tell(.Bump, h.x, h.y - HH, 1.0) }
+        h.vy = 0.0
+    }
+    if h.ground && !was {
+        h.flung = 0.0
+        if speed > 2.5 { w.tell(.Land, h.x, h.y + HH, rk.clamp(speed / FALL, 0.1, 1.0)) }
+    }
+    if h.ground && abs(h.vx) > 1.0 {
+        h.step += abs(h.vx) * dt
+        if h.step > 0.95 { h.step = 0.0; w.tell(.Step, h.x, h.y + HH, 1.0) }
+    } else { h.step = 0.5 }
+    // Water makes it sleepy.
+    if h.under { h.sleepy += dt / 6.5 } else { h.sleepy = rk.max(0.0, h.sleepy - dt * 0.6) }
+    if h.under && h.sleepy > 0.45 && h.sleepy - dt / 6.5 <= 0.45 { w.tell(.Sleepy, h.x, h.y, 1.0) }
+    if h.sleepy >= 1.0 {
+        h.mode = .Asleep
+        h.age = 0.0
+        h.sx = h.x
+        h.sy = h.y
+        h.ground = false
+        w.tell(.Asleep, h.x, h.y, 1.0)
+    }
+    w.h = h
+}
+
+/// Inside of a bubble: it goes up, and the sock steers a little.
+fn World.ride(mut w: World, dt: f32, hand: rk.Hand) {
+    let h = w.h
+    let i = h.on.to_u64()
+    if h.on < 0 || i >= w.bubbles.len() || w.bubbles[i].gone { h.mode = .Walk; h.age = 0.0; w.h = h; return }
+    let b = w.bubbles[i]
+    let go: f32 = if hand.b { 0.0 } else { hand.x }
+    h.vx = near_to(h.vx, go * 2.0, 9.0 * dt)
+    if abs(go) > 0.2 { h.face = sign(go) }
+    b.x += w.reach_x(b.x, b.y, 0.46, 0.46, h.vx * dt)
+    let up = w.reach_y(b.x, b.y, 0.46, 0.46, -BUBBLE_UP * dt)
+    b.y += up
+    if abs(up) < BUBBLE_UP * dt * 0.5 { b.stop += dt } else { b.stop = 0.0 }
+    h.x = b.x
+    h.y = b.y
+    if (hand.a_hit && h.age > 0.12) || b.stop > 0.9 {
+        b.gone = true
+        h.mode = .Walk
+        h.age = 0.0
+        h.vy = if hand.a_hit { -JUMP * 0.78 } else { 0.0 }
+        h.jumps = hand.a_hit
+        h.vx = go * 3.0
+        w.tell(.Pop, b.x, b.y, 1.0)
+        if hand.a_hit { w.tell(.Jump, h.x, h.y, 0.6) }
+    }
+    w.bubbles[i] = b
+    w.h = h
+}
+/// A clothes peg holds it for a moment, and then throws it.
+fn World.caught(mut w: World, dt: f32) {
+    let h = w.h
+    let i = h.on.to_u64()
+    let s = w.snaps[i]
+    h.x += (s.x - h.x) * rk.ease(24.0, dt)
+    h.y += (s.y - h.y) * rk.ease(24.0, dt)
+    if h.age > 0.42 {
+        let (dx, dy) = step_of(s.d)
+        h.x = s.x
+        h.y = s.y
+        h.vx = dx * 12.5
+        h.vy = if s.d == 0 { -17.0 } else if s.d == 2 { 10.0 } else { -2.4 }
+        h.flung = if s.d == 0 { 0.16 } else { 0.42 }
+        h.mode = .Walk
+        h.age = 0.0
+        h.ground = false
+        h.jumps = false
+        if dx != 0.0 { h.face = dx }
+        w.snaps[i].age = 0.0
+        w.snaps[i].wait = 0.7
+        w.tell(.Fling, s.x, s.y, 1.0)
+    }
+    w.h = h
+}
+/// It holds the slider of a zip and goes down with it.
+fn World.slide(mut w: World, dt: f32, hand: rk.Hand) {
+    let h = w.h
+    let i = h.on.to_u64()
+    let z = w.zips[i]
+    if z.done || z.d != 2 || (hand.a_hit && h.age > 0.1) {
+        h.mode = .Walk
+        h.age = 0.0
+        if hand.a_hit { h.vy = -JUMP * 0.7; w.tell(.Jump, h.x, h.y, 0.6) }
+        w.h = h
+        return
+    }
+    let dy = rk.min(4.2 * dt, z.long.to_f32() - z.at)
+    let can = w.reach_y(h.x, h.y, HW, HH, dy)
+    if can < dy * 0.5 { h.mode = .Walk; h.age = 0.0; h.vy = 0.0; w.h = h; return }
+    h.y += can
+    h.vy = 0.0
+    h.vx = 0.0
+    w.pull_zip(i, can)
+    w.h = h
+}

@@ -1,0 +1,173 @@
+/// Small parts of the screens: button pictures, washing labels, stars and help without words.
+namespace game
+
+fn paper() -> b2d.Color { col(0xFFFFFF) }
+/// The size of a text that grows, in 12 steps. The engine draws new letters for each new size, and that takes time on a handheld.
+fn stepped(size: f32, k: f32) -> f32 { size * rk.max(1.0, std.f32.round(k * 12.0)) / 12.0 }
+/// A button of the gamepad with its letter.
+fn key(mut g: b2d.Game, a: Art, l: rk.Look, name: str, x: f32, y: f32, size: f32, color: b2d.Color) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    g.scale(size, size)
+    g.color(col(rk.INK))
+    let wide: f32 = if name.len() > 1 { 40.0 } else { 27.0 }
+    g.round_rect(-wide, -27.0, wide * 2.0, 58.0, 27.0)
+    g.color(color.mix(col(rk.INK), 0.3))
+    g.round_rect(-wide + 5.0, -22.0, wide * 2.0 - 10.0, 47.0, 22.0)
+    g.color(color)
+    g.round_rect(-wide + 5.0, -22.0, wide * 2.0 - 10.0, 41.0, 20.0)
+    g.pop()
+    rk.words(mut g, l, name, x, y - 2.0 * size, stepped(34.0, size), paper(), .Middle)
+    let _ = a
+    g.color(paper())
+}
+fn key_color(name: str) -> b2d.Color { match name { "A" => col(0xFF5338), "B" => col(0xFFB01F), "X" => col(0x3F8FFF), "L" => col(0x23A9D8), "R" => col(0xF29A12), _ => col(0x8F6BFF) } }
+/// The cross of a gamepad. `way` is the arm that shines: 0 none, 1 left and right, 2 up and down.
+fn cross(mut g: b2d.Game, x: f32, y: f32, size: f32, way: u32, t: f32) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    g.scale(size, size)
+    g.color(col(rk.INK))
+    g.round_rect(-37.0, -15.0, 74.0, 34.0, 9.0)
+    g.round_rect(-15.0, -37.0, 30.0, 78.0, 9.0)
+    g.color(col(0x8A90B4))
+    g.round_rect(-32.0, -10.0, 64.0, 20.0, 6.0)
+    g.round_rect(-10.0, -32.0, 20.0, 64.0, 6.0)
+    g.color(col(0xFFD23B))
+    let side: f32 = if sin(t * 5.0) > 0.0 { 1.0 } else { -1.0 }
+    if way == 1 { g.round_rect(if side > 0.0 { 11.0 } else { -32.0 }, -10.0, 21.0, 20.0, 6.0) }
+    if way == 2 { g.round_rect(-10.0, if side > 0.0 { 11.0 } else { -32.0 }, 20.0, 21.0, 6.0) }
+    g.pop()
+    g.color(paper())
+}
+/// The sign in a corner that turns the drum. It is grey while the drum cannot turn.
+fn turn_sign(mut g: b2d.Game, a: Art, l: rk.Look, x: f32, y: f32, size: f32, way: f32, hot: f32, ready: bool, t: f32) needs { b2d.Host } {
+    let k = size * (1.0 + hot * 0.2)
+    let base = if way > 0.0 { key_color("R") } else { key_color("L") }
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    g.color(col(rk.INK))
+    g.circle(0.0, 3.0, 55.0)
+    g.color(if ready { base } else { base.mix(col(0x6A6488), 0.6) })
+    g.circle(0.0, 0.0, 49.0)
+    g.color(paper().with_alpha(0.25))
+    g.circle(0.0, -5.0, 42.0)
+    g.color(paper())
+    rk.put_with(mut g, a.round, 0.0, 1.0, (hot * 1.4 + (if ready { sin(t * 2.0) * 0.08 } else { 0.0 })) * way, way * 0.98, 0.98)
+    g.pop()
+    rk.words(mut g, l, if way > 0.0 { "R" } else { "L" }, x, y - 3.0 * k, stepped(34.0, size), paper(), .Middle)
+}
+/// A washing label with words on it. It is how all menus look.
+fn label(mut g: b2d.Game, l: rk.Look, s: str, x: f32, y: f32, wide: f32, on: bool, k: f32, t: f32) needs { b2d.Host } {
+    if k <= 0.01 { return }
+    let grow = k * (if on { 1.06 + sin(t * 6.0) * 0.015 } else { 1.0 })
+    g.push()
+    g.move_by(x, y)
+    g.turn(if on { sin(t * 3.0) * 0.012 } else { 0.0 })
+    g.scale(grow, grow)
+    let h: f32 = 62.0
+    g.color(col(rk.INK).with_alpha(0.3))
+    g.round_rect(-wide * 0.5 - 2.0, -h * 0.5 + 8.0, wide + 4.0, h + 2.0, 16.0)
+    g.color(col(rk.INK))
+    g.round_rect(-wide * 0.5 - 5.0, -h * 0.5 - 5.0, wide + 10.0, h + 10.0, 18.0)
+    let base = if on { col(0xFF5F8F) } else { col(0xFFF4DC) }
+    g.color(base)
+    g.round_rect(-wide * 0.5, -h * 0.5, wide, h, 14.0)
+    g.color(if on { col(0xFFC0D8) } else { col(0xD8B98A) })
+    g.line_width(3.0)
+    let m: f32 = 7.0
+    let q = wide * 0.5 - m
+    let e = h * 0.5 - m
+    stitches(mut g, [-q, -e, q, -e, q, e, -q, e, -q, -e], 11.0, 7.0)
+    g.pop()
+    if on { rk.words(mut g, l, s, x, y - 2.0, stepped(34.0, grow), paper(), .Middle) } else { rk.plain(mut g, l, s, x, y - 2.0, stepped(34.0, grow), col(0x5A3A5A), .Middle) }
+    g.color(paper())
+}
+/// Three stars. `got` has one bit for each of them.
+fn stars(mut g: b2d.Game, a: Art, x: f32, y: f32, size: f32, gap: f32, got: u32) needs { b2d.Host } {
+    g.color(paper())
+    for i in 0..3u32 { let on = got >> i & 1 == 1; rk.put_with(mut g, if on { a.star } else { a.star_no }, x + (i.to_f32() - 1.0) * gap, y - (if i == 1 { size * 6.0 } else { 0.0 }), 0.0, size, size) }
+}
+
+/// Help without words. It looks at what the child has not done yet.
+struct Tips { moved: f32, turned: bool, jumped: bool, still: f32, long: f32, under: f32, k: f32, what: u32, held: f32, swum: f32 }
+const T_NONE: u32 = 0
+const T_MOVE: u32 = 1
+const T_TURN: u32 = 2
+const T_JUMP: u32 = 3
+const T_SWIM: u32 = 4
+const T_AGAIN: u32 = 5
+fn Tips.new() -> Tips { Tips { moved: 0.0, turned: false, jumped: false, still: 0.0, long: 0.0, under: 0.0, k: 0.0, what: T_NONE, held: 0.0, swum: 0.0 } }
+fn Tips.update(mut t: Tips, dt: f32, w: World, hand: rk.Hand, level: u64) {
+    if abs(hand.x) > 0.4 && !hand.b { t.moved += dt }
+    if w.turns > 0 { t.turned = true }
+    if hand.a_hit { t.jumped = true }
+    if abs(hand.x) < 0.3 && !hand.a && !hand.l && !hand.r { t.still += dt } else { t.still = 0.0 }
+    t.long += dt
+    if w.h.under && hand.a { t.swum += dt }
+    if w.h.under && !hand.a && t.swum < 1.6 { t.under += dt } else { t.under = rk.max(0.0, t.under - dt * 2.0) }
+    let want: u32 = if w.won { T_NONE } else if t.under > (if level < 7 { 0.7 } else { 2.5 }) { T_SWIM } else if level < 2 && t.moved < 0.5 && t.long > 0.8 { T_MOVE } else if level < 3 && !t.turned && w.hand && t.moved > 0.5 && (t.long > 5.0 || t.still > 1.2) { T_TURN } else if level == 0 && t.turned && !t.jumped && t.still > 1.0 { T_JUMP } else if t.long > 80.0 && t.still > 3.0 { T_AGAIN } else { T_NONE }
+    if want != T_NONE && want != t.what && t.k <= 0.02 { t.what = want }
+    let on = want != T_NONE && want == t.what
+    t.k = near_to(t.k, if on { 1.0 } else { 0.0 }, dt * 5.0)
+    if t.k <= 0.0 && !on { t.what = T_NONE }
+}
+/// Draw the help in a bubble at a point.
+fn Tips.draw(t: Tips, mut g: b2d.Game, a: Art, l: rk.Look, x: f32, y: f32, size: f32, time: f32, who: u64) needs { b2d.Host } {
+    if t.k <= 0.02 || t.what == T_NONE { return }
+    let k = size * rk.pop(t.k)
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    g.color(col(rk.INK))
+    g.round_rect(-82.0, -100.0, 164.0, 200.0, 34.0)
+    g.triangle(-18.0, 95.0, 22.0, 95.0, -6.0, 128.0)
+    g.color(paper())
+    g.round_rect(-76.0, -94.0, 152.0, 188.0, 29.0)
+    g.triangle(-10.0, 90.0, 14.0, 90.0, -4.0, 114.0)
+    g.pop()
+    let beat = rk.max(0.0, sin(time * 5.0))
+    let low = y + 46.0 * k
+    let p = Pose { lean: sin(time * 4.0) * 0.1 }
+    match t.what {
+        T_MOVE => {
+            cross(mut g, x, y - 46.0 * k, k * 1.05, 1, time)
+            let way: f32 = if sin(time * 5.0) > 0.0 { 1.0 } else { -1.0 }
+            draw_sock(mut g, a.sock, who, Pose { lean: 0.2, tall: 1.0 + sin(time * 14.0) * 0.06 }, x + way * 16.0 * k, low + 28.0 * k, 62.0 * k, way, 0.0)
+        }
+        T_TURN => {
+            turn_sign(mut g, a, l, x, y - 42.0 * k, k * 0.82, 1.0, beat, true, time)
+            // A small drum turns, and its ground goes to the side.
+            g.push()
+            g.move_by(x, low)
+            let c = std.f32.fract(time * 0.5)
+            g.turn(rk.smooth(c * 2.0) * PI * 0.5)
+            g.color(col(rk.INK))
+            g.circle(0.0, 0.0, 40.0 * k)
+            g.color(col(0xBFE6F2))
+            g.circle(0.0, 0.0, 35.0 * k)
+            g.color(col(0xFF6FA8))
+            g.pie(0.0, 0.0, 35.0 * k, -0.75, 0.75)
+            g.pop()
+        }
+        T_JUMP => {
+            key(mut g, a, l, "A", x, y - (46.0 - beat * 5.0) * k, k * 1.05, key_color("A"))
+            draw_sock(mut g, a.sock, who, Pose { tall: 1.0 + beat * 0.12, toe: -beat * 0.4, ..p }, x, low + (34.0 - beat * 30.0) * k, 60.0 * k, 1.0, 0.0)
+        }
+        T_SWIM => {
+            key(mut g, a, l, "A", x, y - (46.0 - beat * 5.0) * k, k * 1.05, key_color("A"))
+            g.color(col(0x4FC0F2))
+            g.round_rect(x - 60.0 * k, low - 6.0 * k, 120.0 * k, 44.0 * k, 14.0 * k)
+            draw_sock(mut g, a.sock, who, Pose { mood: .Oh, ..p }, x - 10.0 * k, low + (36.0 - beat * 16.0) * k, 56.0 * k, 1.0, 0.0)
+            g.color(paper())
+            rk.put_with(mut g, a.arrow, x + 42.0 * k, low - beat * 8.0 * k, PI, 0.4 * k, 0.4 * k)
+        }
+        _ => {
+            key(mut g, a, l, "X", x, y - 46.0 * k, k * 1.05, key_color("X"))
+            g.color(paper())
+            rk.put_with(mut g, a.round, x, low, -time * 2.0, -k * 0.9, k * 0.9)
+        }
+    }
+    g.color(paper())
+}

@@ -1,0 +1,59 @@
+/// Small flying pictures: foam, stars, drops and dust. They live in the cells of the room, so they turn with it.
+namespace game
+
+@derive(Copy, Eq)
+enum Look2 { Fleck, Spark, Drop, Fluff, Dust, Ring, Star, Zed, Heart, Paper }
+@derive(Copy)
+struct Bit { look: Look2, x: f32, y: f32, vx: f32, vy: f32, fall: f32, age: f32, life: f32, size: f32, spin: f32, angle: f32, color: b2d.Color }
+struct Bits { all: Vec<Bit>, dice: b2d.Random }
+fn Bits.new() -> Bits { Bits { all: [], dice: b2d.Random.new(5) } }
+fn Bits.add(mut b: Bits, q: Bit) { if b.all.len() < 160 { b.all.push(q) } }
+/// Throw some of one kind to all sides.
+fn Bits.burst(mut b: Bits, look: Look2, x: f32, y: f32, many: u32, speed: f32, size: f32, color: b2d.Color) {
+    for i in 0..many {
+        let q = (i.to_f32() + b.dice.range(0.0, 0.8)) / many.to_f32() * PI * 2.0
+        let v = speed * b.dice.range(0.5, 1.1)
+        let fall: f32 = match look { .Fleck => 5.0, .Drop => 16.0, .Fluff => 2.0, .Dust => -1.0, .Paper => 7.0, .Star => 9.0, _ => 0.0 }
+        b.add(Bit { look, x: x + cos(q) * 0.15, y: y + sin(q) * 0.15, vx: cos(q) * v, vy: sin(q) * v - (if fall > 1.0 { speed * 0.4 } else { 0.0 }), fall, age: 0.0, life: b.dice.range(0.4, 0.85), size: size * b.dice.range(0.6, 1.2), spin: b.dice.range(-5.0, 5.0), angle: b.dice.range(0.0, 6.0), color })
+    }
+}
+fn Bits.ring(mut b: Bits, x: f32, y: f32, size: f32, color: b2d.Color) { b.add(Bit { look: .Ring, x, y, vx: 0.0, vy: 0.0, fall: 0.0, age: 0.0, life: 0.45, size, spin: 0.0, angle: 0.0, color }) }
+fn Bits.update(mut b: Bits, dt: f32) {
+    for i in 0..b.all.len() {
+        let q = b.all[i]
+        q.age += dt
+        q.vy += q.fall * dt
+        let slow = 1.0 - rk.min(0.9, dt * (if q.look == .Dust || q.look == .Fluff { 4.0 } else { 1.2 }))
+        q.vx *= slow
+        q.vy *= slow
+        q.x += q.vx * dt
+        q.y += q.vy * dt
+        q.angle += q.spin * dt
+        b.all[i] = q
+    }
+    b.all.retain({ (q) -> bool => { q.age < q.life } })
+}
+fn Bits.turn(mut b: Bits, n: f32, way: i32) {
+    for i in 0..b.all.len() { let q = b.all[i]; let (x, y) = turned(q.x, q.y, n, way); let (vx, vy) = turned(q.vx, q.vy, 0.0, way); b.all[i] = Bit { x, y, vx, vy, ..q } }
+}
+fn Bits.draw(b: Bits, mut g: b2d.Game, a: Art, upright: f32) needs { b2d.Host } {
+    for q in b.all {
+        let k = q.age / q.life
+        let fade = rk.min(1.0, (1.0 - k) * 2.5)
+        let u = 0.01 * q.size
+        g.color(q.color.with_alpha(fade))
+        match q.look {
+            .Fleck => rk.put_with(mut g, a.fleck, q.x, q.y, 0.0, u, u)
+            .Spark => rk.put_with(mut g, a.spark, q.x, q.y, q.angle, u * (1.0 - k * 0.7), u * (1.0 - k * 0.7))
+            .Drop => rk.put_with(mut g, a.sock.drop, q.x, q.y, std.f32.atan2(q.vy, q.vx) - PI * 0.5, u, u)
+            .Fluff => rk.put_with(mut g, a.wool_bit, q.x, q.y, q.angle, u, u)
+            .Dust => rk.put_with(mut g, a.flake, q.x, q.y, 0.0, u * (1.0 + k * 1.6), u * (1.0 + k * 1.6))
+            .Ring => { let s = u * (0.25 + rk.ease(3.0, k) * 1.4); rk.put_with(mut g, a.ring, q.x, q.y, 0.0, s, s) }
+            .Star => rk.put_with(mut g, a.star, q.x, q.y, q.angle, u * 0.6, u * 0.6)
+            .Zed => rk.put_with(mut g, a.sock.zed, q.x + sin(q.age * 4.0) * 0.1, q.y, upright, u * (0.6 + k), u * (0.6 + k))
+            .Heart => rk.put_with(mut g, a.motif[2], q.x, q.y, upright, u, u)
+            .Paper => { g.push(); g.move_by(q.x, q.y); g.turn(q.angle); g.scale(1.0, cos(q.age * 9.0 + q.angle)); g.rect(-0.07 * q.size, -0.045 * q.size, 0.14 * q.size, 0.09 * q.size); g.pop() }
+        }
+    }
+    g.color(col(0xFFFFFF))
+}
