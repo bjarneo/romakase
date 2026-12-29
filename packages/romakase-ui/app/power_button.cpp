@@ -93,10 +93,20 @@ double PowerKey::wait(double now) const {
     return held_since_ < 0.0 ? -1.0 : std::max(held_since_ + kHoldSeconds - now, 0.0);
 }
 
+PowerButton::~PowerButton() {
+    thread_ = {};
+    if (wake_fd_ >= 0) close(wake_fd_);
+}
+
 void PowerButton::start(bool on_release) {
     if (!thread_.joinable()) {
+        if (wake_fd_ < 0) wake_fd_ = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
         thread_ = std::jthread([this, on_release](std::stop_token stop) { run(stop, on_release); });
     }
+}
+
+void PowerButton::woke() {
+    if (wake_fd_ >= 0) eventfd_write(wake_fd_, 1);
 }
 
 void PowerButton::run(std::stop_token stop, bool on_release) {
@@ -121,9 +131,15 @@ void PowerButton::run(std::stop_token stop, bool on_release) {
         if (lock <= 0) lock = start_lock();
 
         std::vector<pollfd> fds{{quit, POLLIN, 0}, {changes, POLLIN, 0}};
+        if (wake_fd_ >= 0) fds.push_back({wake_fd_, POLLIN, 0});
         for (const auto& [path, fd] : buttons) fds.push_back({fd, POLLIN, 0});
         const double left = key.wait(play_clock());
         poll(fds.data(), fds.size(), static_cast<int>((left < 0.0 ? 2.0 : std::min(left, 2.0)) * 1000.0) + 1);
+
+        if (wake_fd_ >= 0 && fds[2].revents) {
+            eventfd_t skip = 0;
+            eventfd_read(wake_fd_, &skip);
+        }
 
         if (const int count = sleep_counts().done; count != sleeps) {
             sleeps = count;

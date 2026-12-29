@@ -651,6 +651,23 @@ int main(int, char** argv) {
         const auto counts = rk::sleep_counts(data / "stats");
         const auto none = rk::sleep_counts(data / "no-stats");
         check("the launcher reads how often the device slept", counts.done == 4 && counts.failed == 1 && none.done == 0 && none.failed == 0);
+
+        write(data / "backlight/panel/bl_power", "0\n");
+        rk::set_backlight_power(false, data / "backlight");
+        check("backlight blanks before sleep", read(data / "backlight/panel/bl_power") == "4\n");
+        rk::set_backlight_power(true, data / "backlight");
+        check("backlight unblanks after sleep", read(data / "backlight/panel/bl_power") == "0\n");
+
+        // A slow suspend whose CLOCK_MONOTONIC jump exceeds the timeout still succeeds once stats increment.
+        write(data / "stats/success", "4\n");
+        write(data / "stats/fail", "0\n");
+        write(data / "bin/systemctl", "#!/bin/sh\n(sleep 0.015; echo 5 > \"" + (data / "stats/success").string() + "\") >/dev/null 2>&1 &\n");
+        std::filesystem::permissions(data / "bin/systemctl", std::filesystem::perms::owner_all);
+        const char* old_path = std::getenv("PATH");
+        const std::string test_path = (data / "bin").string() + ":" + (old_path ? old_path : "");
+        setenv("PATH", test_path.c_str(), 1);
+        check("sleep_device succeeds when suspend finishes past the timeout", rk::sleep_device(data / "stats", 0.01));
+        if (old_path) setenv("PATH", old_path, 1);
     }
 
     std::printf(failures ? "%d checks failed\n" : "All checks passed\n", failures);

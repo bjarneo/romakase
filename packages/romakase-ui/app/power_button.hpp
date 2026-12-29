@@ -39,15 +39,20 @@ private:
 // turns the device off also when the launcher or a game does not answer.
 class PowerButton {
 public:
+    ~PowerButton();
+
     // With `on_release`, a press counts when it ends. See PowerKey.
     void start(bool on_release);
     // Return true one time after each press.
     bool take() { return pressed_.exchange(false); }
+    // Wake the thread right after a sleep ends, so it records the wake time at once.
+    void woke();
 
 private:
     void run(std::stop_token stop, bool on_release);
 
     std::atomic<bool> pressed_{false};
+    int wake_fd_ = -1;
     std::jthread thread_;
 };
 

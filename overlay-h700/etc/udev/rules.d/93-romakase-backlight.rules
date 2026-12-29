@@ -1,0 +1,2 @@
+# Let the launcher blank the backlight immediately before suspend.
+SUBSYSTEM=="backlight", ACTION=="add", RUN+="/usr/bin/chgrp video /sys%p/bl_power", RUN+="/usr/bin/chmod g+w /sys%p/bl_power"
