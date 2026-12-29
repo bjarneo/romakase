@@ -1,0 +1,87 @@
+/// The dance after a land, and the big ending after the moon.
+namespace game
+
+/// The words over the dance of a land. `age` counts from the last wish.
+fn cheer(mut g: b2d.Game, l: rk.Look, a: Art, w: World, v: rk.View, key: str, age: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let k = rk.pop((age - 2.2) * 1.8)
+    if k > 0.0 {
+        let s = "Hooray!"
+        g.push()
+        g.move_by(v.w * 0.5, 158.0)
+        g.scale(notch(k), notch(k))
+        g.turn(sin(t * 2.0) * 0.02)
+        rk.words(mut g, l, s, 0.0, 0.0, 96.0, l.main, .Middle)
+        g.pop()
+    }
+    let e = rk.pop((age - 4.6) * 2.0)
+    if e > 0.0 {
+        let hit = if (t * 1.4) % 1.0 < 0.35 { 1.0 } else { 0.0 }
+        let y = v.h - 62.0
+        button(mut g, l, key, GREEN, v.w * 0.5, y, e * 1.25, hit)
+        rk.put_with(mut g, a.get("arrow"), v.w * 0.5 + 74.0 + 6.0 * sin(t * 5.0), y, 0.0, e, e)
+    }
+    let _ = w
+}
+
+fn hill(x: f32, y0: f32) -> f32 { y0 + x * x * 0.00009 - sin(x * 0.006 + y0) * 9.0 }
+
+/// All animals of all lands dance on one green hill, and the first flower of the moon stands in the middle.
+struct Ending { age: f32, fx: Fx, until: f32 }
+fn Ending.new() -> Ending { Ending { age: 0.0, fx: Fx.new(), until: 1.0 } }
+fn Ending.step(mut e: Ending, w: World, dt: f32) -> bool {
+    e.age += dt
+    e.until -= dt
+    let boom = e.until <= 0.0 && e.age > 3.0
+    if boom {
+        e.until = e.fx.dice.range(0.5, 1.2)
+        let (x, y) = (e.fx.dice.range(-560.0, 560.0), e.fx.dice.range(-330.0, -150.0))
+        e.fx.burst(x, y, 22, [62u32, 52, 69, 61], 330.0, 0.40, 1.6, 200.0, NEVER, PARTY)
+    }
+    e.fx.step(w, w.land, dt)
+    boom
+}
+fn Ending.draw(mut e: Ending, mut g: b2d.Game, l: rk.Look, a: Art, lands: Vec<Land>, b: Book, v: rk.View, key: str, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    // The night becomes a morning.
+    let day = rk.smooth(e.age * 0.16)
+    rk.sky(mut g, a.white, 0.0, 0.0, v.w, v.h * 0.62, b2d.hex(0x231A4E).mix(b2d.hex(0x3FA2EE), day), b2d.hex(0x6A4C9C).mix(b2d.hex(0xFFE9B8), day))
+    v.camera(mut g, 0.0, 0.0, rk.min(1.0, v.w / 1180.0), 0.0)
+    let zoom = rk.min(1.0, v.w / 1180.0)
+    let (hw, hh) = (v.w * 0.5 / zoom, v.h * 0.5 / zoom)
+    let up = rk.smooth(e.age * 0.22)
+    g.color(paper())
+    rk.put_with(mut g, a.get("sun"), -hw * 0.76, 60.0 - up * 260.0, t * 0.05, 1.0, 1.0)
+    arch(mut g, 0.0, 60.0, 440.0, 26.0, rk.smooth((e.age - 1.0) * 0.4), 0.92)
+    // Three hills, each one with its dancers.
+    let rows: [(f32, u32, f32); 3] = [(-26.0, 0x9CD66A, 0.62), (86.0, 0x74C452, 0.72), (206.0, 0x55B045, 0.84)]
+    for r in 0..3u64 {
+        let (y0, color, size) = rows[r]
+        g.color(ink().with_alpha(0.55))
+        for i in 0..44u32 { let x = -hw + i.to_f32() * hw / 22.0; let q = x + hw / 22.0; g.line_width(6.0); g.line(x, hill(x, y0), q, hill(q, y0)) }
+        for i in 0..44u32 { let x = -hw + i.to_f32() * hw / 22.0; let q = x + hw / 22.0 + 0.6; strip(mut g, a, x, q, hill(x, y0), hill(q, y0), hh + 4.0, b2d.hex(color)) }
+        g.color(paper())
+        // The flower of the moon is the highest of all.
+        if r == 1 { let e = rk.pop((e.age - 1.6) * 0.9); if e > 0.0 { figure(mut g, a, a.figure("seed"), 0.0, 150.0, 0.86 * e, Mood { glad: 9.0 + t, joy: 5, asks: false, party: false, ly: 30.0 }, t) } }
+        let many: u64 = if r == 0 { 20 } else { 22 }
+        let from: u64 = if r == 0 { 0 } else { 20 + (r - 1) * 22 }
+        for i in 0..many {
+            let n = from + i
+            let (land, k) = ((n * 13 % 64) / 8, (n * 13 % 64) % 8)
+            if (b.found[land] >> k.to_u32()) & 1 == 0 { continue }
+            let come = rk.pop((e.age - 0.4 - n.to_f32() * 0.05) * 1.6)
+            if come <= 0.0 { continue }
+            let x = (i.to_f32() + 0.5 - many.to_f32() * 0.5) * (hw * 1.94 / many.to_f32())
+            let p = lands[land].wishes[k]
+            if a.names[p.who] == "seed" { continue }
+            figure(mut g, a, p.who, x, hill(x, y0) + 16.0 + (n % 3).to_f32() * 11.0, size * come, Mood { glad: 9.0 + t + n.to_f32() * 0.37, joy: 0, asks: false, party: true, lx: -x, ly: -40.0 }, t + n.to_f32() * 0.21)
+        }
+    }
+    g.color(paper())
+    e.fx.draw(mut g, a)
+    v.hud(mut g)
+    let k = rk.pop((e.age - 2.4) * 1.6)
+    if k > 0.0 { g.push(); g.move_by(v.w * 0.5, 100.0); g.scale(notch(k), notch(k)); rk.words(mut g, l, "Thank you, little wind!", 0.0, 0.0, rk.min(78.0, v.w * 0.072), l.main, .Middle); g.pop() }
+    let q = rk.pop((e.age - 5.0) * 2.0)
+    if q > 0.0 { button(mut g, l, key, GREEN, v.w * 0.5, v.h - 54.0, q * 1.2, if (t * 1.4) % 1.0 < 0.35 { 1.0 } else { 0.0 }) }
+}

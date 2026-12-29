@@ -1,0 +1,107 @@
+/// Sounds and music. Flowers sing: each one that opens is a note, and the notes always fit together.
+namespace game
+
+const SMALL: [str; 16] = ["gust", "s_burp", "s_empty", "splash", "snow", "s_yawn", "s_ice", "s_join", "s_part", "s_wish", "s_stage", "s_all", "s_catch", "s_empty", "s_bow", "s_gold"]
+const LOUD: [f32; 16] = [0.45, 0.6, 0.45, 0.5, 0.6, 0.5, 0.6, 0.7, 0.5, 0.8, 0.6, 0.9, 0.4, 0.4, 0.7, 0.9]
+const VOICES: [str; 20] = ["squeak", "giggle", "baa", "ribbit", "oink", "trumpet", "purr", "moo", "quack", "woof", "chirp", "hoot", "roar", "meow", "buzz", "whale", "robot", "star", "hey", "squeak"]
+/// Which voice each animal has, in the order of data/rigs.txt, and how high it is.
+const VOICE_OF: [(u64, f32); 64] = [
+    (1, 0.8), (2, 1.0), (3, 1.0), (0, 1.0), (6, 1.1), (4, 1.0), (0, 0.86), (0, 0.78),
+    (5, 1.0), (12, 1.0), (18, 0.8), (7, 0.8), (18, 1.0), (0, 0.9), (8, 0.8), (1, 0.7),
+    (8, 1.0), (12, 0.85), (0, 1.05), (9, 0.8), (13, 1.1), (9, 1.1), (10, 0.6), (6, 0.9),
+    (7, 1.05), (18, 0.7), (9, 1.4), (6, 1.0), (1, 0.62), (3, 1.4), (0, 1.12), (11, 1.0),
+    (0, 0.92), (18, 0.86), (2, 1.2), (0, 0.72), (12, 0.8), (10, 0.75), (14, 1.0), (1, 0.9),
+    (6, 1.2), (10, 0.7), (18, 1.2), (8, 0.75), (1, 1.2), (15, 1.0), (3, 0.8), (12, 0.62),
+    (11, 1.35), (13, 0.95), (18, 0.95), (0, 1.2), (0, 0.96), (14, 1.3), (18, 0.6), (6, 0.8),
+    (0, 1.3), (16, 1.0), (0, 1.0), (17, 1.0), (13, 1.3), (1, 1.1), (7, 1.35), (17, 0.7)]
+/// Five tones that always sound good together.
+const SCALE: [f32; 10] = [0.5, 0.5612, 0.6300, 0.7492, 0.8409, 1.0, 1.1225, 1.2599, 1.4983, 1.6818]
+const TUNES: [str; 8] = ["hills", "warm", "hills", "warm", "cool", "warm", "cool", "moon"]
+
+struct Sounds {
+    small: Vec<b2d.Sound>
+    voices: Vec<b2d.Sound>
+    flower: b2d.Sound
+    tick: b2d.Sound
+    choose: b2d.Sound
+    page: b2d.Sound
+    /// Rain, water, drinking and wind play all the time, and the game changes how loud they are.
+    loops: [b2d.Loop; 4]
+    level: [f32; 4]
+    song: str
+    want: str
+    once: bool
+    keep: bool
+    loud: f32
+    /// Flowers wait for their note.
+    notes: u32
+    until: f32
+    step: u64
+    bird: f32
+    quiet: f32
+    dice: b2d.Random
+}
+fn Sounds.load(mut g: b2d.Game) -> Sounds needs { b2d.Host } fails { b2d.Error } {
+    let small: Vec<b2d.Sound> = []
+    for n in SMALL { small.push(g.load_sound("${n}.ogg")?) }
+    let voices: Vec<b2d.Sound> = []
+    for n in VOICES { voices.push(g.load_sound("v_${n}.ogg")?) }
+    let (rain, water, drink, wind) = (g.load_sound("rain.ogg")?, g.load_sound("water.ogg")?, g.load_sound("drink.ogg")?, g.load_sound("wind.ogg")?)
+    let off = b2d.Play { volume: 0.0 }
+    Sounds {
+        small: move small, voices: move voices, flower: g.load_sound("s_flower.ogg")?, tick: g.load_sound("s_tick.ogg")?, choose: g.load_sound("s_choose.ogg")?, page: g.load_sound("page.ogg")?
+        loops: [g.play_loop(rain, off), g.play_loop(water, off), g.play_loop(drink, off), g.play_loop(wind, off)], level: [0.0, 0.0, 0.0, 0.0], song: "", want: "", once: false, keep: false, loud: 0.6
+        notes: 0, until: 0.0, step: 0, bird: 4.0, quiet: 1.0, dice: b2d.Random.new(8)
+    }
+}
+/// Change the song. `keep` goes on at the same place of the tune, from the sleepy song to the awake one.
+fn Sounds.sing(mut s: Sounds, name: str, once: bool, keep: bool) { if s.want != name { s.want = name.clone(); s.once = once; s.keep = keep } }
+fn Sounds.music(mut s: Sounds, mut g: b2d.Game, dt: f32, loud: f32) needs { b2d.Host } {
+    if s.want != "" && s.want != s.song && g.prepare_music("m_${s.want}.ogg") {
+        let from: f32 = if s.keep { g.music_time() } else { 0.0 }
+        s.song = s.want.clone()
+        let path = "m_${s.song}.ogg"
+        if s.once { g.play_music_with(path, b2d.Song { again: -1.0, fade: 0.4 }) catch { _ => {} } } else { g.play_music_with(path, b2d.Song { from, fade: if s.keep { 2.4 } else { 0.8 } }) catch { _ => {} } }
+    }
+    s.loud += (loud - s.loud) * rk.ease(3.0, dt)
+    g.music_volume(s.loud)
+}
+fn Sounds.voice(mut s: Sounds, mut g: b2d.Game, who: u64, loud: f32, pan: f32) needs { b2d.Host } {
+    let (v, pitch) = VOICE_OF[who % 64]
+    g.play_with(s.voices[v], b2d.Play { volume: loud * s.quiet, pitch: pitch * s.dice.range(0.96, 1.05), pan })
+}
+/// The sounds of a land in this frame.
+fn Sounds.take(mut s: Sounds, mut g: b2d.Game, w: World, opened: u32, x: f32, v: rk.View, dt: f32) needs { b2d.Host } {
+    for n in w.noises {
+        let pan = rk.clamp((n.x - x) / v.w, -0.7, 0.7)
+        if n.what >= N_VOICE { s.voice(mut g, (n.what - N_VOICE).to_u64(), 0.8 * n.loud, pan); continue }
+        let i = n.what.to_u64()
+        g.play_with(s.small[i], b2d.Play { volume: LOUD[i] * n.loud * s.quiet, pitch: n.pitch, pan })
+    }
+    // Animals call when they are glad again.
+    s.bird -= dt * (0.4 + w.awake)
+    if s.bird <= 0.0 {
+        s.bird = s.dice.range(3.0, 7.0)
+        if w.land.kind != 7 && s.dice.chance(0.6) { g.play_with(s.voices[10], b2d.Play { volume: 0.10 * s.quiet, pitch: s.dice.range(0.9, 1.3), pan: s.dice.range(-0.7, 0.7) }) } else {
+            let k = s.dice.below(w.wishes.len())
+            if w.wishes[k].done < NEVER { s.voice(mut g, w.land.wishes[k].who, 0.22, rk.clamp((w.wishes[k].x - x) / v.w, -0.7, 0.7)) }
+        }
+    }
+    // Each flower that opens is a note. At most 14 notes in a second, going up and down.
+    s.notes = std.num.min(26u32, s.notes + opened)
+    s.until -= dt
+    if s.notes > 0 && s.until <= 0.0 {
+        s.until = 0.07
+        s.notes = if s.notes > 12 { s.notes - 2 } else { s.notes - 1 }
+        s.step = (s.step + 1 + s.dice.below(3)) % 18
+        let i = if s.step < 10 { s.step } else { 18 - s.step }
+        g.play_with(s.flower, b2d.Play { volume: 0.16 * s.quiet, pitch: SCALE[i], pan: s.dice.range(-0.4, 0.4) })
+    }
+    let (rain, drink, blow): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for c in w.clouds { rain = rk.max(rain, c.rain * (0.7 + 0.15 * c.units.to_f32()) * (if c.cold > 0.5 { 0.25 } else { 1.0 })); if !c.is_full() { drink = rk.max(drink, c.drinks) } }
+    for i in 0..w.people { let q = w.winds[i]; blow = rk.max(blow, rk.max(q.blow * 0.9, rk.min(0.22, hyp(q.vx, q.vy) * 0.0006))) }
+    let goal = [rain * 0.55, rk.min(1.0, w.river) * 0.16, drink * 0.5, blow * 0.55]
+    for i in 0..4u64 { s.level[i] += (goal[i] - s.level[i]) * rk.ease(6.0, dt); g.change_loop(s.loops[i], b2d.Play { volume: s.level[i] * s.quiet, pitch: if i == 3 { 0.9 + s.level[3] * 0.4 } else { 1.0 } }) }
+}
+fn Sounds.hush(mut s: Sounds, mut g: b2d.Game) needs { b2d.Host } { s.notes = 0; for i in 0..4u64 { s.level[i] = 0.0; g.change_loop(s.loops[i], b2d.Play { volume: 0.0 }) } }
+fn Sounds.say(s: Sounds, mut g: b2d.Game, what: b2d.Sound, loud: f32) needs { b2d.Host } { g.play_with(what, b2d.Play { volume: loud * s.quiet }) }

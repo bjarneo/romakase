@@ -1,0 +1,112 @@
+/// Cloud Shepherd: you are the wind, and you push sleepy clouds over a dry land until rain wakes it.
+///
+/// Scenes for tests, in the variable RK_SCENE. N is the number of a land, from 1 to 8, S are seconds of play before the first picture:
+///   feel                     pushes a cloud into all edges and writes how it goes to RK_OUT.
+///   measure TIMES N          the computer plays each land so many times, N 0 is all. Writes text to RK_OUT.
+///   child TIMES N            the same with the skill of a small child, for at most 15 minutes.
+///   both TIMES N             the same with two winds.
+///   demo N S                 the computer plays a land.
+///   first S                  the first land as a new player sees it. The computer rests for S seconds, then it plays.
+///   idle N S                 nobody plays, so that the help comes.
+///   two N S                  two computers play a land.
+///   gold N                   the golden seed gets rain soon.
+///   won N S                  the last wish comes true at once, and then S seconds.
+///   pause N S                the pause screen over a land.
+///   save                     writes a book as the game does, reads it again, and says whether both are the same.
+///   title, join, map K, book N K, end      K says how many lands are done.
+///   tour                     presses the buttons of all menus, and writes which screen comes to RK_OUT.
+///   flow PEOPLE              plays the whole game from the title to the end, with one or two winds, and writes the way to RK_OUT.
+///   long N S                 the computer plays for S seconds with pictures, and writes the work of the frames to RK_OUT.
+namespace game
+
+/// The word with this number in a scene, as a number.
+fn word_of(s: str, n: u64, other: f32) -> f32 {
+    let f = s.split(" ")
+    if n >= f.len() { return other }
+    num(f[n])
+}
+/// A book in which the first lands are done.
+fn full_book(lands: u64) -> Book {
+    let b = Book.new()
+    b.taught = lands > 0
+    for i in 0..LANDS { if i < lands { b.found[i] = 255; b.gold[i] = i % 2 == 0 } else if i == lands { b.found[i] = 0b0101_0011 } }
+    b
+}
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let start = rk.scene()
+        let out = rk.env("RK_OUT")
+        let g = b2d.open(b2d.Setup { title: "Cloud Shepherd", background: b2d.hex(0xE8F6FF) })?
+        defer g.close()
+        let o = App.new(mut g, start != "")?
+        let text = ""
+        let (one, two) = (word_of(start, 1, 0.0), word_of(start, 2, 0.0))
+        if start == "save" {
+            let b = full_book(3)
+            b.ended = true
+            g.save("clouds-test.txt", b.write()) catch { _ => {} }
+            let c = Book.read((g.load("clouds-test.txt") catch { _ => .None }) ?? "")
+            text = "same ${b.write() == c.write()}, ${c.all()} animals, open 4: ${c.open(3)}, open 5: ${c.open(4)}\n${c.write()}"
+        }
+        if start == "feel" { text = feel(o.lands) }
+        if start.starts_with("measure") { text = measure(o.lands, one.to_u64(), two.to_u64(), 1, 1.0, 600.0) }
+        if start.starts_with("child") { text = measure(o.lands, one.to_u64(), two.to_u64(), 1, 0.0, 900.0) }
+        if start.starts_with("both") { text = measure(o.lands, one.to_u64(), two.to_u64(), 2, 1.0, 600.0) }
+        if text != "" { b2d.write_file(out, std.bytes.of_str(text))?; return }
+        if start != "" { o.scene(mut g, start) }
+        let long = start.starts_with("long")
+        if long { g.frame_rate(60.0) }
+        let r = Report.new()
+        while g.next() {
+            if start.starts_with("first") || start.starts_with("idle") { o.auto = o.age > (if start.starts_with("idle") { 9999.0 } else { one }) }
+            o.frame(mut g)
+            // A long test plays the land again and again.
+            if long && o.screen == .Play && o.w.over < NEVER && o.w.time - o.w.over > 9.0 { o.go(.Play) }
+            if o.tour.on && o.tour.at >= STEPS.len() { b2d.write_file(out, std.bytes.of_str("${o.tour.text}wrong: ${o.tour.bad}\n"))?; return }
+            if o.flow.on {
+                if o.screen == .Play && o.wipe.busy() == false && o.w.over >= NEVER { for _ in 0..24u32 { if o.w.over >= NEVER { let h = o.bots(1.0 / 60.0); o.w.step(1.0 / 60.0, h); o.w.noises.clear(); o.w.sparks.clear() } } }
+                let f = std.mem.replace(mut o.flow, Flow.new())
+                f.look(o)
+                o.flow = f
+                if o.flow.done || o.time > 220.0 { b2d.write_file(out, std.bytes.of_str("${o.flow.text}ended ${o.flow.done}, wrong: ${o.flow.bad}\n"))?; return }
+            }
+            if long && r.add(g, o, two) { b2d.write_file(out, std.bytes.of_str(r.text()))?; return }
+        }
+    }
+}
+/// Go to the picture that a test wants.
+fn App.scene(mut o: App, mut g: b2d.Game, s: str) needs { b2d.Host } {
+    let (one, two) = (word_of(s, 1, 1.0), word_of(s, 2, 0.0))
+    let name = s.split(" ")[0]
+    let land = rk.clamp(one - 1.0, 0.0, 7.0).to_u64()
+    let v = rk.View.of(g)
+    o.book = full_book(4)
+    match name {
+        "title" => { o.age = 6.0; o.book = Book.new() }
+        "flow" => { o.flow.on = true; o.auto = true; o.book = Book.new(); if one > 1.5 { o.people = 2; o.next = .Join; o.enter(mut g); o.people = 2 } }
+        "tour" => { o.tour.on = true; o.book = full_book(2) }
+        "join" => { o.next = .Join; o.people = 2; o.enter(mut g) }
+        "map" => { o.book = full_book(one.to_u64()); o.n = std.num.min(7u64, one.to_u64()); o.next = .Map; o.enter(mut g) }
+        "book" => { o.book = full_book(two.to_u64()); o.n = land; o.next = .Book; o.enter(mut g) }
+        "end" => { o.book = full_book(8); o.next = .Ending; o.enter(mut g) }
+        _ => {
+            if name == "long" { two = 0.0 }
+            if name == "first" { o.book = Book.new(); land = 0; two = 0.0 }
+            o.auto = name != "idle" && name != "first"
+            o.people = if name == "two" { 2 } else { 1 }
+            o.n = land
+            o.next = .Play
+            o.enter(mut g)
+            o.age = 5.0
+            if name == "first" { o.age = 0.0 }
+            if name == "won" { for k in 0..8u64 { o.w.wishes[k].stage = o.w.land.wishes[k].stages - 1; if k > 0 { o.w.wishes[k].done = 0.0 } else { o.w.wishes[k].got = 99.0; o.w.serve(0, 0.1, 0.1) } }; if o.w.land.river.len() > 1 { o.w.river = 1.0 }; o.w.gold = 0.0 }
+            if name == "gold" { let (x, y) = o.w.land.gold; o.w.clouds[0].x = x; o.w.clouds[0].y = y; o.w.clouds[0].water = 1.0; o.w.clouds[0].rain = 1.0; o.w.winds[0].x = x + 160.0; o.w.winds[0].y = y; o.bots[0].wish = GOLD; o.bots[0].cloud = 1 }
+            let steps = (two * 60.0).to_u32()
+            for _ in 0..steps { let h = if o.auto { o.bots(1.0 / 60.0) } else { [rk.Hand {}, rk.Hand {}] }; o.w.step(1.0 / 60.0, h); o.w.noises.clear(); o.w.sparks.clear() }
+            o.stage.fresh = true
+            o.stage.follow(o.w, v, 0.0)
+            if name == "pause" { o.pause.on = true }
+        }
+    }
+}

@@ -4,6 +4,7 @@ These games are for RomakaseOS. They use [b2d](https://github.com/bjarneo/b2d), 
 
 | Folder | Game | Players |
 |---|---|---|
+| `clouds` | Cloud Shepherd: push sleepy clouds over a dry land until rain wakes it, eight lands with 64 animals | 1-2 |
 | `curling` | Curling Night: slide, sweep and win the cup of a village at night | 1-2 |
 | `dragon` | Dragon Kitchen: a baby dragon cooks with its breath for hungry monsters | 1-2 |
 | `farhaul` | Far Haul, a horror game for adults (18+): fly between 30 planets, dig, fight, trade, and build a ship larger and larger | 1 |

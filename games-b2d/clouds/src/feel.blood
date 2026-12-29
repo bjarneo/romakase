@@ -1,0 +1,34 @@
+/// A test of how it feels to push a cloud with a D-pad: numbers, without a picture.
+namespace game
+
+fn feel(lands: [Land]) -> str needs { b2d.Host } {
+    let out = ""
+    // Each test: the wind, the cloud, and what is pressed for how long.
+    let tests: [(str, f32, f32, f32, f32); 6] = [("behind it", 500.0, 500.0, 640.0, 500.0), ("beside the line", 500.0, 545.0, 640.0, 500.0), ("right edge, then back", 1300.0, 500.0, 1420.0, 500.0), ("lower left corner, then back", 330.0, 640.0, 200.0, 760.0), ("blow from far", 360.0, 480.0, 660.0, 500.0), ("top edge, then back", 800.0, 420.0, 800.0, 330.0)]
+    for i in 0..6u64 {
+        let (name, x, y, cx, cy) = tests[i]
+        let l = Land.blank(0)
+        l.sky = lands[0].sky
+        l.clouds = [(cx, cy, 0.5)]
+        l.wind = (x, y)
+        let w = World.new(move l, 1, 1)
+        out.push("${name}\n")
+        let from = w.clouds[0].x
+        for f in 0..720u32 {
+            let t = f.to_f32() / 60.0
+            let h = match i {
+                2 => if t < 4.0 { rk.Hand { x: 1.0 } } else { rk.Hand { x: -1.0 } }
+                3 => if t < 3.0 { rk.Hand { x: -0.7, y: 0.7 } } else { rk.Hand { x: 0.7, y: -0.7 } }
+                4 => rk.Hand { x: 1.0, a: true, a_hit: f == 0 }
+                5 => if t < 3.0 { rk.Hand { y: -1.0 } } else { rk.Hand { y: 1.0 } }
+                _ => if t < 5.0 { rk.Hand { x: 1.0 } } else { rk.Hand {} }
+            }
+            w.step(1.0 / 60.0, [h, rk.Hand {}])
+            w.noises.clear()
+            w.sparks.clear()
+            if f % 60 == 0 { let (q, c) = (w.winds[0], w.clouds[0]); out.push("  ${t.to_u32()} s  wind ${q.x.to_i32()} ${q.y.to_i32()}  cloud ${c.x.to_i32()} ${c.y.to_i32()}  speed ${c.vx.to_i32()} ${c.vy.to_i32()}\n") }
+        }
+        let _ = from
+    }
+    out
+}

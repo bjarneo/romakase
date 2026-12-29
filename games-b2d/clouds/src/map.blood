@@ -1,0 +1,144 @@
+/// The map of the eight lands. Each land is a small picture that gets green with its animals.
+namespace game
+
+struct Map { at: u64, age: f32, x: f32, y: f32, no: f32 }
+fn Map.new() -> Map { Map { at: 0, age: 0.0, x: 0.0, y: 0.0, no: 0.0 } }
+
+/// The place of a land on the map: two rows of four.
+fn card_at(v: rk.View, i: u64) -> (f32, f32) {
+    let step = rk.min(304.0, (v.w - 40.0) / 4.0)
+    let c = (i % 4).to_f32() - 1.5
+    (v.w * 0.5 + c * step, v.h * 0.5 + 34.0 + (if i < 4 { -124.0 } else { 142.0 }) + (if (i % 4) % 2 == 0 { -8.0 } else { 8.0 }))
+}
+const FACES: [str; 8] = ["snail", "lion", "duck", "camel", "yeti", "turtle", "raccoon", "astro"]
+const SIGHTS: [str; 8] = ["mill", "acacia", "house0", "palm", "pine_s", "umbrella", "turbine", "rocket"]
+
+/// The height of a soft hill at a place.
+fn roll(x: f32, y: f32, high: f32, often: f32, from: f32) -> f32 { y - sin(x * often + from) * high }
+
+/// The picture of a land in a frame of 200 by 146 units.
+fn card(mut g: b2d.Game, a: Art, l: Land, b: Book, open: bool, here: bool, t: f32) needs { b2d.Host } {
+    let green = b.count(l.n).to_f32() / 8.0
+    let (w, h): (f32, f32) = (200.0, 146.0)
+    g.color(ink().with_alpha(0.28))
+    g.round_rect(-w * 0.5 - 4.0, -h * 0.5 + 6.0, w + 8.0, h + 10.0, 20.0)
+    g.color(if here { b2d.hex(0xFFD23C) } else { b2d.hex(0xFFFDF4) })
+    g.round_rect(-w * 0.5 - 13.0, -h * 0.5 - 13.0, w + 26.0, h + 26.0, 22.0)
+    g.color(ink())
+    g.round_rect(-w * 0.5 - 5.0, -h * 0.5 - 5.0, w + 10.0, h + 10.0, 15.0)
+    let hi = b2d.hex(l.sky[0]).mix(b2d.hex(l.sky[2]), green)
+    let lo = b2d.hex(l.sky[1]).mix(b2d.hex(l.sky[3]), green)
+    rk.sky(mut g, a.white, -w * 0.5, -h * 0.5, w, 84.0, hi, lo)
+    // Hills from columns, so that nothing leaves the frame.
+    let far = tone(l, 1, green)
+    let ground = b2d.hex(l.dry[0]).mix(b2d.hex(l.green[0]), rk.smooth(green * 1.4))
+    let low = h * 0.5
+    for i in 0..20u32 {
+        let x = -w * 0.5 + i.to_f32() * 10.0
+        strip(mut g, a, x, x + 10.2, roll(x, -14.0, 13.0, 0.032, l.n.to_f32()), roll(x + 10.0, -14.0, 13.0, 0.032, l.n.to_f32()), low, far)
+    }
+    for i in 0..20u32 {
+        let x = -w * 0.5 + i.to_f32() * 10.0
+        strip(mut g, a, x, x + 10.2, roll(x, 12.0, 6.0, 0.021, l.n.to_f32() * 2.0), roll(x + 10.0, 12.0, 6.0, 0.021, l.n.to_f32() * 2.0), low, if l.sea { b2d.hex(0x4FB2E8) } else { ground })
+    }
+    if l.sea { g.color(b2d.hex(0xF0CC8C)); g.ellipse(0.0, 44.0, 84.0, 24.0); g.color(ground); g.ellipse(0.0, 42.0, 66.0, 17.0) }
+    g.color(paper())
+    rk.put_with(mut g, a.get(SIGHTS[l.n]), 54.0, 40.0, 0.0, 0.56, 0.56)
+    let more = match l.n { 1 => "acacia_c", 3 => if green > 0.4 { "palm_c" } else { "palm_d" }, 6 => "rotor", 0 => "sails", _ => "" }
+    if more != "" { let (dx, dy, turn): (f32, f32, f32) = match l.n { 1 => (0.0, -3.0, 0.0), 3 => (6.0, -66.0, 0.0), 6 => (0.0, -70.0, t), _ => (0.0, -58.0, t * 0.6) }; rk.put_with(mut g, a.get(more), 54.0 + dx, 40.0 + dy, turn, if l.n == 0 { 0.44 } else { 0.56 }, if l.n == 0 { 0.44 } else { 0.56 }) }
+    let k: f32 = if l.n == 1 || l.n == 3 || l.n == 4 { 0.56 } else { 0.72 }
+    if open { figure(mut g, a, a.figure(FACES[l.n]), if l.n == 3 { -52.0 } else { -40.0 }, 62.0, k, Mood { glad: if green > 0.4 { 9.0 + t } else { -1.0 }, joy: 0, asks: here, lx: sin(t) * 40.0, ly: 10.0 }, t) } else {
+        g.color(b2d.hex(0x3B4A78).with_alpha(0.62))
+        g.round_rect(-w * 0.5, -h * 0.5, w, h, 10.0)
+        g.color(paper())
+        rk.put_with(mut g, a.get("lock"), 0.0, 4.0, 0.0, 1.35, 1.35)
+    }
+    // Eight dots for eight animals, and the golden flower.
+    for i in 0..8u32 {
+        let has = (b.found[l.n] >> i) & 1 == 1
+        let x = -88.0 + i.to_f32() * 20.6
+        g.color(ink())
+        g.circle(x, h * 0.5 + 6.0, 9.6)
+        g.color(b2d.hex(if has { 0x5CD06A } else { 0xE8DCC4 }))
+        g.circle(x, h * 0.5 + 6.0, 6.2)
+    }
+    g.color(if b.gold[l.n] { paper() } else { b2d.hex(0x5A4A5C) })
+    rk.put_with(mut g, a.get("flower_g"), 86.0, h * 0.5 + 4.0, if b.gold[l.n] { t * 0.6 } else { 0.0 }, 0.42, 0.42)
+    g.color(paper())
+}
+
+/// Returns true when the player starts the land.
+fn Map.step(mut m: Map, mut g: b2d.Game, mut s: Sounds, h: rk.Hand, b: Book, v: rk.View, dt: f32) -> bool needs { b2d.Host } {
+    m.age += dt
+    m.no = rk.max(0.0, m.no - dt)
+    let was = m.at
+    if h.step_x > 0 && m.at + 1 < LANDS { m.at += 1 }
+    if h.step_x < 0 && m.at > 0 { m.at -= 1 }
+    if h.step_y > 0 && m.at < 4 { m.at += 4 }
+    if h.step_y < 0 && m.at > 3 { m.at -= 4 }
+    let start = h.a_hit && m.age > 0.3
+    if g.mouse_pressed(.Left) {
+        let p = g.mouse()
+        for i in 0..LANDS { let (x, y) = card_at(v, i); if abs(p.x / v.s - x) < 104.0 && abs(p.y / v.s - y) < 84.0 { m.at = i; start = true } }
+    }
+    if m.at != was { s.say(mut g, s.tick, 0.6) }
+    let (x, y) = card_at(v, m.at)
+    let k = if m.age < 0.1 { 1.0 } else { rk.ease(9.0, dt) }
+    m.x += (x - m.x) * k
+    m.y += (y - m.y) * k
+    if start {
+        if b.open(m.at) { s.say(mut g, s.choose, 0.8); return true }
+        m.no = 0.5
+        s.say(mut g, s.small[2], 0.5)
+    }
+    false
+}
+fn Map.draw(m: Map, mut g: b2d.Game, l: rk.Look, a: Art, lands: Vec<Land>, b: Book, v: rk.View, people: u64, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    backdrop(mut g, a, v, t)
+    rk.words(mut g, l, lands[m.at].name, v.w * 0.5, 62.0, 58.0, paper(), .Middle)
+    // A path of small clouds goes from land to land.
+    let spots: Vec<b2d.Spot> = []
+    for i in 0..LANDS - 1 {
+        if i == 3 { continue }
+        let (x0, y0) = card_at(v, i)
+        let (x1, y1) = card_at(v, i + 1)
+        for j in 0..5u32 { let k = 0.36 + j.to_f32() * 0.07; spots.push(b2d.Spot { x: rk.mix(x0, x1, k), y: rk.mix(y0, y1, k), size: 0.18, cell: 68, tint: if b.open(i + 1) { 0xFFFFFFFF } else { b2d.hex(0x7FA8D8).bits() } }) }
+    }
+    g.color(paper())
+    g.many(a.crowd, SPOT, SPOT, spots)
+    for i in 0..LANDS {
+        let (x, y) = card_at(v, i)
+        let here = i == m.at
+        let k = rk.pop((m.age - i.to_f32() * 0.05) * 3.2) * (if here { 1.24 + 0.012 * sin(t * 4.0) } else { 1.08 }) * rk.min(1.0, v.w / 1240.0)
+        if k <= 0.0 { continue }
+        g.push()
+        g.move_by(x + (if here && m.no > 0.0 { sin(m.no * 50.0) * 7.0 } else { 0.0 }), y)
+        g.scale(k, k)
+        g.turn(sin(i.to_f32() * 2.3) * 0.02)
+        card(mut g, a, lands[i], b, b.open(i), here, t)
+        g.pop()
+    }
+    // The wind waits on the chosen land.
+    for i in 0..people { let e: f32 = if i == 0 { -1.0 } else { 1.0 }; g.push(); g.move_by(m.x + e * 104.0, m.y - 82.0 + sin(t * 3.0 + i.to_f32()) * 5.0); g.scale(0.9, 0.9); wind_head(mut g, a, i, -e, t); g.pop() }
+}
+/// The head of a wind without its tail, for menus.
+fn wind_head(mut g: b2d.Game, a: Art, i: u64, side: f32, t: f32) needs { b2d.Host } {
+    g.color(paper())
+    rk.put_with(mut g, a.winds[i], 0.0, 0.0, sin(t * 2.0) * 0.06, side, 1.0)
+    for e in [-1.0f32, 1.0] { let x = side * 5.0 + e * 10.0; rk.put_with(mut g, a.eye, x, -2.0, 0.0, 0.82, 0.86); rk.put_with(mut g, a.pupil, x + side * 2.0, -1.0, 0.0, 0.84, 0.84); rk.put_with(mut g, a.cheek, side * 4.0 + e * 19.0, 9.0, 0.0, 0.8, 0.8) }
+    rk.put_with(mut g, a.smile, side * 4.0, 11.0, 0.0, 0.75, 0.75)
+}
+/// Blue sky with soft clouds, behind the map and the book.
+fn backdrop(mut g: b2d.Game, a: Art, v: rk.View, t: f32) needs { b2d.Host } {
+    rk.sky(mut g, a.white, 0.0, 0.0, v.w, v.h, b2d.hex(0x4FA8EC), b2d.hex(0xA8E0F8))
+    g.color(paper().with_alpha(0.55))
+    for i in 0..9u32 {
+        let id = i.to_f32()
+        let x = (hash(i * 3 + 2) * 1700.0 + t * (7.0 + id)) % (v.w + 420.0) - 210.0
+        let y = v.h * (0.08 + 0.108 * id)
+        g.ellipse(x, y, 104.0, 21.0)
+        g.ellipse(x - 26.0, y - 18.0, 44.0, 26.0)
+        g.ellipse(x + 30.0, y - 12.0, 36.0, 20.0)
+    }
+}

@@ -1,0 +1,126 @@
+/// The things of a land: trees, houses, mills and fruit. They are sorted from the back to the front together with the animals.
+namespace game
+
+struct Things {
+    /// What stands where: its foot, and the number of a thing, or 1000 plus the number of a wish.
+    order: Vec<(f32, u64)>
+    /// How far each thing has turned, and how fast it turns.
+    turn: Vec<(f32, f32)>
+}
+fn Things.new() -> Things { Things { order: [], turn: [] } }
+fn Things.place(mut s: Things, l: Land) {
+    s.order.clear()
+    s.turn.clear()
+    for i in 0..l.props.len() { s.order.push((l.props[i].foot, i)); s.turn.push((0.0, 0.0)) }
+    for k in 0..l.wishes.len() { let (_, y) = l.home(k); s.order.push((y, 1000 + k)) }
+    s.order.sort_by({ a, b => let (x, _) = a; let (y, _) = b; if x < y { .Less } else if x > y { .Greater } else { .Equal } })
+}
+/// Where the animal of a wish stands. When the wind carries a thing to it, it stands beside that place.
+fn Land.home(l: Land, k: u64) -> (f32, f32) {
+    let p = l.wishes[k]
+    if p.has_thing { (p.tx - 84.0, p.ty - 6.0) } else { (p.x, p.y) }
+}
+
+/// How large a thing is now: 0 is not there, 1 is all of it.
+fn grown(w: World, p: Prop) -> f32 {
+    let done = if p.wish < w.wishes.len() { w.wishes[p.wish].done } else { NEVER }
+    match p.when {
+        1 => if done >= NEVER { 1.0 } else { rk.clamp(1.0 - (w.time - done) * 4.0, 0.0, 1.0) }
+        2 => if done >= NEVER { 0.0 } else { rk.pop((w.time - done - 0.15 - p.late) * 1.7) }
+        3 => { let age = w.soil.age(p.x, p.foot, w.time) - 0.35 - p.late; if age <= 0.0 { 0.0 } else { rk.pop(age * 1.8) } }
+        4 => { let age = w.soil.age(p.x, p.foot, w.time); if age < 0.0 { 1.0 } else { rk.clamp(1.0 - (age - 0.3) * 6.0, 0.0, 1.0) } }
+        _ => 1.0
+    }
+}
+
+fn Things.step(mut s: Things, w: World, dt: f32) {
+    for i in 0..w.land.props.len() {
+        let p = w.land.props[i]
+        if p.how != 2 { continue }
+        let (a, v) = s.turn[i]
+        let q = w.wishes[p.wish]
+        let goal: f32 = if q.done < NEVER { p.much } else if q.served > 0.0 { p.much * 0.8 } else { 0.0 }
+        v += (goal - v) * rk.ease(1.4, dt)
+        s.turn[i] = ((a + v * dt) % 6.2831853, v)
+    }
+}
+
+fn thing(mut g: b2d.Game, w: World, p: Prop, turn: f32, t: f32, i: u64) needs { b2d.Host } {
+    let k = grown(w, p) * p.size
+    if k <= 0.01 { return }
+    let id = i.to_f32()
+    let q = if p.wish < w.wishes.len() { w.wishes[p.wish] } else { Wish { x: 0.0, y: 0.0 } }
+    let glad: f32 = if q.done < NEVER { rk.clamp((w.time - q.done) * 1.2, 0.0, 1.0) } else { 0.0 }
+    let blown: f32 = if q.served > 0.0 { 1.0 } else { 0.0 }
+    match p.how {
+        1 => rk.put_with(mut g, p.part, p.x, p.y, sin(t * 1.5 + id * 0.8) * p.much, k, k)
+        2 => rk.put_with(mut g, p.part, p.x, p.y, turn, k, k)
+        3 => rk.put_with(mut g, p.part, p.x, p.y + sin(t * 2.4 + id) * 1.6 * p.much, 0.0, k, k)
+        4 => {
+            // Cloth in the wind.
+            let wild = rk.max(glad, blown * 0.8)
+            let a = sin(t * (2.0 + wild * 3.0) + id * 0.9) * (0.05 + 0.32 * wild) * p.much - wild * 0.25 * p.much
+            rk.put_with(mut g, p.part, p.x, p.y, a, k, k * (1.0 + sin(t * 9.0 + id) * 0.04 * wild))
+        }
+        5 => {
+            // A kite: it lies on the ground, jumps in the wind, and then it flies.
+            let up = rk.smooth(glad) * p.much
+            let x = p.x + sin(t * 1.1) * 26.0 * glad
+            let y = p.y - up - blown * (1.0 - glad) * abs(sin(t * 7.0)) * 26.0 + sin(t * 1.9) * 9.0 * glad
+            if glad > 0.0 { g.color(ink()); g.line_width(3.0); let (hx, hy) = (q.x + 18.0, q.y - 34.0); let l: Vec<f32> = []; for j in 0..9u32 { let e = j.to_f32() / 8.0; l.push(rk.mix(hx, x, e)); l.push(rk.mix(hy, y + 40.0, e) + sin(e * 3.14159) * 22.0) }; g.lines(l); g.color(paper()) }
+            rk.put_with(mut g, p.part, x, y, if glad > 0.0 { sin(t * 1.3) * 0.16 } else { 1.15 + blown * sin(t * 13.0) * 0.2 }, k, k)
+        }
+        6 => rk.put_with(mut g, p.part, p.x, p.y, 0.0, k * (1.0 + 0.02 * sin(t * 2.0)), k * (1.0 - 0.02 * sin(t * 2.0)))
+        7 => {
+            // Sand that the wind carries away.
+            let away = if q.stage > 0 || q.done < NEVER { 1.0 } else { rk.clamp(q.got / Need.Wind.much(), 0.0, 1.0) * 0.6 }
+            if away < 0.99 { rk.put_with(mut g, p.part, p.x + blown * sin(t * 30.0) * 1.5, p.y, 0.0, k * (1.0 + away * 0.12), k * (1.0 - away)) }
+        }
+        _ => rk.put_with(mut g, p.part, p.x, p.y, 0.0, k, k)
+    }
+}
+
+/// The thing of a wish that the wind carries.
+fn carried(mut g: b2d.Game, a: Art, w: World, k: u64, t: f32) needs { b2d.Host } {
+    let (p, q) = (w.land.wishes[k], w.wishes[k])
+    let fast = hyp(q.vx, q.vy)
+    let done = q.done < NEVER
+    let name = a.names[p.who]
+    let floats: f32 = if name == "kitten" { 52.0 } else if name == "squirrel" { 60.0 } else { 0.0 }
+    g.color(ink().with_alpha(0.20))
+    if name != "beaver" && name != "pelican" { g.ellipse(q.x, q.y, 26.0, 9.0) }
+    if name == "beaver" { g.color(b2d.hex(0x5CBDF2)); if done { g.ellipse(q.x, q.y, 72.0, 24.0) } }
+    g.color(paper())
+    let lean = rk.clamp(q.vx * 0.0016, -0.3, 0.3) + sin(t * 1.8 + k.to_f32()) * 0.06
+    let way: f32 = if q.vx < -12.0 { -1.0 } else { 1.0 }
+    rk.put_with(mut g, p.thing, q.x, q.y - floats - abs(sin(t * 2.0)) * 4.0 - rk.min(16.0, fast * 0.08), lean, way, 1.0)
+}
+
+/// Draw all things and animals that the camera sees.
+fn Things.draw(s: Things, mut g: b2d.Game, a: Art, w: World, x0: f32, x1: f32, t: f32, party: bool) needs { b2d.Host } {
+    for o in s.order {
+        let (_, i) = o
+        if i < 1000 {
+            let p = w.land.props[i]
+            if p.x < x0 - 130.0 || p.x > x1 + 130.0 { continue }
+            let (turn, _) = s.turn[i]
+            thing(mut g, w, p, turn, t, i)
+            continue
+        }
+        let k = i - 1000
+        let (p, q) = (w.land.wishes[k], w.wishes[k])
+        let (hx, hy) = w.land.home(k)
+        // It is itself the thing that flies.
+        let flies = p.tx > 0.0 && !p.has_thing
+        let (x, y) = if flies { (q.x, q.y) } else { (hx, hy) }
+        if x > x0 - 170.0 && x < x1 + 170.0 {
+            // It looks at the nearest cloud, or at the wind.
+            let (lx, ly, best) = (w.winds[0].x, w.winds[0].y - FLY, 420.0f32)
+            for c in w.clouds { let far = apart(c.x - x, c.y - y); if far < best { best = far; lx = c.x; ly = c.y - FLY } }
+            let glad = if q.done < NEVER { w.time - q.done } else { -1.0 }
+            figure(mut g, a, p.who, x, y - (if flies && glad >= 0.0 { 92.0 * rk.smooth(glad * 1.5) } else { 0.0 }), 1.0, Mood { glad, fed: q.served, wrong: q.wrong, hop: rk.max(0.0, q.hop.at), lx: lx - x, ly: ly - y + 70.0, joy: if flies { 5 } else { p.joy }, party, dye: if glad >= 0.0 { rk.min(1.0, glad * 1.4) } else { rk.min(0.7, q.got) } }, t)
+        }
+        if p.has_thing { carried(mut g, a, w, k, t) }
+    }
+    g.color(paper())
+}

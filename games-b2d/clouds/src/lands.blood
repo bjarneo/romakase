@@ -1,0 +1,215 @@
+/// The eight lands. art/lands.py writes data/lands.txt, and this file reads it.
+namespace game
+
+const LANDS: u64 = 8
+const WISHES: u64 = 8
+
+/// What a wish needs.
+@derive(Copy, Eq)
+enum Need {
+    /// Rain from any cloud.
+    Rain
+    /// Much rain: two or three clouds that joined can do it at one time.
+    Big
+    Giant
+    /// Rain from a cold cloud.
+    Snow
+    /// Wind that blows there.
+    Wind
+    /// A cloud that stands over it.
+    Shade
+    /// Grass all around it.
+    Grow
+    /// Rain in the light of the sun.
+    Bow
+    /// A thing that the wind carries to its place.
+    Carry
+}
+fn need_of(s: str) -> Need {
+    match s { "big" => .Big, "giant" => .Giant, "snow" => .Snow, "wind" => .Wind, "shade" => .Shade, "grow" => .Grow, "bow" => .Bow, "carry" => .Carry, _ => .Rain }
+}
+/// How much of it: water, seconds, or a part of the ground.
+fn Need.much(n: Need) -> f32 { match n { .Rain => 0.55, .Big => 1.7, .Giant => 2.6, .Snow => 0.55, .Wind => 1.5, .Shade => 2.2, .Grow => 0.52, .Bow => 0.4, .Carry => 1.0 } }
+fn Need.wet(n: Need) -> bool { n == .Rain || n == .Big || n == .Giant || n == .Snow || n == .Bow }
+
+/// One wish of a land.
+@derive(Copy)
+struct Plan {
+    /// Its number in the list of figures.
+    who: u64
+    x: f32
+    y: f32
+    needs: [Need; 2]
+    stages: u64
+    /// Where a thing goes that the wind carries.
+    tx: f32 = 0.0
+    ty: f32 = 0.0
+    /// How high over the ground its bubble is.
+    top: f32 = 150.0
+    /// What it does when it is happy: 0 it hops, 1 it jumps high, 2 it drives around, 3 it flies, 5 it stands, 6 it sleeps.
+    joy: u32 = 0
+    /// The thing that the wind carries to it. Without one, it flies itself.
+    thing: rk.Part
+    has_thing: bool = false
+}
+
+@derive(Copy)
+struct Oval { x: f32, y: f32, rx: f32, ry: f32 }
+fn Oval.has(o: Oval, x: f32, y: f32, more: f32) -> bool {
+    let (dx, dy) = ((x - o.x) / (o.rx + more), (y - o.y) / (o.ry + more * 0.75))
+    dx * dx + dy * dy < 1.0
+}
+@derive(Copy)
+struct Box { x: f32, y: f32, w: f32, h: f32 }
+
+/// Water that clouds drink.
+@derive(Copy)
+struct Lake { o: Oval, part: rk.Part }
+
+/// A thing that stands on the land. `wish` is the number of the wish that it belongs to, or 99.
+@derive(Copy)
+struct Prop {
+    part: rk.Part
+    x: f32
+    y: f32
+    /// How it is sorted: it is drawn as if it stood here.
+    foot: f32
+    wish: u64
+    /// When it is there: 0 always, 1 before the wish, 2 after it, 3 when the ground is awake, 4 only while the ground is dry.
+    when: u32
+    /// How it moves: 0 not, 1 sways, 2 turns, 3 bobs, 4 flutters, 5 rises, 6 hops, 7 drifts.
+    how: u32
+    much: f32
+    size: f32
+    /// It appears this much later.
+    late: f32
+}
+
+struct Land {
+    n: u64
+    name: str
+    /// Colours: the sky at the top and at the horizon, dry and awake.
+    sky: [u32; 4]
+    /// Three far rows of hills, dry and awake.
+    far: [u32; 6]
+    /// The ground: three dry tones, three green tones.
+    dry: [u32; 3]
+    green: [u32; 3]
+    /// Four tones of the grass.
+    grass: [u32; 4]
+    /// The first flower on the sheet of small things.
+    flower: u32
+    lakes: Vec<Lake>
+    /// No grass grows here.
+    bare: Vec<Oval>
+    /// The ground is only here. Without any, it is everywhere.
+    roofs: Vec<Box>
+    /// The parts of an island. All around them is the sea, and clouds drink there.
+    isles: Vec<Oval>
+    /// A dry bed that fills with water, from its spring.
+    river: Vec<(f32, f32)>
+    river_wide: f32
+    /// The wish that fills the river.
+    river_wish: u64
+    /// Where the light of the sun falls, or nothing.
+    sun: Option<(f32, f32)>
+    cold: Option<Oval>
+    /// Where the hidden golden seed lies.
+    gold: (f32, f32)
+    clouds: Vec<(f32, f32, f32)>
+    wind: (f32, f32)
+    props: Vec<Prop>
+    wishes: Vec<Plan>
+    /// The shape of the far hills.
+    kind: u32
+    sea: bool
+}
+
+fn color_of(s: str) -> u32 {
+    let n: u32 = 0
+    for c in std.bytes.of_str(s) {
+        let k: u32 = if c >= '0' && c <= '9' { (c - '0').to_u32() } else if c >= 'a' && c <= 'f' { (c - 'a').to_u32() + 10 } else { 0 }
+        n = n * 16 + k
+    }
+    n
+}
+fn Land.blank(n: u64) -> Land {
+    Land {
+        n, name: "", sky: [0, 0, 0, 0], far: [0, 0, 0, 0, 0, 0], dry: [0, 0, 0], green: [0, 0, 0], grass: [0, 0, 0, 0], flower: 16, lakes: [], bare: [], roofs: [], isles: [], river: [], river_wide: 40.0, river_wish: 99
+        sun: .None, cold: .None, gold: (0.0, 0.0), clouds: [], wind: (400.0, 500.0), props: [], wishes: [], kind: 0, sea: false
+    }
+}
+/// Read all lands. A line has a word, and then its numbers.
+fn read_lands(a: Art) -> Vec<Land> needs { b2d.Host } fails { b2d.Error } {
+    let out: Vec<Land> = []
+    let bytes = b2d.read_file("lands.txt")?
+    let text = std.text.from_utf8(bytes) ?? ""
+    let l = Land.blank(0)
+    for line in text.lines() {
+        let f = line.split(" ")
+        if f[0] == "end" { let done = std.mem.replace(mut l, Land.blank(0)); out.push(move done); continue }
+        if f.len() < 2 { continue }
+        match f[0] {
+            "land" => { l = Land.blank(out.len()); l.name = f[1].replace("_", " "); l.kind = l.n.to_u32() }
+            "sky" => { for i in 0..4u64 { l.sky[i] = color_of(f[i + 1]) } }
+            "far" => { for i in 0..6u64 { l.far[i] = color_of(f[i + 1]) } }
+            "dry" => { for i in 0..3u64 { l.dry[i] = color_of(f[i + 1]) } }
+            "green" => { for i in 0..3u64 { l.green[i] = color_of(f[i + 1]) } }
+            "grass" => { for i in 0..4u64 { l.grass[i] = color_of(f[i + 1]) } }
+            "flower" => { l.flower = whole(f[1]).to_u32() }
+            "lake" => { l.lakes.push(Lake { o: Oval { x: num(f[2]), y: num(f[3]), rx: num(f[4]), ry: num(f[5]) }, part: a.get(f[1]) }) }
+            "bare" => { l.bare.push(Oval { x: num(f[1]), y: num(f[2]), rx: num(f[3]), ry: num(f[4]) }) }
+            "roof" => { l.roofs.push(Box { x: num(f[1]), y: num(f[2]), w: num(f[3]), h: num(f[4]) }) }
+            "isle" => { l.isles.push(Oval { x: num(f[1]), y: num(f[2]), rx: num(f[3]), ry: num(f[4]) }) }
+            "river" => { l.river_wide = num(f[1]); l.river_wish = whole(f[2]); let i: u64 = 3; while i + 1 < f.len() { l.river.push((num(f[i]), num(f[i + 1]))); i += 2 } }
+            "sea" => { l.sea = f[1] == "1" }
+            "sun" => { l.sun = .Some((num(f[1]), num(f[2]))) }
+            "cold" => { l.cold = .Some(Oval { x: num(f[1]), y: num(f[2]), rx: num(f[3]), ry: num(f[4]) }) }
+            "gold" => { l.gold = (num(f[1]), num(f[2])) }
+            "cloud" => { l.clouds.push((num(f[1]), num(f[2]), num(f[3]))) }
+            "wind" => { l.wind = (num(f[1]), num(f[2])) }
+            // prop NAME x y foot wish when how much size late
+            "prop" => { l.props.push(Prop { part: a.get(f[1]), x: num(f[2]), y: num(f[3]), foot: num(f[4]), wish: whole(f[5]), when: whole(f[6]).to_u32(), how: whole(f[7]).to_u32(), much: num(f[8]), size: num(f[9]), late: num(f[10]) }) }
+            // wish NAME x y top joy tx ty NEED NEED
+            "wish" => {
+                let two = f.len() > 9
+                let what = match f[1] { "kitten" => "balloon", "beaver" => "boat", "pelican" => "ship", "squirrel" => "plane", _ => "" }
+                l.wishes.push(Plan { thing: a.get(what), has_thing: what != "", who: a.figure(f[1]), x: num(f[2]), y: num(f[3]), top: num(f[4]), joy: whole(f[5]).to_u32(), tx: num(f[6]), ty: num(f[7]), needs: [need_of(f[8]), if two { need_of(f[9]) } else { .Rain }], stages: if two { 2 } else { 1 } })
+            }
+            _ => {}
+        }
+    }
+    out
+}
+/// How far a place is from the line of the river.
+fn Land.from_river(l: Land, x: f32, y: f32) -> f32 {
+    let best = NEVER
+    if l.river.len() < 2 { return best }
+    for i in 0..l.river.len() - 1 {
+        let (ax, ay) = l.river[i]
+        let (bx, by) = l.river[i + 1]
+        let (dx, dy) = (bx - ax, by - ay)
+        let k = rk.clamp(((x - ax) * dx + (y - ay) * dy) / rk.max(1.0, dx * dx + dy * dy), 0.0, 1.0)
+        best = rk.min(best, hyp(x - ax - dx * k, (y - ay - dy * k) * 1.2))
+    }
+    best
+}
+/// Whether there is ground at a place, and not a gap between roofs or the sea.
+fn Land.firm(l: Land, x: f32, y: f32, more: f32) -> bool {
+    if l.sea { return !l.wet(x, y, more - 34.0) }
+    if l.roofs.len() == 0 { return true }
+    for b in l.roofs { if x > b.x - more && x < b.x + b.w + more && y > b.y - more && y < b.y + b.h + more { return true } }
+    false
+}
+/// Whether there is sea at a place, `more` away from the sand.
+fn Land.wet(l: Land, x: f32, y: f32, more: f32) -> bool {
+    if !l.sea { return false }
+    for o in l.isles { if o.has(x, y, more) { return false } }
+    true
+}
+fn Land.grows(l: Land, x: f32, y: f32) -> bool {
+    if !l.firm(x, y, 2.0) { return false }
+    for q in l.lakes { if q.o.has(x, y, 16.0) { return false } }
+    for o in l.bare { if o.has(x, y, 0.0) { return false } }
+    l.from_river(x, y) > l.river_wide * 0.5 + 10.0
+}

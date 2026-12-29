@@ -1,0 +1,175 @@
+/// All behind the land: two rows of far hills, and the sky. Each row is on one canvas as it is dry and on one as it is green.
+/// The green one gets visible as the land wakes, so nothing has to be painted again while somebody plays.
+namespace game
+
+/// The canvases show the far world from here on, in units, and so high over the horizon.
+const FAR_X: f32 = -760.0
+const FAR_W: f32 = 2000.0
+const FAR_UP: f32 = 210.0
+const FAR_H: f32 = 236.0
+/// How fast each row goes with the camera.
+const DEEP: [f32; 2] = [0.14, 0.42]
+
+struct Far {
+    rows: [b2d.Canvas; 4]
+    k: f32
+    /// The land that is painted on them.
+    land: u64
+}
+fn Far.new(mut g: b2d.Game) -> Far needs { b2d.Host } {
+    let k = rk.min(2.0, rk.View.of(g).s)
+    let (w, h) = ((FAR_W * k).to_u32(), (FAR_H * k).to_u32())
+    Far { rows: [g.make_canvas(w, h), g.make_canvas(w, h), g.make_canvas(w, h), g.make_canvas(w, h)], k, land: 99 }
+}
+
+/// Paint the rows of a new land. Call it before the frame draws anything.
+fn Far.update(mut f: Far, mut g: b2d.Game, a: Art, l: Land) needs { b2d.Host } {
+    if f.land == l.n { return }
+    f.land = l.n
+    for i in 0..4u64 {
+        let awake: f32 = if i < 2 { 0.0 } else { 1.0 }
+        g.begin_canvas(f.rows[i])
+        g.clear(b2d.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })
+        g.scale(f.k, f.k)
+        g.move_by(-FAR_X, FAR_UP)
+        if i % 2 == 0 { back_row(mut g, a, l, awake) } else { front_row(mut g, a, l, awake) }
+        g.end_canvas()
+    }
+}
+
+/// The height of a far row over the horizon.
+fn peak(kind: u32, row: u32, x: f32) -> f32 {
+    let q = b2d.noise(x * 0.0034 + row.to_f32() * 7.0, row.to_f32() * 3.0, 40 + kind)
+    let r = b2d.noise(x * 0.011, 2.0 + row.to_f32(), 60 + kind)
+    match kind {
+        1 => { let flat = rk.smooth((q - 0.46) * 11.0); 16.0 + flat * (if row == 0 { 88.0 } else { 34.0 }) + r * 12.0 }
+        3 => (if row == 0 { 34.0 } else { 10.0 }) + abs(sin(x * 0.006 + row.to_f32() * 1.7)) * 56.0 + q * 18.0
+        4 => { let z = abs(((x * (if row == 0 { 0.0046 } else { 0.007 }) + row.to_f32() * 0.37) % 1.0 + 1.0) % 1.0 - 0.5) * 2.0; (if row == 0 { 40.0 } else { 14.0 }) + z * (if row == 0 { 126.0 } else { 62.0 }) * (0.62 + q * 0.7) + r * 12.0 }
+        5 => rk.max(0.0, (q - 0.55) * 340.0) * (if row == 0 { 1.0 } else { 0.0 })
+        6 => 0.0
+        7 => (if row == 0 { 30.0 } else { 8.0 }) + q * 58.0 + r * 10.0
+        _ => (if row == 0 { 46.0 } else { 12.0 }) + q * (if row == 0 { 96.0 } else { 74.0 }) + r * 8.0
+    }
+}
+/// One row of hills with a dark edge and a light one.
+fn hills(mut g: b2d.Game, a: Art, kind: u32, row: u32, low: f32, c: b2d.Color) needs { b2d.Host } {
+    let edge = c.mix(ink(), 0.34)
+    let light = c.mix(paper(), 0.22)
+    let step: f32 = 10.0
+    for pass in 0..3u32 {
+        let x = FAR_X
+        let (dy, q): (f32, b2d.Color) = match pass { 0 => (-3.4, edge), 1 => (0.0, light), _ => (7.0, c) }
+        while x < FAR_X + FAR_W { strip(mut g, a, x, x + step + 0.4, low - peak(kind, row, x) + dy, low - peak(kind, row, x + step) + dy, 40.0, q); x += step }
+    }
+}
+/// How deep the snow lies on the far peaks.
+fn snow_at(x: f32) -> f32 { rk.max(0.0, (peak(4, 0, x) - 92.0) * 0.8 - 9.0 * sin(x * 0.11)) }
+fn tone(l: Land, i: u64, awake: f32) -> b2d.Color { b2d.hex(l.far[i]).mix(b2d.hex(l.far[i + 3]), awake) }
+
+fn back_row(mut g: b2d.Game, a: Art, l: Land, awake: f32) needs { b2d.Host } {
+    let kind = l.kind
+    let d = b2d.Random.new(kind.to_u64() + 71)
+    if kind == 7 {
+        // Stars, and the home world.
+        let stars: Vec<b2d.Spot> = []
+        for i in 0..70u32 { stars.push(b2d.Spot { x: d.range(FAR_X, FAR_X + FAR_W), y: d.range(-FAR_UP, -40.0), size: d.range(0.10, 0.34), cell: if i % 5 == 0 { 62 } else { 53 }, tint: b2d.hex(0xFFF6D8).bits() }) }
+        g.color(paper())
+        g.many(a.crowd, SPOT, SPOT, stars)
+        rk.put_with(mut g, a.get("earth"), 330.0, -122.0, -0.3, 1.0, 1.0)
+    }
+    if kind == 6 { skyline(mut g, l, awake, 0, mut d); return }
+    hills(mut g, a, kind, 0, -8.0, tone(l, 0, awake))
+    match kind {
+        4 => {
+            // Snow on the peaks.
+            let x = FAR_X
+            while x < FAR_X + FAR_W { let (y0, y1, e0, e1) = (-8.0 - peak(4, 0, x), -8.0 - peak(4, 0, x + 6.0), snow_at(x), snow_at(x + 6.0)); let c = paper(); if e0 + e1 > 0.0 { g.quad(a.white, b2d.Corner { x, y: y0, color: c }, b2d.Corner { x: x + 6.2, y: y1, color: c }, b2d.Corner { x: x + 6.2, y: y1 + e1, color: c }, b2d.Corner { x, y: y0 + e0, color: c }) }; x += 6.0 }
+        }
+        1 => { for _ in 0..16u32 { let x = d.range(FAR_X, FAR_X + FAR_W); let y = -8.0 - peak(1, 0, x); g.color(tone(l, 0, awake).mix(ink(), 0.42)); g.line_width(3.0); g.line(x, y + 2.0, x, y - 17.0); g.ellipse(x, y - 19.0, 17.0, 5.0) } }
+        3 => { for q in [(-190.0f32, 74.0f32), (-90.0, 48.0), (520.0, 86.0)] { let (x, h) = q; let c = tone(l, 0, awake); g.color(c.mix(ink(), 0.36)); g.triangle(x - h * 1.06, 8.0, x, -h - 34.0, x + h * 1.06, 8.0); g.color(c.mix(paper(), 0.24)); g.triangle(x - h, 8.0, x, -h - 29.0, x + h, 8.0); g.color(c.mix(ink(), 0.12)); g.triangle(x + h * 0.2, 8.0, x, -h - 29.0, x + h, 8.0) } }
+        5 => { for i in 0..9u32 { let x = FAR_X + i.to_f32() * 220.0 + d.range(0.0, 120.0); g.color(b2d.hex(0xFFFFFF).with_alpha(0.85)); let y = d.range(-90.0, -34.0); g.ellipse(x, y, 60.0, 12.0); g.ellipse(x + 16.0, y - 11.0, 30.0, 15.0); g.ellipse(x - 14.0, y - 8.0, 24.0, 11.0) } }
+        _ => {}
+    }
+}
+fn front_row(mut g: b2d.Game, a: Art, l: Land, awake: f32) needs { b2d.Host } {
+    let kind = l.kind
+    let d = b2d.Random.new(kind.to_u64() + 171)
+    if kind == 5 { return }
+    if kind == 6 { skyline(mut g, l, awake, 1, mut d); return }
+    hills(mut g, a, kind, 1, 0.0, tone(l, 1, awake))
+    // Small far trees grow while the land wakes.
+    let c = tone(l, 2, awake)
+    for i in 0..64u32 {
+        let (x, k, q) = (d.range(FAR_X, FAR_X + FAR_W), d.range(0.7, 1.25), d.range(0.0, 1.0))
+        let y = -peak(kind, 1, x) + d.range(2.0, 12.0)
+        let up = rk.pop((awake - q * 0.8) * 5.0) * k
+        if up <= 0.02 { continue }
+        let dark = c.mix(ink(), 0.45)
+        match kind {
+            4 => { g.color(dark); g.triangle(x - 11.0 * up, y + 1.0, x, y - 33.0 * up, x + 11.0 * up, y + 1.0); g.color(c); g.triangle(x - 8.0 * up, y - 1.0, x, y - 27.0 * up, x + 8.0 * up, y - 1.0) }
+            7 => { g.color(dark); g.line_width(3.0); g.line(x, y, x, y - 18.0 * up); g.circle(x, y - 20.0 * up, 8.6 * up); g.color(c.mix(b2d.hex(0x8FE8FF), 0.4)); g.circle(x, y - 20.0 * up, 6.0 * up) }
+            3 => { g.color(dark); g.line_width(3.6); g.line(x, y, x + 2.0, y - 22.0 * up); for t in 0..5u32 { let e = -2.9 + t.to_f32() * 0.66; g.line(x + 2.0, y - 22.0 * up, x + 2.0 + cos(e) * 13.0 * up, y - 22.0 * up + sin(e) * 8.0 * up + 3.0) } }
+            _ => { g.color(dark); g.ellipse(x, y - 10.0 * up, 14.6 * up, 12.0 * up); g.color(c); g.ellipse(x, y - 10.5 * up, 12.0 * up, 9.4 * up); g.color(c.mix(paper(), 0.25)); g.ellipse(x - 3.0 * up, y - 14.0 * up, 5.0 * up, 2.6 * up) }
+        }
+        if i % 9 == 0 && (kind == 0 || kind == 2) {
+            // A small house.
+            let (hx, hy) = (x + 30.0, -peak(kind, 1, x + 30.0) + 6.0)
+            g.color(ink()); g.rect(hx - 13.0, hy - 16.0, 26.0, 18.0); g.triangle(hx - 18.0, hy - 13.0, hx, hy - 31.0, hx + 18.0, hy - 13.0)
+            g.color(b2d.hex(0xFFF0DC)); g.rect(hx - 10.0, hy - 13.0, 20.0, 13.0)
+            g.color(b2d.hex(if i % 2 == 0 { 0xE86A5A } else { 0x5A9AC8 })); g.triangle(hx - 13.0, hy - 15.0, hx, hy - 27.0, hx + 13.0, hy - 15.0)
+            g.color(b2d.hex(0x8A5A3C)); g.rect(hx - 3.0, hy - 9.0, 6.0, 9.0)
+        }
+    }
+}
+/// Houses of the city against the sky. More windows shine when the roofs are green.
+fn skyline(mut g: b2d.Game, l: Land, awake: f32, row: u64, mut d: b2d.Random) needs { b2d.Host } {
+    let x = FAR_X
+    let c = tone(l, row, awake)
+    while x < FAR_X + FAR_W {
+        let (w, h, roof) = (d.range(54.0, 110.0), (if row == 0 { d.range(70.0, 176.0) } else { d.range(30.0, 88.0) }), d.below(4))
+        g.color(c.mix(ink(), 0.36))
+        g.rect(x - 3.0, -h - 3.0, w + 6.0, h + 40.0)
+        if roof == 0 { g.triangle(x - 5.0, -h, x + w * 0.5, -h - 32.0, x + w + 5.0, -h) }
+        if roof == 1 { g.rect(x + w * 0.5 - 2.0, -h - 26.0, 4.0, 26.0) }
+        g.color(c)
+        g.rect(x, -h, w, h + 40.0)
+        if roof == 0 { g.triangle(x + 2.0, -h, x + w * 0.5, -h - 27.0, x + w - 2.0, -h) }
+        g.color(c.mix(paper(), 0.16))
+        g.rect(x, -h, 7.0, h + 40.0)
+        let y = -h + 12.0
+        while y < 4.0 { let q = x + 14.0; while q < x + w - 14.0 { let on = d.chance(0.25 + awake * 0.4); g.color(if on { b2d.hex(0xFFE9A0) } else { c.mix(ink(), 0.18) }); g.rect(q, y, 9.0, 11.0); q += 18.0 }; y += 22.0 }
+        if awake > 0.3 && roof > 1 { g.color(b2d.hex(0x6BBF6A)); g.ellipse(x + w * 0.35, -h - 3.0, w * 0.3, 8.0 * awake + 2.0); g.ellipse(x + w * 0.7, -h - 3.0, w * 0.2, 11.0 * awake) }
+        x += w + d.range(0.0, 16.0)
+    }
+}
+
+/// The sky, the sun, and the two rows. The camera is at `s.x`, and the horizon is at `HOR`.
+fn Far.draw(f: Far, mut g: b2d.Game, a: Art, l: Land, awake: f32, x: f32, x0: f32, x1: f32, top: f32, t: f32) needs { b2d.Host } {
+    // From sand to blue the sky goes over a light cream, not over grey.
+    let cream = if l.kind == 7 { b2d.hex(0x3A3C88) } else { b2d.hex(0xEFEEDC) }
+    let hi = if awake < 0.5 { b2d.hex(l.sky[0]).mix(cream, awake * 2.0) } else { cream.mix(b2d.hex(l.sky[2]), awake * 2.0 - 1.0) }
+    let lo = b2d.hex(l.sky[1]).mix(b2d.hex(l.sky[3]), awake)
+    if top > HOR + 20.0 { return }
+    rk.sky(mut g, a.white, x0, rk.min(top, HOR - 250.0), x1 - x0, 90.0 + rk.max(0.0, HOR - 250.0 - top), hi, hi)
+    rk.sky(mut g, a.white, x0, HOR - 160.0, x1 - x0, 184.0, hi, lo)
+    let sun = a.get("sun")
+    if l.kind != 7 { rk.put_with(mut g, sun, x * 0.94 + 300.0, HOR - 96.0 - awake * 34.0, t * 0.05, 0.8, 0.8) }
+    // Small clouds that are only a picture.
+    if l.kind != 7 && l.kind != 5 {
+        g.color(paper().with_alpha(0.75))
+        for i in 0..4u32 {
+            let q = ((i.to_f32() * 521.0 + t * (4.0 + i.to_f32())) % 2100.0) - 200.0 + (x - 840.0) * 0.9
+            let y = HOR - 128.0 + (i % 3).to_f32() * 26.0
+            g.ellipse(q, y, 54.0, 9.0)
+            g.ellipse(q + 12.0, y - 9.0, 26.0, 12.0)
+        }
+    }
+    g.color(paper())
+    let green = rk.smooth(awake)
+    for n in 0..4u64 {
+        let i = n / 2
+        if n % 2 == 1 { if green < 0.01 { continue }; g.color(paper().with_alpha(green)) } else { if green > 0.99 { continue }; g.color(paper()) }
+        g.place(f.rows[i + (n % 2) * 2].image, b2d.Place { x: FAR_X + x * (1.0 - DEEP[i]), y: HOR - FAR_UP + 10.0, sx: 1.0 / f.k, sy: 1.0 / f.k })
+    }
+    g.color(paper())
+}
