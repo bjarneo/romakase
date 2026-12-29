@@ -231,6 +231,45 @@ void RomakaseUi::render_developer_page(const MenuGeom& g) {
     draw_page_note(g, y, "The battery is empty sooner.");
 }
 
+void RomakaseUi::render_timezone_page(const MenuGeom& g) {
+    if (tz_region_ < 0) {
+        draw_page_title(g, "Time zone", clock_text());
+        const int n = static_cast<int>(tz_regions_.size());
+        const int visible = std::min(n, rows_between(kPageTop, 950.0f));
+        const int first = first_row(tz_region_cursor_, n, visible);
+        float y = kPageTop;
+        for (int i = first; i < first + visible; ++i, y += kDensePitch) {
+            const auto& region = tz_regions_[static_cast<size_t>(i)];
+            const bool direct = region.zones.size() == 1 && region.zones[0].id == region.name;
+            const bool active = direct ? timezone_ == region.name : timezone_.starts_with(region.name + "/");
+            std::string value;
+            if (direct) value = active ? "active  UTC+0" : "UTC+0";
+            else value = active ? format_timezone_label(timezone_) + " >" : ">";
+            draw_page_row(g, y, kDenseH, i == tz_region_cursor_, region.name, value, active);
+        }
+        return;
+    }
+
+    const auto& region = tz_regions_[static_cast<size_t>(tz_region_)];
+    draw_page_title(g, region.name, clock_text());
+    const int n = static_cast<int>(region.zones.size());
+    const int visible = std::min(n, rows_between(kPageTop, 950.0f));
+    const int first = first_row(tz_city_cursor_, n, visible);
+    float y = kPageTop;
+    for (int i = first; i < first + visible; ++i, y += kDensePitch) {
+        const auto& z = region.zones[static_cast<size_t>(i)];
+        if (z.offset.empty()) {
+            if (const auto secs = timezone_utc_offset(paths_.zoneinfo_dir, z.id, tz_offset_time_)) {
+                z.offset = format_utc_offset(*secs);
+            }
+        }
+        const bool active = z.id == timezone_;
+        std::string value = z.offset;
+        if (active) value = value.empty() ? "active" : "active  " + value;
+        draw_page_row(g, y, kDenseH, i == tz_city_cursor_, z.label, value, active);
+    }
+}
+
 void RomakaseUi::render_kids_page(const MenuGeom& g) {
     draw_page_title(g, "Kids mode");
     const int count = count_kids_games();
@@ -361,6 +400,7 @@ void RomakaseUi::render_menu_overlay() {
         else if (menu_page_ == MenuPage::Kids || (menu_page_ == MenuPage::Pin && pin_purpose_ == PinPurpose::Create)) render_kids_page(g);
         else if (menu_page_ == MenuPage::KidsGames) render_kids_games_page(g);
         else if (menu_page_ == MenuPage::Developer) render_developer_page(g);
+        else if (menu_page_ == MenuPage::Timezone) render_timezone_page(g);
         else if (menu_page_ == MenuPage::Update) render_update_page(g);
         else if (menu_page_ == MenuPage::Bluetooth) render_bt_page(g);
         else if (on_schemes()) render_scheme_strips(g);
@@ -407,6 +447,11 @@ void RomakaseUi::render_menu_hints() {
         }
         case MenuPage::Developer:
             if (!async_busy_) hints.push_back({"A", no_sleep() ? "Turn off" : "Turn on"});
+            hints.push_back(back);
+            break;
+        case MenuPage::Timezone:
+            hints.push_back({"A", "Select"});
+            if (tz_region_ >= 0) hints.push_back({"L1/R1", "Jump"});
             hints.push_back(back);
             break;
         case MenuPage::Profiles:

@@ -772,7 +772,7 @@ These system keys apply at the next boot:
 | `kids.enabled` | `0` | [kids mode](#kids-mode), set it in the launcher |
 | `kids.minutes` | `0` | play time for each day in kids mode, `0` is no limit |
 | `system.hostname` | `romakase` | network name |
-| `system.timezone` | `UTC` | time zone, for example `Europe/Oslo` |
+| `system.timezone` | `UTC` | time zone, for example `Europe/Oslo` (or open **START > System > Time zone** in the launcher) |
 | `system.gamescope` | `auto` | `auto` tries gamescope first; `0` (or `false`, `no`, `off`) always uses cage |
 | `system.ssh.enabled` | `1` | SSH server, starts only with a password or an SSH key |
 | `system.nosleep` | `0` | [no sleep](#developer-mode), for work over SSH |
