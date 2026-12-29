@@ -87,7 +87,8 @@ fn Match.draw(m: Match, mut g: b2d.Game, v: rk.View, a: Art, stage: Stage, c: Ca
     let paint = PAINT[place].clone()
     v.camera(mut g, c.x + m.shake.x, c.y + m.shake.y, c.zoom, c.angle)
     g.color(paper())
-    g.layer(stage.back)
+    // Very near, the shapes are sharper than the picture.
+    if a.still_k > 0.0 && c.zoom < 1.2 { g.place(a.still.image, b2d.Place { x: -STILL_W * 0.5, y: STILL_Y, sx: 1.0 / a.still_k, sy: 1.0 / a.still_k }) } else { g.layer(stage.back) }
     let (hw, hh) = (v.w * 0.5 / c.zoom + 70.0, v.h * 0.5 / c.zoom + 90.0)
 
     // ------------------------------------------------------------ the guests

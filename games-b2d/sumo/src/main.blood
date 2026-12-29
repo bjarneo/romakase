@@ -106,6 +106,9 @@ struct Art {
     cloud: rk.Part
     star: rk.Part
     glow: b2d.Image
+    /// The picture of the ice, with this number of pixels for one unit. 0 is a large screen, which draws the ice itself.
+    ice: b2d.Canvas
+    ice_k: f32
 }
 @derive(Copy)
 struct Sounds { hits: [b2d.Sound; 3], dash: b2d.Sound, splash: b2d.Sound, crack: b2d.Sound, get: b2d.Sound, tick: b2d.Sound, go: b2d.Sound, win: b2d.Sound, cup: b2d.Sound, brace: b2d.Sound, move_: b2d.Sound, choose: b2d.Sound }
@@ -654,35 +657,12 @@ fn Match.draw_fallen(m: Match, mut g: b2d.Game, a: Art, t: f32, back: bool) need
 /// Where a slime that fell looks on.
 fn floats(i: u64) -> (f32, f32) { match i { 0 => (-385.0, -165.0), 1 => (385.0, -165.0), 2 => (-385.0, 235.0), _ => (385.0, 235.0) } }
 
-fn Match.draw(m: Match, mut g: b2d.Game, v: rk.View, a: Art, snow: b2d.Particles, shake: rk.Shake) needs { b2d.Host } {
-    let t = g.time().to_f32()
-    let zoom = 1.12
-    v.camera(mut g, shake.x, shake.y - 12.0, zoom, 0.0)
-    // Icebergs with penguins, far behind.
-    let bergs: [(f32, f32, f32); 5] = [(-505.0, -118.0, 1.0), (512.0, -96.0, 1.1), (-560.0, 95.0, 0.8), (545.0, 170.0, 0.75), (-505.0, 300.0, 0.7)]
-    for k in 0..5u32 {
-        let (x, y, s) = bergs[k.to_u64()]
-        let bob = std.f32.sin(t * 1.1 + k.to_f32() * 1.9) * 3.0
-        g.color(b2d.hex(0xFFFFFF).with_alpha(0.35))
-        g.ellipse(x, y + 16.0 * s, 104.0 * s, 20.0 * s)
-        g.color(b2d.hex(0xFFFFFF))
-        rk.put_with(mut g, a.berg, x, y + bob, 0.0, if k % 2 == 0 { s } else { -s }, s)
-        // The penguins jump when something happens.
-        let glad = m.phase == .Won || m.phase == .Final || shake.hard > 5.0
-        let hop = if glad { std.f32.abs(std.f32.sin(t * 9.0 + k.to_f32())) * 12.0 } else { std.f32.abs(std.f32.sin(t * 2.0 + k.to_f32() * 2.0)) * 2.0 }
-        let px = x + (if k % 2 == 0 { -50.0 } else { 50.0 }) * s
-        let py = y - 30.0 * s + bob - hop
-        let wave = if glad { std.f32.sin(t * 16.0 + k.to_f32()) * 0.7 + 1.3 } else { 0.25 }
-        rk.put_with(mut g, a.flipper, px - 15.0, py - 30.0, wave, 0.6, 0.6)
-        rk.put_with(mut g, a.flipper, px + 15.0, py - 30.0, -wave, 0.6, 0.6)
-        rk.put_with(mut g, a.penguin, px, py, 0.0, 0.55, 0.55)
-    }
-    m.draw_fallen(mut g, a, t, true)
+/// The size of the picture of the ice, in units. Its middle is the middle of the ice.
+const ICE_W: f32 = 820.0
+const ICE_H: f32 = 580.0
+/// The ice without its foam: the wall, the top, the ring and the light.
+fn Match.draw_ice(m: Match, mut g: b2d.Game) needs { b2d.Host } {
     let lost = gone(m.steps)
-    // Foam that comes and goes around the ice, then the wall of the ice, then the top.
-    let foam = std.f32.sin(t * 1.8) * 4.0
-    ice(mut g, m.arena, lost, 34.0 + foam, 34.0, b2d.hex(0xFFFFFF).with_alpha(0.16))
-    ice(mut g, m.arena, lost, 19.0 - foam * 0.6, 34.0, b2d.hex(0xFFFFFF).with_alpha(0.55))
     ice(mut g, m.arena, lost, 6.0, 32.0, b2d.hex(rk.INK))
     ice(mut g, m.arena, lost, 0.0, 28.0, b2d.hex(0x3F8FCB))
     ice(mut g, m.arena, lost, 0.0, 17.0, b2d.hex(0x7CC6EE))
@@ -724,6 +704,53 @@ fn Match.draw(m: Match, mut g: b2d.Game, v: rk.View, a: Art, snow: b2d.Particles
         g.ellipse(0.0, 6.0, 80.0, 76.0 * Q)
         g.color(b2d.hex(0x17639E))
         g.ellipse(0.0, 14.0, 74.0, 62.0 * Q)
+    }
+}
+/// Draw the picture of the ice again. Call it when the arena or the number of steps is new.
+fn Match.keep_ice(m: Match, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    g.begin_canvas(a.ice)
+    g.clear(b2d.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })
+    g.scale(a.ice_k, a.ice_k)
+    g.move_by(ICE_W * 0.5, ICE_H * 0.5)
+    m.draw_ice(mut g)
+    g.end_canvas()
+}
+
+fn Match.draw(m: Match, mut g: b2d.Game, v: rk.View, a: Art, snow: b2d.Particles, shake: rk.Shake) needs { b2d.Host } {
+    let t = g.time().to_f32()
+    let zoom = 1.12
+    v.camera(mut g, shake.x, shake.y - 12.0, zoom, 0.0)
+    // Icebergs with penguins, far behind.
+    let bergs: [(f32, f32, f32); 5] = [(-505.0, -118.0, 1.0), (512.0, -96.0, 1.1), (-560.0, 95.0, 0.8), (545.0, 170.0, 0.75), (-505.0, 300.0, 0.7)]
+    for k in 0..5u32 {
+        let (x, y, s) = bergs[k.to_u64()]
+        let bob = std.f32.sin(t * 1.1 + k.to_f32() * 1.9) * 3.0
+        g.color(b2d.hex(0xFFFFFF).with_alpha(0.35))
+        g.ellipse(x, y + 16.0 * s, 104.0 * s, 20.0 * s)
+        g.color(b2d.hex(0xFFFFFF))
+        rk.put_with(mut g, a.berg, x, y + bob, 0.0, if k % 2 == 0 { s } else { -s }, s)
+        // The penguins jump when something happens.
+        let glad = m.phase == .Won || m.phase == .Final || shake.hard > 5.0
+        let hop = if glad { std.f32.abs(std.f32.sin(t * 9.0 + k.to_f32())) * 12.0 } else { std.f32.abs(std.f32.sin(t * 2.0 + k.to_f32() * 2.0)) * 2.0 }
+        let px = x + (if k % 2 == 0 { -50.0 } else { 50.0 }) * s
+        let py = y - 30.0 * s + bob - hop
+        let wave = if glad { std.f32.sin(t * 16.0 + k.to_f32()) * 0.7 + 1.3 } else { 0.25 }
+        rk.put_with(mut g, a.flipper, px - 15.0, py - 30.0, wave, 0.6, 0.6)
+        rk.put_with(mut g, a.flipper, px + 15.0, py - 30.0, -wave, 0.6, 0.6)
+        rk.put_with(mut g, a.penguin, px, py, 0.0, 0.55, 0.55)
+    }
+    m.draw_fallen(mut g, a, t, true)
+    let lost = gone(m.steps)
+    // Foam that comes and goes around the ice, then the wall of the ice, then the top.
+    let foam = std.f32.sin(t * 1.8) * 4.0
+    ice(mut g, m.arena, lost, 34.0 + foam, 34.0, b2d.hex(0xFFFFFF).with_alpha(0.16))
+    ice(mut g, m.arena, lost, 19.0 - foam * 0.6, 34.0, b2d.hex(0xFFFFFF).with_alpha(0.55))
+    if a.ice_k > 0.0 && m.warning() <= 0.0 {
+        // The ice changes only when a part breaks, so a small graphics chip shows one picture of it.
+        g.color(b2d.hex(0xFFFFFF))
+        g.place(a.ice.image, b2d.Place { x: -ICE_W * 0.5, y: -ICE_H * 0.5, sx: 1.0 / a.ice_k, sy: 1.0 / a.ice_k })
+    } else { m.draw_ice(mut g) }
+    if m.arena == 1 {
         g.color(b2d.hex(0x9BE4FF).with_alpha(0.5))
         g.line_width(4.0)
         g.ellipse_line(0.0, 15.0, 56.0 + foam, (46.0 + foam) * Q)
@@ -908,7 +935,11 @@ pub fn main() needs { std.sys.Env } fails { b2d.Error } {
         defer g.close()
         let l = rk.Look { font: g.load_font("font.ttf", 40.0)?, main: b2d.hex(0xFFB52E), box: b2d.hex(0x2585E0) }
         let sheet = rk.Sheet.load(mut g)?
+        // A small screen is a handheld with a small graphics chip.
+        let small = g.width() * g.height() <= 700000.0
+        let ice_k = if small { rk.View.of(g).s * 1.12 } else { 0.0 }
         let a = Art {
+            ice: if small { g.make_canvas((ICE_W * ice_k).to_u32(), (ICE_H * ice_k).to_u32()) } else { g.make_canvas(4, 4) }, ice_k
             body: [sheet.part("body_blue")?, sheet.part("body_pink")?, sheet.part("body_green")?, sheet.part("body_gold")?]
             belt: [sheet.part("belt_blue")?, sheet.part("belt_pink")?, sheet.part("belt_green")?, sheet.part("belt_gold")?]
             hair: sheet.part("hair")?, eye: sheet.part("eye")?, pupil: sheet.part("pupil")?, lid: sheet.part("lid")?, dizzy: sheet.part("dizzy")?, brow: sheet.part("brow")?
@@ -922,6 +953,10 @@ pub fn main() needs { std.sys.Env } fails { b2d.Error } {
             cup: g.load_sound("cup.ogg")?, brace: g.load_sound("brace.ogg")?, move_: g.load_sound("move.ogg")?, choose: g.load_sound("choose.ogg")?
         }
         let sea = g.make_shader(SEA)?
+        // The sea in half the size, drawn again in every second frame.
+        let calm = if small { g.make_canvas((g.width() * 0.5).to_u32(), (g.height() * 0.5).to_u32()) } else { g.make_canvas(4, 4) }
+        let turn: u32 = 0
+        let ice_is = (9u32, 0u32)
         let white = rk.white(mut g)
         let snow = b2d.Particles.new(b2d.Spray {
             rate: 0.0, life: 0.25, life_most: 0.7, speed: 20.0, speed_most: 130.0, pull_y: 60.0, drag: 3.0, width: 40.0, height: 14.0, size: 20.0, size_end: 5.0
@@ -1001,17 +1036,35 @@ pub fn main() needs { std.sys.Env } fails { b2d.Error } {
                 m.update(mut g, [if people == 1 { hands.all } else { hands.one }, hands.two], snd, mut snow, mut shake)
             }
 
-            v.hud(mut g)
-            g.shader(sea)
-            g.shader_value(sea, 0, g.time().to_f32(), 0.0, 0.0, 0.0)
-            g.shader_value(sea, 1, v.w, v.h, 0.0, 0.0)
-            g.color(b2d.hex(0xFFFFFF))
-            g.image(white, 0.0, 0.0)
-            g.push()
-            g.scale(v.w * 0.5, v.h * 0.5)
-            g.image(white, 0.0, 0.0)
-            g.pop()
-            g.no_shader()
+            if small {
+                turn += 1
+                if turn % 2 == 1 {
+                    g.begin_canvas(calm)
+                    g.shader(sea)
+                    g.shader_value(sea, 0, g.time().to_f32(), 0.0, 0.0, 0.0)
+                    g.shader_value(sea, 1, v.w, v.h, 0.0, 0.0)
+                    g.color(b2d.hex(0xFFFFFF))
+                    g.scale(g.width() * 0.25, g.height() * 0.25)
+                    g.image(white, 0.0, 0.0)
+                    g.no_shader()
+                    g.end_canvas()
+                }
+                if ice_is != (m.arena, m.steps) { m.keep_ice(mut g, a); ice_is = (m.arena, m.steps) }
+                g.reset()
+                g.color(b2d.hex(0xFFFFFF))
+                g.place(calm.image, b2d.Place { x: 0.0, y: 0.0, sx: 2.0, sy: 2.0 })
+            } else {
+                v.hud(mut g)
+                g.shader(sea)
+                g.shader_value(sea, 0, g.time().to_f32(), 0.0, 0.0, 0.0)
+                g.shader_value(sea, 1, v.w, v.h, 0.0, 0.0)
+                g.color(b2d.hex(0xFFFFFF))
+                g.push()
+                g.scale(v.w * 0.5, v.h * 0.5)
+                g.image(white, 0.0, 0.0)
+                g.pop()
+                g.no_shader()
+            }
             m.draw(mut g, v, a, snow, shake)
             v.hud(mut g)
             match screen {
