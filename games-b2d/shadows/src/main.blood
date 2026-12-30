@@ -1,0 +1,311 @@
+/// Shadow Theatre: a paper hero walks on the shadows of toys, and looks for the lost moon.
+///
+/// RK_SCENE starts a test. A test does not read or change the saved game.
+///   title, title2, join, map, map2, card, bravo, bravo2, story, ending, pause
+///                        one screen. "map2" has all stars, "bravo2" has no star, and "title2" is the title after the end
+///   scene N, scene2 N    scene N, played by the computer with real buttons, for one player and for two
+///   try N T              scene N: the computer plays T seconds, and then nobody does. After a while the help comes
+///   play N               scene N for the player
+///   tour N, tour2 N      the computer plays the whole game from scene N: the menus, all scenes and the end
+///   save                 "tour 1" with the real saved game: use it with XDG_DATA_HOME in a temporary folder
+///   monkey N, monkey2 N  all buttons without a plan, in all screens. Each N gives other buttons
+///   work N               scene N, and at the end the time for one frame in RK_OUT
+///   measure T N S        T plays of scene N, or of all with 0, without a picture. S is how slow the child is, in seconds.
+///                        The numbers go to the file RK_OUT
+///   set N S T            set S of scene N, after T seconds
+///   grid N S             the same with a net of 100 units and all edges that carry the hero
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Join, Map, Story, Card, Play, Bravo, Ending }
+fn Screen.name(s: Screen) -> str { match s { .Title => "title", .Join => "join", .Map => "map", .Story => "story", .Card => "card", .Play => "play", .Bravo => "bravo", .Ending => "ending" } }
+fn Screen.no(s: Screen) -> u32 { match s { .Title => 0, .Join => 1, .Map => 2, .Story => 3, .Card => 4, .Play => 5, .Bravo => 6, .Ending => 7 } }
+/// On these screens the curtain stays closed.
+fn Screen.shut(s: Screen) -> bool { s == .Join || s == .Map || s == .Card || s == .Bravo }
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Shadow Theatre", background: b2d.hex(0x1A0E18) })?
+        defer g.close()
+        let shapes = Shapes.read(std.text.from_utf8(b2d.read_file("outlines.txt")?) ?? "")
+        let plans = read_plans(std.text.from_utf8(b2d.read_file("scenes.txt")?) ?? "")
+        let q = rk.scene()
+        let trial = q.split(" ")[0].clone()
+        if trial == "measure" { b2d.write_file(rk.env("RK_OUT"), measure(plans, shapes, word_of(q, 1, 1.0).to_u64(), word_of(q, 2, 0.0).to_u64(), word_of(q, 3, 0.0)))?; return }
+
+        let a = Art.load(mut g)?
+        let logo = Logo.load(mut g)?
+        let snd = Snd.load(mut g)?
+        a.boards(mut g, rk.View.of(g))
+        let real = trial == "" || trial == "save"
+        let robot = trial == "tour" || trial == "tour2" || trial == "save"
+        let monkey = trial.starts_with("monkey")
+        let saved = if real { Saved.read(g) } else { Saved {} }
+        let hands = rk.Hands.new()
+        let pause = rk.Pause.new()
+        let join = rk.Join.new()
+        let menu = rk.Menu.new()
+        let tune = Tune { now: "", quiet: 0.0 }
+        let screen: Screen = .Title
+        let next: Screen = .Title
+        // The curtain: 0 is open and 1 is closed. `out` takes away the signs of a screen that ends.
+        let (shut, out): (f32, f32) = (1.0, 0.0)
+        let going = false
+        let people: u64 = if trial.ends_with("2") && !trial.starts_with("map") && !trial.starts_with("bravo") && !trial.starts_with("title") { 2 } else { 1 }
+        let (age, no): (f32, f32) = (0.0, 0.0)
+        let at = saved.next()
+        // The scene on the stage behind the title.
+        let w = World.new(plans[FRONT], shapes)
+        let s = Show.new(w)
+        let b = Bot.new(0.0, 1)
+        let hint = Hint {}
+        let lesson = Lesson {}
+        let tale = Tale {}
+        let auto = robot
+        let n = std.num.min(SCENES - 1, rk.max(1.0, word_of(q, 1, 1.0)).to_u64() - 1)
+        let grid = trial == "grid"
+
+        // ------------------------------------------------------------ places where a test starts
+        if trial == "scene" || trial == "scene2" || trial == "try" || trial == "play" || trial == "pause" || trial == "set" || trial == "grid" || trial == "work" {
+            at = if trial == "pause" { 6 } else { n }
+            w = World.new(plans[at], shapes)
+            if trial == "set" || grid { w.jump_to(word_of(q, 2, 1.0).to_u64() - 1) }
+            screen = .Play
+            shut = 0.0
+            auto = trial != "try" && trial != "play"
+            let skip = if trial == "pause" { 6.0 } else if trial == "set" { word_of(q, 3, 0.0) } else if trial == "try" { word_of(q, 2, 0.0) } else { 0.0 }
+            let t: f32 = 0.0
+            while t < skip { let d = b.drive(w, 1.0 / 60.0); w.turn_toys(d); w.step(d, 1.0 / 60.0); w.notes.clear(); hint.update(w, 14.0, 1.0 / 60.0); t += 1.0 / 60.0 }
+            s = Show.new(w)
+            pause.on = trial == "pause"
+        }
+        if trial == "join" { screen = .Join }
+        if trial == "title2" { saved.ended = true; saved.done = 1048575 }
+        if trial == "map" { screen = .Map; saved = Saved { done: 127, star: 0b1011011 }; at = 7 }
+        if trial == "map2" { screen = .Map; saved = Saved { done: 1048575, star: 1048575 }; at = 13 }
+        if trial == "card" { screen = .Card; at = n; saved.done = (1u32 << n.to_u32()) - 1 }
+        if trial == "bravo" || trial == "bravo2" { screen = .Bravo; w.got = trial == "bravo" }
+        if trial == "story" || trial == "ending" {
+            screen = if trial == "story" { .Story } else { .Ending }
+            tale = Tale.new(trial == "ending")
+            w = World.new(plans[STAGE], shapes)
+            tale.begin(mut w)
+            s = Show.new(w)
+            saved.star = 0b10111011110111101111
+        }
+        if monkey { saved = Saved { done: 1048575, star: 1023 } }
+        // Another number gives other buttons.
+        let luck = b2d.Random.new(word_of(q, 1, 1.0).to_u64() * 7919 + 5)
+        if robot && trial != "save" { saved.done = (1u32 << n.to_u32()) - 1; at = n }
+        a.scene(mut g, w.plan)
+        if screen == .Map { a.print_programme(mut g, saved) }
+        let (work, worst): (f32, f32) = (0.0, 0.0)
+        let frames: u32 = 0
+        // What a long test did: each change of the screen, and the scenes that were won.
+        let log = ""
+        let logs = rk.env("RK_OUT") != "" && (robot || monkey)
+        let (changes, wins, been): (u32, u32, u32) = (0, 0, 1)
+
+        while g.next() {
+            let dt = g.dt()
+            let time = g.time().to_f32()
+            let v = rk.View.of(g)
+            age += dt
+            no = rk.max(0.0, no - dt * 2.4)
+            if !monkey && !robot && !auto { hands.read(g) }
+            if robot || auto {
+                // The computer player presses the buttons of a scene, and A on all other screens.
+                if screen == .Play { press(mut hands, b.drive(w, dt), people, time) } else {
+                    let h = hands.all
+                    h.next(rk.Hand { a: robot && std.f32.fract(time * 0.8) < 0.3 && screen != .Story && screen != .Ending })
+                    hands.all = h
+                }
+            }
+            if monkey {
+                hands.all = any_hand(mut luck, hands.all)
+                hands.one = any_hand(mut luck, hands.one)
+                hands.two = any_hand(mut luck, hands.two)
+                // In two of three plays the computer player helps, so that the monkey also sees the end of a scene.
+                if screen == .Play && changes % 3 != 0 { press(mut hands, b.drive(w, dt), people, time) }
+                if luck.range(0.0, 1.0) < (if pause.on { 0.02 } else { 0.0006 }) { pause.on = !pause.on }
+            }
+            let go: Option<Screen> = .None
+            let wish = pause.update(mut g, hands, screen != .Title)
+            if wish == .Again && (screen == .Play || screen == .Bravo || screen == .Card) { go = .Some(.Play) }
+            if wish == .Home { go = .Some(.Title) }
+            let keys = Keys.of(g, hands, people)
+            let free = !going && !pause.on
+            let h = hands.all
+
+            // -------------------------------------------------------- one step of the game
+            if !pause.on {
+                match screen {
+                    .Title => {
+                        // The hero walks to and fro beside the menu, and jumps for joy.
+                        let part = std.f32.fract(w.time / 12.0)
+                        let to: f32 = if part < 0.5 { 206.0 } else { 74.0 }
+                        let hop = part > 0.30 && part < 0.32 || part > 0.80 && part < 0.82
+                        w.step(Drive { x: rk.clamp((to - w.h.x) / 40.0, -0.55, 0.55), jump: hop, jump_hit: hop && w.h.on > 0 }, dt)
+                        if free && h.step_y != 0 { g.play_with(snd.move_, b2d.Play { volume: 0.5 }) }
+                        if menu.update(g, h, 3) is .Some(i) {
+                            if free {
+                                g.play_with(snd.choose, b2d.Play { volume: 0.7 })
+                                if i == 2 { if !monkey { g.quit() } } else {
+                                    if !robot { people = i + 1 }
+                                    going = false
+                                    go = .Some(if people == 2 { .Join } else { .Map })
+                                }
+                            }
+                        }
+                    }
+                    .Join => {
+                        if join.update(g, mut hands) && free { g.play_with(snd.choose, b2d.Play { volume: 0.7 }); go = .Some(.Map) }
+                        if h.b_hit && free { go = .Some(.Title) }
+                    }
+                    .Map => {
+                        if free && age > 0.3 {
+                            let (r, c) = (at / 5, at % 5)
+                            let old = at
+                            if h.step_x != 0 { at = (at + 20 + (if h.step_x > 0 { 1 } else { 19 })) % 20 }
+                            if h.step_y > 0 { at = (r + 1) % 4 * 5 + c }
+                            if h.step_y < 0 { at = (r + 3) % 4 * 5 + c }
+                            if at != old { g.play_with(snd.move_, b2d.Play { volume: 0.5, pitch: 0.95 + 0.03 * at.to_f32() }) }
+                            if h.b_hit { go = .Some(.Title) }
+                            if h.a_hit {
+                                if saved.open(at) { g.play_with(snd.choose, b2d.Play { volume: 0.7 }); go = .Some(if at == 0 { .Story } else { .Card }) } else { no = 1.0; g.play_with(snd.no, b2d.Play { volume: 0.6 }) }
+                            }
+                        }
+                    }
+                    .Story => {
+                        tale.update(mut g, mut w, mut s, snd, saved.star, dt)
+                        if free && (tale.over || h.a_hit && age > 0.8) { go = .Some(.Card) }
+                    }
+                    .Card => { if free && (age > 2.0 || h.a_hit && age > 0.7) { go = .Some(.Play) } }
+                    .Play => {
+                        let d = if shut < 0.6 && !going { drive_of(hands, people, w.special()) } else { Drive {} }
+                        w.turn_toys(d)
+                        w.step(d, dt)
+                        hint.update(w, if n == 0 && at == 0 { 5.0 } else if w.tumbles > 2 { 6.0 } else if at < 4 { 9.0 } else { 14.0 }, dt)
+                        lesson.update(w, dt)
+                        for x in w.notes {
+                            if x.what == N_MOON {
+                                // The moon counts at once, so that nothing gets lost.
+                                saved.done = with_bit(saved.done, at)
+                                if w.got { saved.star = with_bit(saved.star, at) }
+                                saved.at = at
+                                wins += 1
+                                saved.keep(mut g)
+                                tune.quiet = 4.6
+                            }
+                        }
+                        if free && w.won > 3.2 && trial != "work" { go = .Some(.Bravo) }
+                    }
+                    .Bravo => {
+                        s.bits.update(dt)
+                        s.clap = rk.max(s.clap, if age < 3.0 { 1.0 } else { 0.0 })
+                        if age >= 1.1 && age - dt < 1.1 && w.got { g.play_with(snd.star, b2d.Play { volume: 0.6 }); s.bits.burst(mut g, B_STAR, 14, v.w * 0.5 + 130.0, v.h * 0.5 - 50.0, 330.0, 13.0, 1.1, white()) }
+                        if free && age > 1.2 {
+                            if h.a_hit { g.play_with(snd.choose, b2d.Play { volume: 0.7 }); if at + 1 == SCENES { go = .Some(.Ending) } else { at += 1; go = .Some(.Card) } }
+                            if h.b_hit { if at + 1 < SCENES { at += 1 }; go = .Some(.Map) }
+                        }
+                    }
+                    .Ending => {
+                        tale.update(mut g, mut w, mut s, snd, saved.star, dt)
+                        if free && (tale.t > 20.5 && h.a_hit || h.b_hit && age > 1.0 || tale.t > 60.0) { saved.ended = true; saved.keep(mut g); go = .Some(.Title) }
+                    }
+                }
+                if screen == .Title || screen == .Story || screen == .Play || screen == .Ending {
+                    s.take(mut g, w)
+                    snd.events(mut g, w, if screen == .Title { 0.0 } else { 1.0 })
+                    w.notes.clear()
+                    s.update(g, w, v, dt)
+                }
+                let act = if screen == .Play || screen == .Card || screen == .Bravo { at / 5 } else { 0 }
+                tune.play(mut g, if screen == .Ending { "m_end.ogg" } else if screen == .Title || screen == .Join || screen == .Map { "m_title.ogg" } else { SONGS[act] })
+                tune.update(mut g, dt)
+            }
+            // -------------------------------------------------------- the curtain
+            if go is .Some(to) {
+                if !going {
+                    going = true
+                    next = to
+                    if shut < 0.5 { g.play_with(snd.curtain, b2d.Play { volume: 0.5, pitch: 0.8 }) }
+                }
+            }
+            let was = shut
+            shut = toward(shut, if going || screen.shut() || screen == .Ending && tale.between() { 1.0 } else { 0.0 }, dt * 1.5)
+            if was >= 1.0 && shut < 1.0 { g.play_with(snd.curtain, b2d.Play { volume: 0.4, pitch: 1.0 }) }
+            out = if going { toward(out, 1.0, dt * 4.0) } else { 0.0 }
+            if going && shut >= 1.0 && out >= 1.0 {
+                // The curtain is closed: this is the time to build the next stage.
+                going = false
+                out = 0.0
+                age = 0.0
+                menu = rk.Menu { at: 0, age: 0.0 }
+                join = rk.Join.new()
+                let old = screen
+                screen = next
+                changes += 1
+                if logs {
+                    if robot { log.push("${g.time().to_u32()} s: ${old.name()} -> ${screen.name()}, scene ${at + 1}, falls ${w.falls}, stars ${count(saved.star)}\n") } else { been = been | 1u32 << next.no()
+                        log = "${changes} changes of the screen, ${count(been)} of 8 screens, ${wins} scenes won, ${g.time().to_u32()} s\n" }
+                    b2d.write_file(rk.env("RK_OUT"), log) catch { _ => {} }
+                }
+                match screen {
+                    .Title => { w = World.new(plans[FRONT], shapes); if old != .Title && !robot { people = 1 } }
+                    .Play => { w = World.new(plans[at], shapes); hint = Hint {}; lesson = Lesson {} }
+                    .Story => { w = World.new(plans[STAGE], shapes); tale = Tale.new(false); tale.begin(mut w) }
+                    .Ending => { w = World.new(plans[STAGE], shapes); tale = Tale.new(true); tale.begin(mut w) }
+                    _ => {}
+                }
+                if !screen.shut() { b = Bot.new(0.0, 1); s = Show.new(w); a.scene(mut g, w.plan) }
+                if old == .Title { at = if robot { n } else { saved.next() } }
+                if screen == .Map { a.print_programme(mut g, saved) }
+            }
+
+            // -------------------------------------------------------- the picture
+            if shut < 1.0 {
+                if screen == .Story || screen == .Ending { tale.draw(mut g, a, w, s, v, saved.star, time) } else {
+                    w.draw(mut g, a, s, v, time)
+                    if screen == .Play {
+                        s.camera(mut g, v)
+                        hint.draw(mut g, a, w, keys, time)
+                        lesson.draw(mut g, a, w, keys, time)
+                        g.pop()
+                        w.signs(mut g, a, s, v, keys, time)
+                    }
+                    if grid { w.grid(mut g, a, v, s) }
+                }
+            }
+            a.house(mut g, v, s.left, s.right, shut, s.clap, time, 1.0)
+            let seen = if going { 1.0 - out } else { 1.0 }
+            // A sign that ends goes up behind the valance.
+            v.hud(mut g)
+            match screen {
+                .Title => { title_signs(mut g, a, logo, v, menu, saved, time, if going && next != .Title { seen } else { 1.0 }) }
+                .Join => { a.partners(mut g, v, hands, s.fig, if going { rk.min(age, seen * 0.38) } else { age }, time) }
+                .Map => { a.programme(mut g, v, saved, at, if going { rk.min(age, seen * 0.55) } else { age }, no, time) }
+                .Card => { a.billboard(mut g, v, at, saved, if going { rk.min(age, seen * 0.38) } else { age }, time) }
+                .Bravo => { a.bravo(mut g, v, w.got, s.bits, if going { rk.min(age, seen * 0.45) } else { age }, keys, time) }
+                _ => {}
+            }
+            pause.draw(mut g, v, a.look)
+            if trial == "work" && frames < 3000 {
+                let k = g.stats().work
+                frames += 1
+                if frames > 60 { work += k; worst = rk.max(worst, k); if k > 3.0 { log.push(" ${frames}: ${k}") } }
+                if frames == 1500 { b2d.write_file(rk.env("RK_OUT"), "scene ${n + 1}: ${work / 1440.0} ms, worst ${worst} ms, over 3 ms at$log\n") catch { _ => {} } }
+            }
+        }
+    }
+}
+
+/// The logo and the menu of the title.
+fn title_signs(mut g: b2d.Game, a: Art, logo: Logo, v: rk.View, menu: rk.Menu, saved: Saved, time: f32, seen: f32) needs { b2d.Host } {
+    let top = paper_y(v)
+    let up = (1.0 - rk.smooth(seen)) * -520.0
+    let k = rk.min(1.0, (v.w - 150.0) / 800.0)
+    logo.draw(mut g, v.w * 0.5, top + 150.0 + up, k, menu.age, time)
+    if saved.ended { a.moon(mut g, v.w * 0.5 - 372.0, top + 268.0 + up, 1.05, sin(time * 1.2) * 0.08, 2, 0.0, true, time) }
+    if seen > 0.6 { menu.draw(mut g, a.look, ["One player", "Two players", "Quit"], v.w * 0.5, top + 388.0) }
+}

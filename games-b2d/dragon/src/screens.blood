@@ -1,0 +1,283 @@
+/// The screens around the game: the title, the list of the days, the stars, the new breath, and the last party.
+namespace game
+
+fn shade(mut g: b2d.Game, v: rk.View, k: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    g.color(col(0x1A0A1E).with_alpha(k)); g.rect(0.0, 0.0, v.w, v.h)
+    g.color(white())
+}
+/// An empty kitchen as a background.
+fn draw_room(mut g: b2d.Game, v: rk.View, b: Book, place: u64, have: u32, t: f32) needs { b2d.Host } {
+    let (cx, cy) = eye(v)
+    v.camera(mut g, cx, cy, 1.0, 0.0)
+    draw_far(mut g, b.a, b.rooms[place], place, t, 0.3 * sin(t * 0.6), 0.0)
+    g.color(white())
+    rk.put(mut g, b.rooms[place].room, 0.0, 0.0)
+    draw_hanging(mut g, b.rooms[place], place, have, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0], t, 0.0)
+    draw_rug(mut g, b.rooms[place], have, [1.0, 1.0, 1.0, 1.0, 1.0, 1.0])
+    g.color(white())
+    rk.put(mut g, b.rooms[place].counter, 0.0, 292.0)
+}
+
+// ---------------------------------------------------------------------------------------------- the title
+
+const TITLE_LINES: [str; 4] = ["Play", "Two dragons", "Shop", "Quit"]
+fn draw_title(mut g: b2d.Game, v: rk.View, l: rk.Look, b: Book, q: LogoArt, menu: rk.Menu, saved: Saved, age: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    rk.sky(mut g, b.a.white, 0.0, 0.0, v.w, v.h * 0.62, col(0x1A0A1E).with_alpha(0.86), col(0x1A0A1E).with_alpha(0.18))
+    rk.sky(mut g, b.a.white, 0.0, v.h * 0.62, v.w, v.h * 0.38, col(0x1A0A1E).with_alpha(0.18), col(0x1A0A1E).with_alpha(0.66))
+    let cx = v.w * 0.5
+    let top = v.h * 0.5 - 360.0
+    // The large dragons blow at the logo from both sides, in turn.
+    let far = rk.min(cx - 128.0, 400.0)
+    for i in 0..2u64 {
+        let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+        let beat = std.f32.fract(t * 0.13 + i.to_f32() * 0.5)
+        let blow = rk.smooth((beat - 0.62) * 14.0) * rk.smooth((0.93 - beat) * 14.0)
+        let come = rk.pop((age - 0.35 - i.to_f32() * 0.15) * 1.8)
+        let p = Pose { who: i, x: cx + side * (far + 320.0 * (1.0 - come)), y: v.h - 34.0, size: 1.72, face: -side, age: saved.grown.to_u64(), breath: blow, aim: -0.62, hat: if saved.wear[i] == 0 && i == 1 { 99 } else { saved.wear[i] }, lx: -side * 80.0, ly: if menu.at < 2 { -30.0 } else { 30.0 }, t, glad: 0.0 }
+        g.color(ink().with_alpha(0.35)); g.ellipse(p.x, p.y + 3.0, 104.0, 20.0)
+        draw_dragon(mut g, b.a, p)
+        if blow > 0.02 {
+            let (mx, my) = p.mouth()
+            let kind = (std.f32.floor(t * 0.13 + i.to_f32() * 0.5).to_u32() + i.to_u32()) % 3
+            draw_breath(mut g, b.f, if kind > saved.grown { FIRE } else { kind }, mx, my, mx - side * 150.0, my - 150.0, blow, t, false)
+            light_breath(mut g, b.a, if kind > saved.grown { FIRE } else { kind }, mx, my, mx - side * 120.0, my - 120.0, blow * 0.7, t)
+        }
+    }
+    q.draw(mut g, b.f, cx, top + 184.0, 0.92, age, t)
+    menu.draw(mut g, l, TITLE_LINES, cx, v.h * 0.5 + 74.0)
+    // Small pictures beside the words, for a child who cannot read.
+    for i in 0..3u64 {
+        let y = v.h * 0.5 + 74.0 + i.to_f32() * 78.0
+        let k = rk.pop((menu.age - i.to_f32() * 0.06) * 4.0) * (if menu.at == i { 1.12 + 0.05 * sin(t * 6.0) } else { 0.94 })
+        g.color(white())
+        if i == 0 { rk.put_with(mut g, b.f.child, cx - 206.0, y, 0.0, k * 1.1, k * 1.1) }
+        if i == 1 { rk.put_with(mut g, b.f.child, cx - 230.0, y, 0.0, k * 0.95, k * 0.95); rk.put_with(mut g, b.f.child2, cx - 190.0, y + 4.0, 0.0, k * 0.95, k * 0.95) }
+        if i == 2 { rk.put_with(mut g, q.stall, cx - 206.0, y + 2.0, 0.0, k * 0.62, k * 0.62) }
+    }
+    g.color(white())
+}
+
+// ---------------------------------------------------------------------------------------------- the list of the days
+
+/// Where the player is in the list: 0 to 14 are the days, 15 is the way home, 16 the shop, 17 the speed and 18 the party.
+fn map_step(at: u64, h: rk.Hand) -> u64 {
+    let (row, c): (u64, u64) = if at < 15 { (at / 5, at % 5) } else { (3, at - 15) }
+    let n: u64 = if row == 3 { 4 } else { 5 }
+    if h.step_x > 0 { c = (c + 1) % n }
+    if h.step_x < 0 { c = (c + n - 1) % n }
+    if h.step_y != 0 {
+        row = if h.step_y > 0 { (row + 1) % 4 } else { (row + 3) % 4 }
+        if row == 3 && c > 3 { c = 3 }
+    }
+    row * 5 + c
+}
+/// The dish that stands for a day.
+fn day_dish(n: u64) -> u32 { [PANCAKES, TOAST, SOUP, PIZZA, VOLCANO, BERRY_ICE, BOAT, BURGER, POPS, TREASURE, OMELETTE, COOKIES, CAKE, STAR_ICE, TOWER][n] }
+
+fn draw_map(mut g: b2d.Game, v: rk.View, l: rk.Look, b: Book, q: LogoArt, at: u64, people: u64, saved: Saved, age: f32, no: f32, t: f32) needs { b2d.Host } {
+    shade(mut g, v, 0.46)
+    let cx = v.w * 0.5
+    let top = v.h * 0.5 - 360.0
+    let tones = [0xA2503Eu32, 0x2F86B4, 0x8A74D8]
+    for row in 0..3u64 {
+        let y = top + 150.0 + row.to_f32() * 158.0
+        let open = place_open(saved, row)
+        rk.panel(mut g, l, cx - 440.0, y - 70.0, 880.0, 138.0, if open { col(tones[row]) } else { col(0x4A3E58) })
+        for i in 0..5u64 {
+            let n = row * 5 + i
+            let here = at == n
+            let can = saved.open(n)
+            let x = cx + (i.to_f32() - 2.0) * 172.0
+            let k = rk.pop((age - n.to_f32() * 0.03) * 3.6)
+            g.push()
+            g.move_by(x + (if here { 10.0 * no * sin(no * 32.0) } else { 0.0 }), y)
+            let z = k * (if here { 1.16 + 0.025 * sin(t * 6.0) } else { 1.0 })
+            g.scale(z, z)
+            if here { g.color(ink()); g.round_rect(-80.0, -66.0, 160.0, 130.0, 26.0); g.color(l.main); g.round_rect(-75.0, -61.0, 150.0, 120.0, 22.0); g.color(col(0xFFF3DC)); g.round_rect(-68.0, -54.0, 136.0, 106.0, 17.0) }
+            else { g.color(col(0xFFF3DC).with_alpha(if can { 0.30 } else { 0.10 })); g.round_rect(-68.0, -54.0, 136.0, 106.0, 17.0) }
+            g.color(white())
+            rk.put_with(mut g, q.tray, 0.0, 14.0, 0.0, 0.94, 0.94)
+            if can {
+                let dish = day_dish(n)
+                let hop = if here { 5.0 * abs(sin(t * 4.0)) } else { 0.0 }
+                let size: f32 = if dish >= VOLCANO { 0.36 } else { 0.84 }
+                rk.put_with(mut g, b.a.food[dish.to_u64()], 0.0, 16.0 - hop, 0.03 * sin(t * 3.0 + x), size, size)
+                // The cover goes up when the player comes to a day.
+                for s in 0..3u32 { rk.put_with(mut g, if s < saved.stars[n] { b.f.star } else { b.f.star_empty }, -31.0 + 31.0 * s.to_f32(), 41.0 - (if s == 1 { -3.0 } else { 0.0 }), 0.0, 0.42, 0.42) }
+            } else {
+                g.color(col(0x8E86A8))
+                rk.put_with(mut g, q.cloche, 0.0, 14.0, 0.0, 0.84, 0.84)
+                g.color(white())
+                rk.put_with(mut g, b.f.lock, 0.0, -6.0, 0.0, 0.62, 0.62)
+            }
+            rk.words(mut g, l, "${n + 1}", -52.0, -38.0, 27.0, if can { l.paper } else { col(0x9A90AC) }, .Middle)
+            g.pop()
+        }
+    }
+    // The small dragons stand beside the day.
+    if at < 15 {
+        let (x, y) = (cx + ((at % 5).to_f32() - 2.0) * 172.0, top + 150.0 + (at / 5).to_f32() * 158.0)
+        for i in 0..people {
+            let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+            draw_dragon(mut g, b.a, Pose { who: i, x: x + side * 104.0, y: y + 74.0, size: 0.5, face: -side, age: saved.grown.to_u64(), hat: saved.wear[i], glad: std.f32.fract(t * 0.7) * 0.9, lx: -side * 40.0, ly: -20.0, t })
+        }
+    }
+    // The row at the bottom.
+    let y = top + 636.0
+    for i in 0..4u64 {
+        let here = at == 15 + i
+        let x = cx + (i.to_f32() - 1.5) * 176.0
+        let k = rk.pop((age - 0.4 - i.to_f32() * 0.05) * 3.6) * (if here { 1.16 + 0.03 * sin(t * 6.0) } else { 1.0 })
+        g.push()
+        g.move_by(x + (if here { 10.0 * no * sin(no * 32.0) } else { 0.0 }), y)
+        g.scale(k, k)
+        rk.panel(mut g, l, -66.0, -46.0, 132.0, 88.0, if here { l.main } else { l.box })
+        g.color(white())
+        if i == 0 { rk.put_with(mut g, q.house, 0.0, 0.0, 0.0, 0.92, 0.92) }
+        if i == 1 { rk.put_with(mut g, q.stall, 0.0, 0.0, 0.0, 0.84, 0.84) }
+        if i == 2 { rk.put_with(mut g, if saved.speed == CALM { b.f.snail } else if saved.speed == FAST { b.f.hare } else { b.f.child }, 0.0, if saved.speed == FAST { 8.0 } else { 0.0 }, 0.0, 1.06, 1.06) }
+        if i == 3 {
+            g.color(if saved.open(PARTY) { white() } else { col(0x6A5A78) })
+            rk.put_with(mut g, q.hall, 0.0, 6.0, 0.0, 0.8, 0.8)
+            g.color(white())
+            if !saved.open(PARTY) { rk.put_with(mut g, b.f.lock, 0.0, 0.0, 0.0, 0.72, 0.72) }
+            else if saved.best > 0 { rk.words(mut g, l, "${saved.best}", 0.0, 30.0, 25.0, l.paper, .Middle) }
+        }
+        g.pop()
+    }
+    let what = if at < 15 { "Day ${at + 1}" } else { [ "Main menu", "Shop", if saved.speed == CALM { "Calm: nothing burns" } else if saved.speed == FAST { "Fast: for good cooks" } else { "Normal speed" }, if saved.best > 0 { "Party. Best: ${saved.best} guests" } else { "Party" }][at - 15].clone() }
+    rk.words(mut g, l, what, cx, top + 46.0, 44.0, l.paper, .Middle)
+    draw_coins(mut g, v, l, b, saved.coins, 0.0)
+}
+
+// ---------------------------------------------------------------------------------------------- the end of a day
+
+/// The stars over the kitchen. `stars` can be 0: then the dragon tries again with more time.
+fn draw_result(mut g: b2d.Game, v: rk.View, l: rk.Look, b: Book, w: World, stars: u32, coins: u32, age: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let k = rk.pop(age * 2.4)
+    if k <= 0.0 { return }
+    let (cx, cy) = (v.w * 0.5, v.h * 0.5 + 96.0)
+    g.color(col(0x1A0A1E).with_alpha(0.34 * rk.min(1.0, age * 2.0))); g.rect(0.0, 0.0, v.w, v.h)
+    g.push()
+    g.move_by(cx, cy)
+    g.scale(k, k)
+    g.color(white())
+    rk.panel(mut g, l, -250.0, -128.0, 500.0, 256.0, col(0x8A3A5C))
+    if w.party {
+        g.color(white())
+        draw_small(mut g, b, (std.f32.floor(t * 1.5).to_u32()) % 8, -128.0, 44.0, 0.62)
+        rk.words(mut g, l, "${w.glad()}", 20.0, -34.0, 92.0, l.main, .Left)
+    } else if stars == 0 {
+        g.color(white())
+        rk.put_with(mut g, b.f.flower, -76.0, -36.0, -0.2 + 0.1 * sin(t * 2.0), 1.7, 1.7)
+        rk.put_with(mut g, b.f.heart, 66.0, -22.0, 0.0, 1.7 + 0.12 * sin(t * 5.0), 1.7 + 0.12 * sin(t * 5.0))
+    } else {
+        for i in 0..3u32 {
+            let q = rk.pop((age - 0.45 - i.to_f32() * 0.38) * 3.2)
+            let (x, y): (f32, f32) = (-138.0 + 138.0 * i.to_f32(), if i == 1 { -76.0 } else { -48.0 })
+            let z: f32 = if i == 1 { 2.05 } else { 1.65 }
+            g.color(white())
+            rk.put_with(mut g, b.f.star_empty, x, y, 0.0, z, z)
+            if i < stars && q > 0.0 { rk.put_with(mut g, b.f.star, x, y, (1.0 - rk.min(1.0, q)) * 2.0 + 0.05 * sin(t * 3.0 + i.to_f32()), z * q, z * q) }
+        }
+    }
+    let n = (coins.to_f32() * rk.clamp((age - 0.8) * 1.4, 0.0, 1.0)).to_u32()
+    g.color(white())
+    let side: f32 = if w.party { 72.0 } else { 0.0 }
+    rk.put_with(mut g, b.f.coin, side - 52.0, 74.0, 0.0, 1.15, 1.15)
+    rk.words(mut g, l, "+${n}", side - 14.0, 70.0, 48.0, l.paper, .Left)
+    g.pop()
+    if age > 1.7 {
+        let hop = 4.0 * abs(sin(t * 5.0))
+        g.color(white())
+        rk.put_with(mut g, b.f.btn_a, cx + 196.0, cy + 118.0 - hop, 0.0, 1.35, 1.35)
+        rk.help(mut g, l, v, ["A", if w.party { "Again" } else if stars == 0 { "Try again" } else { "Go on" }, "B", "All days"])
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the dragon grows
+
+/// After a feast the dragon gets larger, and it has a new breath. `n` is 1 for ice and 2 for bubbles.
+fn draw_grow(mut g: b2d.Game, v: rk.View, l: rk.Look, b: Book, n: u64, people: u64, saved: Saved, age: f32, t: f32) needs { b2d.Host } {
+    draw_room(mut g, v, b, n, 0, t)
+    shade(mut g, v, 0.42)
+    let (cx, y) = (v.w * 0.5, v.h * 0.5 + 200.0)
+    let c = breath_light(n.to_u32())
+    for i in 0..14u32 {
+        let a = i.to_f32() * 0.4488 + t * 0.25
+        let (s1, c1) = std.f32.sin_cos(a)
+        let (s2, c2) = std.f32.sin_cos(a + 0.2)
+        g.color(c.with_alpha(0.20 * rk.smooth(age)))
+        g.triangle(cx, y - 130.0, cx + c1 * 900.0, y - 130.0 + s1 * 900.0, cx + c2 * 900.0, y - 130.0 + s2 * 900.0)
+    }
+    let now = age > 1.7
+    let blow = rk.smooth((age - 2.7) * 4.0) * (0.5 + 0.5 * rk.smooth(sin((age - 2.7) * 1.7) * 4.0 + 2.0))
+    for i in 0..people {
+        let side: f32 = if people == 1 { 0.0 } else if i == 0 { -1.0 } else { 1.0 }
+        let shake = if now { 0.0 } else { rk.smooth(age - 0.4) * 6.0 * sin(t * 50.0) }
+        let grow = if now { 0.9 + 0.32 * rk.pop((age - 1.7) * 2.2) } else { 0.9 + 0.1 * sin(age * 6.0) * rk.smooth(age) }
+        let x = cx + side * 190.0 - (if people == 1 { 110.0 } else { 0.0 }) + shake
+        let p = Pose { who: i, x, y, size: 1.5 * grow, face: if side > 0.0 { -1.0 } else { 1.0 }, age: if now { n } else { n - 1 }, breath: blow, aim: -0.35, hat: saved.wear[i], glad: if now && age < 2.7 { 0.5 } else { 0.0 }, lx: 90.0, ly: -20.0, t }
+        g.color(ink().with_alpha(0.35)); g.ellipse(x, y + 3.0, 100.0, 20.0)
+        draw_dragon(mut g, b.a, p)
+        if blow > 0.02 {
+            let (mx, my) = p.mouth()
+            draw_breath(mut g, b.f, n.to_u32(), mx, my, mx + p.face * (if people == 1 { 330.0 } else { 170.0 }), my - 80.0, blow, t + i.to_f32(), false)
+            light_breath(mut g, b.a, n.to_u32(), mx, my, mx + p.face * 150.0, my - 50.0, blow, t)
+        }
+    }
+    if age > 1.7 && age < 2.1 { g.color(white().with_alpha(1.0 - (age - 1.7) * 2.5)); g.rect(0.0, 0.0, v.w, v.h) }
+    if now {
+        let k = rk.pop((age - 2.0) * 2.4)
+        g.color(white())
+        rk.put_with(mut g, b.f.sign[n], cx + (if people == 1 { 250.0 } else { 0.0 }), v.h * 0.5 - 236.0, 0.08 * sin(t * 2.0), 2.5 * k, 2.5 * k)
+        rk.words(mut g, l, if n == 1 { "New breath: ice" } else { "New breath: bubbles" }, cx, v.h - 122.0, 50.0 * rk.max(0.05, rk.min(1.0, k)), l.paper, .Middle)
+    }
+    if age > 3.4 { g.color(white()); rk.put_with(mut g, b.f.btn_a, cx, v.h - 52.0 - 5.0 * abs(sin(t * 5.0)), 0.0, 1.3, 1.3) }
+}
+
+// ---------------------------------------------------------------------------------------------- the last party
+
+fn draw_ending(mut g: b2d.Game, v: rk.View, l: rk.Look, b: Book, saved: Saved, s: Show, age: f32, t: f32) needs { b2d.Host } {
+    let (cx, cy) = eye(v)
+    draw_room(mut g, v, b, CLOUD, 1 | saved.have[2], t)
+    let _ = (cx, cy)
+    // All guests sit side by side and sing.
+    v.camera(mut g, 0.0, cy, 1.0, 0.0)
+    for i in 0..8u32 {
+        let x = -412.0 + 118.0 * i.to_f32()
+        let come = rk.pop((age - 0.2 - 0.12 * i.to_f32()) * 2.0)
+        let p = GuestPose { kind: [CRUNCH, LALA, DOZY, GULP, TWINS, PINCH, PEEP, BIT][i.to_u64()], x, y: 306.0 + 200.0 * (1.0 - come) - 13.0 * abs(sin(t * 4.6 + i.to_f32() * 0.8)), size: 0.66, party: true, t, seed: i.to_f32() }
+        g.clip(x - 200.0, -140.0, 400.0, 460.0)
+        draw_guest(mut g, b.a, b.m, p)
+        g.no_clip()
+    }
+    g.color(white())
+    rk.put(mut g, b.rooms[CLOUD].counter, 0.0, 292.0)
+    // The cake, and the dragons who dance around it.
+    let k = rk.pop((age - 1.2) * 1.8)
+    g.color(ink().with_alpha(0.3)); g.ellipse(0.0, 612.0, 150.0, 24.0)
+    g.color(white())
+    rk.put_with(mut g, b.a.food[18], 0.0, 600.0, 0.02 * sin(t * 4.6), 1.12 * k, 1.12 * k * (1.0 + 0.02 * sin(t * 9.2)))
+    for i in 0..2u64 {
+        let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+        let x = side * (262.0 + 26.0 * sin(t * 2.3))
+        g.color(ink().with_alpha(0.3)); g.ellipse(x, 618.0, 78.0, 17.0)
+        draw_dragon(mut g, b.a, Pose { who: i, x, y: 616.0, size: 1.26, face: -side, age: 2, hat: saved.wear[i], dance: t * 2.93, t })
+    }
+    let hop = 13.0 * abs(sin(t * 6.0))
+    g.color(white())
+    for side in [-1.0f32, 1.0] { rk.put_with(mut g, b.q.foot, 420.0 + side * 13.0, 620.0 - hop * 0.7, 0.0, 0.9, 0.9) }
+    rk.put_with(mut g, b.q.soot, 420.0, 616.0 - hop, 0.1 * sin(t * 6.0), 1.1, 1.1)
+    for side in [-1.0f32, 1.0] { rk.put_with(mut g, b.a.eye_glad, 420.0 + side * 11.0, 578.0 - hop, 0.0, 0.66, 0.66) }
+    rk.put_with(mut g, b.q.mouth, 420.0, 596.0 - hop, 0.0, 0.9, 0.9)
+    s.draw_bits(mut g, b.a, b.f, 0.0, 0.0)
+    v.hud(mut g)
+    let z = rk.pop((age - 0.6) * 2.0)
+    if z > 0.0 { rk.words(mut g, l, "The best cooks in the world", v.w * 0.5, v.h * 0.5 - 312.0, 45.0 * rk.min(1.0, z), l.main, .Middle) }
+    if age > 4.0 { g.color(white()); rk.put_with(mut g, b.f.btn_a, v.w * 0.5, v.h - 44.0 - 5.0 * abs(sin(t * 5.0)), 0.0, 1.2, 1.2) }
+}
+fn World.glad(w: World) -> u32 { let n: u32 = 0; for e in w.ends { if e == 1 || e == 3 { n += 1 } }; n }

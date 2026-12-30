@@ -1,0 +1,273 @@
+/// Crabs with scissors, moths, mice, the robin, and the large pompom.
+namespace game
+
+/// Crabs walk to and fro. A thread within their reach is cut after a warning.
+fn World.step_crabs(mut w: World, dt: f32) {
+    for i in 0..w.crabs.len() {
+        let q = w.crabs[i]
+        if abs(q.x - w.c.x) > 1500.0 { continue }
+        let l = w.lands[q.land.to_u64()]
+        q.squash.go(1.0, 300.0, 11.0, dt)
+        q.t += dt
+        match q.state {
+            0 => {
+                q.x += q.face * 74.0 * dt
+                q.step += dt * 9.0
+                if q.x < q.a { q.x = q.a; q.face = 1.0 }
+                if q.x > q.b { q.x = q.b; q.face = -1.0 }
+                if w.thread_at(q.x, l.top(q.x)) is .Some(_) { q.state = 1; q.t = 0.0; w.say(.Snip, q.x, q.y, 0.6) }
+            }
+            1 => {
+                if w.thread_at(q.x, l.top(q.x)) is .Some(y) {
+                    if q.t > 1.15 { q.state = 0; q.t = 0.0; q.squash.v += 6.0; w.say(.Snip, q.x, q.y, 1.0); w.crabs[i] = q; w.cut(q.x, y) }
+                } else if q.t > 0.35 { q.state = 0; q.t = 0.0 }
+            }
+            _ => { if q.t > 6.5 { q.state = 0; q.t = 0.0; q.squash.v += 6.0; w.say(.Flip, q.x, q.y, 0.4) } }
+        }
+        q.y = l.top(q.x)
+        w.crabs[i] = q
+        let p = w.pins[q.pin.to_u64()]
+        p.x = q.x
+        p.y = q.y - 26.0
+        p.on = q.state != 2
+        w.pins[q.pin.to_u64()] = p
+        // The kitten touches it.
+        let c = w.c
+        if c.life != .Play || abs(c.x - q.x) > 50.0 || c.y < q.y - 70.0 || c.y > q.y + 20.0 || c.hang { continue }
+        if c.vy > 90.0 && c.y < q.y - 14.0 {
+            w.c.vy = -800.0
+            w.c.fly = 0.3
+            w.c.jump_v += 5.0
+            w.c.on = .Air
+            w.crabs[i].squash.v -= 9.0
+            if q.state != 2 { w.flip_crab(i) }
+            w.say(.Bump, q.x, q.y, 1.0)
+        } else if q.state != 2 && c.safe <= 0.0 && c.y > q.y - 40.0 {
+            let s = sign(c.x - q.x)
+            w.c.vx = s * 360.0
+            w.c.vy = -430.0
+            w.c.on = .Air
+            w.c.at = -1
+            w.c.hurt = 0.36
+            w.c.safe = 0.9
+            w.say(.Crab, q.x, q.y, 1.0)
+            for _ in 0..9u32 { w.fluff(c.x, c.y - 30.0, 210.0, col(0xFFB25A)) }
+        }
+    }
+}
+/// The height of a thread that a crab at this place can reach.
+fn World.thread_at(w: World, x: f32, y: f32) -> Option<f32> {
+    if w.y.ball != .Hook { return .None }
+    for i in 0..w.y.spans.len() {
+        let (a, b) = (w.y.nodes[i], w.y.nodes[i + 1])
+        if x < rk.min(a.x, b.x) - 26.0 || x > rk.max(a.x, b.x) + 26.0 { continue }
+        let h = w.span_y(i, x)
+        if h > y - 96.0 && h < y + 16.0 { return .Some(h) }
+    }
+    .None
+}
+fn World.flip_crab(mut w: World, i: u64) {
+    w.crabs[i].state = 2
+    w.crabs[i].t = 0.0
+    w.crabs[i].squash.v += 7.0
+    let (x, y) = (w.crabs[i].x, w.crabs[i].y)
+    w.pins[w.crabs[i].pin.to_u64()].on = false
+    w.say(.Flip, x, y, 1.0)
+    for _ in 0..6u32 { w.fluff(x, y - 30.0, 200.0, col(0xFF8A70)) }
+}
+
+/// Moths smell a tight thread, sit on it and eat. They fly away when the kitten or the robin comes near.
+fn World.step_moths(mut w: World, dt: f32) {
+    for i in 0..w.moths.len() {
+        let m = w.moths[i]
+        if abs(m.x - w.c.x) > 1500.0 { continue }
+        m.t += dt
+        let c = w.c
+        let near = hyp(m.x - c.x, m.y - c.y + 30.0) < 74.0 || hyp(m.x - w.bird.x, m.y - w.bird.y) < (if w.bird.person { 80.0 } else { 0.0 }) || (w.y.ball == .Fly && hyp(m.x - w.y.x, m.y - w.y.y) < 60.0)
+        if near && m.state != 3 && w.c.life == .Play {
+            m.state = 3
+            m.t = 0.0
+            let s = sign(m.x - c.x)
+            m.vx = s * 300.0
+            m.vy = -330.0
+            w.say(.Shoo, m.x, m.y, 1.0)
+            for _ in 0..5u32 { w.fluff(m.x, m.y, 120.0, col(0xD9C7FF)) }
+        }
+        let (tx, ty) = (m.hx + sin(m.t * 0.9 + m.seed) * 70.0, m.hy + sin(m.t * 1.7 + m.seed * 2.0) * 34.0)
+        match m.state {
+            0 => {
+                m.vx += ((tx - m.x) * 3.0 - m.vx * 2.4) * dt
+                m.vy += ((ty - m.y) * 3.0 - m.vy * 2.4) * dt
+                // Is there a thread that it likes?
+                if m.t > 1.2 && w.y.ball == .Hook {
+                    for s in 0..w.y.spans.len() {
+                        let (a, b) = (w.y.nodes[s], w.y.nodes[s + 1])
+                        let k = 0.35 + 0.3 * luck(m.seed + m.t)
+                        let x = rk.mix(a.x, b.x, k)
+                        if w.y.spans[s].tight >= 1.0 && hyp(x - m.hx, w.span_y(s, x) - m.hy) < 520.0 && m.state == 0 { m.state = 1; m.span = s.to_i32(); m.k = k; m.t = 0.0; w.say(.Moth, m.x, m.y, 0.7) }
+                    }
+                }
+            }
+            1 | 2 => {
+                if m.span.to_u64() >= w.y.spans.len() { m.state = 0; m.t = 0.0; m.span = -1; w.moths[i] = m; continue }
+                let s = m.span.to_u64()
+                let (a, b) = (w.y.nodes[s], w.y.nodes[s + 1])
+                let x = rk.mix(a.x, b.x, m.k)
+                let y = w.span_y(s, x) - 10.0
+                if m.state == 1 {
+                    m.vx += ((x - m.x) * 9.0 - m.vx * 4.0) * dt
+                    m.vy += ((y - m.y) * 9.0 + sin(m.t * 11.0) * 160.0 - m.vy * 4.0) * dt
+                    if hyp(x - m.x, y - m.y) < 22.0 { m.state = 2; m.t = 0.0 }
+                } else {
+                    m.x = x
+                    m.y = y
+                    m.vx = 0.0
+                    m.vy = 0.0
+                    w.y.spans[s].eaten += dt / 4.2
+                    w.y.spans[s].eat_at = m.k
+                    if (m.t * 5.0).to_u32() != ((m.t - dt) * 5.0).to_u32() { w.fluff(x, y + 8.0, 60.0, w.thread_color()); w.say(.Moth, x, y, 0.3) }
+                    if w.y.spans[s].eaten >= 1.0 { w.moths[i] = m; w.cut(x, y); m.state = 0; m.t = 0.0 }
+                }
+            }
+            _ => {
+                let q = std.f32.exp(-1.4 * dt)
+                m.vx *= q
+                m.vy *= q
+                m.vx += sin(m.t * 13.0) * 500.0 * dt
+                if m.t > 3.4 { m.state = 0; m.t = 0.0 }
+            }
+        }
+        m.x += m.vx * dt
+        m.y += m.vy * dt
+        w.moths[i] = m
+    }
+}
+
+/// Mice run to and fro and stop to look. The ball catches them.
+fn World.step_mice(mut w: World, dt: f32) {
+    for i in 0..w.mice.len() {
+        let m = w.mice[i]
+        if m.state == 3 || abs(m.x - w.c.x) > 1500.0 { continue }
+        m.t += dt
+        let near = hyp(m.x - w.c.x, m.y - w.c.y) < 330.0
+        match m.state {
+            0 => {
+                if m.wait > 0.0 { m.wait -= dt } else {
+                    let v = (if near { 175.0 } else { 105.0 }) / rk.max(1.0, m.size * 0.8)
+                    m.x += m.face * v * dt
+                    m.step += dt * v * 0.12
+                    if m.x < m.a { m.x = m.a; m.face = 1.0; m.wait = 0.9 }
+                    if m.x > m.b { m.x = m.b; m.face = -1.0; m.wait = 0.9 }
+                }
+            }
+            1 => { m.step += dt * 26.0; if m.t > 0.55 { m.state = 2; m.t = 0.0; m.face = sign(m.x - w.c.x); w.say(.Squeak, m.x, m.y, 0.8) } }
+            _ => { m.x += m.face * 420.0 * dt; m.step += dt * 40.0; m.y -= 0.0; if m.t > 1.5 { m.state = 3 } }
+        }
+        if w.below(m.x, m.y - 60.0) is .Some(f) { m.y = near_to(m.y, f.y, 500.0 * dt) } else { m.y += 500.0 * dt }
+        w.mice[i] = m
+        let p = w.pins[m.pin.to_u64()]
+        p.x = m.x
+        p.y = m.y - 20.0 * m.size
+        p.on = m.state == 0
+        w.pins[m.pin.to_u64()] = p
+    }
+}
+fn World.catch_mouse(mut w: World, i: u64) {
+    if w.mice[i].state != 0 { return }
+    w.mice[i].state = 1
+    w.mice[i].t = 0.0
+    let m = w.mice[i]
+    w.pins[m.pin.to_u64()].on = false
+    w.say(.Squeak, m.x, m.y, 1.0)
+    w.say(.Gift, m.x, m.y, 1.0)
+    for _ in 0..10u32 { w.spark(m.x, m.y - 20.0, 260.0, col(0xFFE27A)) }
+    if m.gift >= 0 { w.lands[m.gift.to_u64()].phase = 1.0; w.say(.Open, m.x, m.y, 1.0) } else {
+        for k in 0..6u32 { w.beads.push(Bead { x: m.x - 75.0 + k.to_f32() * 30.0, y: m.y - 74.0 - 26.0 * sin(k.to_f32() * 0.63), got: false, t: k.to_f32() }) }
+    }
+}
+
+/// The large pompom rolls behind him. It is slow when it is near.
+fn World.step_pom(mut w: World, dt: f32) {
+    // Doors that open by themselves, after a mouse or with all stars.
+    for i in 0..w.lands.len() { if w.lands[i].how == .Pull && w.lands[i].phase > 0.5 { w.lands[i].k = rk.min(1.0, w.lands[i].k + dt / 1.1) } }
+    if w.l.star_door >= 0 && w.stars_on >= w.l.stars && w.lands[w.l.star_door.to_u64()].phase < 0.5 { w.lands[w.l.star_door.to_u64()].phase = 1.0; w.say(.Open, w.c.x, w.c.y, 1.0) }
+    if !w.pom.on { return }
+    let p = w.pom
+    let far = w.c.x - p.x
+    if p.sleeps { if far > 420.0 { p.sleeps = false; w.say(.Roll, p.x, p.y, 1.0) } else { w.pom = p; if w.below(p.x, -9000.0) is .Some(f) { w.pom.y = f.y - p.r }; return } }
+    if w.c.life == .Play && p.x < w.l.roll_end {
+        let v = rk.clamp(228.0 + (far - 430.0) * 0.55, 150.0, 520.0)
+        p.x += v * dt
+        p.turn += v * dt / p.r
+        w.say_often(.Roll, p.x, p.y, 0.4)
+        if hyp(w.c.x - p.x, w.c.y - 30.0 - p.y) < p.r + 4.0 && w.c.safe <= 0.0 { p.got = true }
+    }
+    // It rolls over the gaps as if they were not there.
+    let to: f32 = p.y
+    if w.below(p.x + 40.0, p.y - 400.0) is .Some(f) { to = f.y - p.r }
+    p.y += rk.clamp((to - p.y) * rk.ease(7.0, dt), -900.0 * dt, 900.0 * dt)
+    let got = p.got
+    w.pom = p
+    if got { w.pom.got = false; w.lose(.Roll); for _ in 0..12u32 { w.fluff(w.c.x, w.c.y - 30.0, 260.0, col(0xFFFFFF)) } }
+}
+
+/// The robin: it flies behind the kitten, carries it home after a fall, or a second player flies it.
+fn World.step_bird(mut w: World, k: rk.Hand, dt: f32) {
+    let b = w.bird
+    let c = w.c
+    b.t += dt
+    b.person = w.two
+    b.sing = rk.max(0.0, b.sing - dt)
+    if b.carry == 1 {
+        b.vx = (c.x - b.x) / rk.max(0.001, dt)
+        b.x = c.x
+        b.y = c.y - 92.0
+        b.face = c.face
+        b.flap += dt * 30.0
+        w.bird = b
+        return
+    }
+    if b.person && c.life == .Play {
+        let v: f32 = if b.carry == 2 { 270.0 } else { 520.0 }
+        b.vx += (k.x * v - b.vx) * rk.ease(8.0, dt)
+        b.vy += (k.y * v - b.vy) * rk.ease(8.0, dt)
+        b.x += b.vx * dt
+        b.y += b.vy * dt
+        if abs(b.vx) > 40.0 { b.face = sign(b.vx) }
+        b.x = rk.clamp(b.x, w.cx - w.vw * 0.5 + 40.0, w.cx + w.vw * 0.5 - 40.0)
+        b.y = rk.clamp(b.y, w.cy - w.vh * 0.5 + 40.0, w.cy + w.vh * 0.5 - 60.0)
+        b.flap += dt * (if b.carry == 2 { 30.0 } else { 17.0 })
+        if k.b_hit { b.sing = 0.5; w.say(.Bird, b.x, b.y, 0.6) }
+        if b.carry == 2 {
+            // It holds him for a moment. Then it must rest.
+            b.tired += dt / 2.3
+            w.c.x += (b.x - w.c.x) * rk.ease(20.0, dt)
+            w.c.y = rk.min(w.c.y + 400.0 * dt, b.y + 90.0)
+            if w.c.y > b.y + 92.0 { w.c.y = b.y + 92.0 }
+            let (nx, _) = w.walls(w.c.x, w.c.y, w.c.x)
+            w.c.x = nx
+            w.c.vy = 0.0
+            w.c.vx = b.vx
+            w.c.on = .Air
+            w.c.at = -1
+            if !k.a || b.tired >= 1.0 { b.carry = 0; w.c.vx = b.vx; w.c.vy = rk.min(0.0, b.vy); w.say(.Bird, b.x, b.y, 0.4) }
+        } else {
+            b.tired = rk.max(0.0, b.tired - dt / 2.6)
+            if k.a && b.tired < 0.35 && !c.hang && hyp(b.x - c.x, b.y - c.y + 80.0) < 96.0 { b.carry = 2; w.say(.Bird, b.x, b.y, 1.0) }
+        }
+        w.bird = b
+        return
+    }
+    b.carry = 0
+    // Alone: it flies behind him, and rests near a bell that he has not found.
+    let (tx, ty) = (c.x - c.face * 170.0, c.y - 200.0 + 14.0 * sin(b.t * 1.7))
+    for q in w.bells { if !q.got && hyp(q.x - c.x, q.y - c.y) < 520.0 { tx = rk.mix(c.x, q.x, 0.45); ty = rk.mix(c.y - 150.0, q.y - 60.0, 0.45); if b.wait <= 0.0 { b.wait = 5.0; b.sing = 0.7; w.say(.Bird, b.x, b.y, 0.35) } } }
+    b.wait = rk.max(0.0, b.wait - dt)
+    b.vx += ((tx - b.x) * 7.0 - b.vx * 4.6) * dt
+    b.vy += ((ty - b.y) * 7.0 - b.vy * 4.6) * dt
+    b.x += b.vx * dt
+    b.y += b.vy * dt
+    if abs(b.vx) > 30.0 { b.face = sign(b.vx) }
+    b.flap += dt * (12.0 + rk.min(14.0, hyp(b.vx, b.vy) * 0.04))
+    w.bird = b
+}

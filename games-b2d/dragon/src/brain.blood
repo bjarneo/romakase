@@ -1,0 +1,224 @@
+/// Who knows what to do next. The arrows for a child, the computer dragons and the tests all ask here.
+namespace game
+
+const G_NOTHING: u32 = 0
+const G_ACT: u32 = 1
+const G_BREATHE: u32 = 2
+
+/// What a dragon does next: a place, and the button there. `dish` is what it works for.
+@derive(Copy)
+struct Goal {
+    what: u32 = G_NOTHING
+    at: u32 = NONE
+    dish: u32 = NONE
+}
+
+/// The dishes that somebody waits for, the most hungry guest first. It writes at most eight into the list.
+fn World.wishes(w: World) -> Vec<u32> {
+    let list: Vec<u32> = []
+    if w.giant.on {
+        if w.giant.state == .Eat { for q in w.giant.want { if q != NONE { list.push(q) } } }
+        if w.giant.state == .Ask { list.push(w.day.big) }
+        return list
+    }
+    let used: [bool; 3] = [false, false, false]
+    for _ in 0..3u32 {
+        let best: u64 = 9
+        let least: f32 = 9.0
+        for k in 0..3u64 {
+            let o = w.guests[k]
+            if o.on && !used[k] && (o.state == .Wait || o.state == .Come) && o.patience < least { least = o.patience; best = k }
+        }
+        if best > 2 { break }
+        used[best] = true
+        let o = w.guests[best]
+        for i in 0..o.n { if !o.got[i] { list.push(o.wants[i]) } }
+    }
+    list
+}
+/// Which place has this thing.
+fn World.crate_of(w: World, thing: u32) -> u32 {
+    for i in 0..w.st.len() { if w.st[i].kind == CRATE && w.st[i].what == thing { return i.to_u32() } }
+    NONE
+}
+fn World.seat_for(w: World, dish: u32, x: f32) -> u32 {
+    if w.giant.on { for i in 0..3u64 { if w.giant.want[i] == dish { return SEAT + i.to_u32() } }; return NONE }
+    let best = NONE
+    let least: f32 = 9999.0
+    for k in 0..w.day.seats {
+        let o = w.guests[k]
+        let far = std.f32.abs(seat_x(w.day.seats, k) - x) + o.patience * 900.0
+        if o.wants_dish(dish) && far < least { least = far; best = SEAT + k.to_u32() }
+    }
+    best
+}
+
+fn World.think(w: World, i: u64) -> Goal {
+    let d = w.d[i]
+    let mate = if w.people > 1 { w.d[1 - i] } else { Dragon {} }
+    let pet = w.pet_id()
+    if d.dish != NONE {
+        if done(d.p) == .Burnt { return Goal { what: G_ACT, at: pet } }
+        let seat = w.seat_for(d.dish, d.x)
+        if seat != NONE { return Goal { what: G_ACT, at: seat, dish: d.dish } }
+        // Nobody wants it now: put it in an empty pan, or give it to the pet.
+        for m in w.menu { if m == d.dish { for k in 0..w.st.len() { let s = w.st[k]; if s.pan() && s.on && s.kind != BIG && s.n == 0 && w.cooks(s, d.dish) { return Goal { what: G_ACT, at: k.to_u32() } } } } }
+        return Goal { what: G_ACT, at: pet }
+    }
+    // The dishes that are still open, without those that are on the way.
+    let open = w.wishes()
+    if mate.on && mate.dish != NONE { drop_one(mut open, mate.dish) }
+    let taken: [bool; 16] = [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]
+    let plan: Vec<(u32, u32)> = []
+    // First the pans that already have a complete dish.
+    for k in 0..w.st.len() {
+        let s = w.st[k]
+        if !s.pan() || !s.on || s.dish == NONE || s.p >= 1.0 { continue }
+        let wide = false
+        // Bread alone is toast, but perhaps somebody wants more with it.
+        if s.p < GOOD_AT { for q in open { if q != s.dish && w.cooks(s, q) && s.leads(q) && !holds_dish(open, s.dish) { wide = true } } }
+        if wide { continue }
+        if holds_dish(open, s.dish) { drop_one(mut open, s.dish); taken[k] = true; plan.push((k.to_u32(), s.dish)) }
+    }
+    // Then the pans that have a part of one.
+    for k in 0..w.st.len() {
+        let s = w.st[k]
+        if taken[k] || !s.pan() || !s.on || s.n == 0 || s.p >= GOOD_AT { continue }
+        for q in open.clone() { if w.cooks(s, q) && s.leads(q) { drop_one(mut open, q); taken[k] = true; plan.push((k.to_u32(), q)); break } }
+    }
+    // Then the empty ones.
+    for q in open.clone() {
+        for k in 0..w.st.len() {
+            let s = w.st[k]
+            if taken[k] || !s.pan() || !s.on || s.n > 0 || !w.cooks(s, q) { continue }
+            taken[k] = true
+            plan.push((k.to_u32(), q))
+            break
+        }
+    }
+    if d.hold != NONE {
+        let best = Goal {}
+        let least: f32 = 99999.0
+        for (k, q) in plan {
+            let s = w.st[k.to_u64()]
+            if !DISHES[q.to_u64()].has(d.hold) || s.holds(d.hold) || !w.fits(s, d.hold) { continue }
+            if mate.on && mate.hold == d.hold && mate.goal.at == k { continue }
+            let far = w.far(d, k)
+            if far < least { least = far; best = Goal { what: G_ACT, at: k, dish: q } }
+        }
+        if best.what != G_NOTHING { return best }
+        return Goal { what: G_ACT, at: w.crate_of(d.hold) }
+    }
+    // Food that is ready, then food that needs breath, in the order of the wishes.
+    for k in 0..w.st.len() {
+        let s = w.st[k]
+        if !s.pan() || !s.on || s.dish == NONE || mate.on && mate.goal.at == k.to_u32() && s.kind != BIG { continue }
+        if s.p >= 1.0 { return Goal { what: G_ACT, at: k.to_u32() } }
+        if s.p >= PERFECT_AT && s.kind != BIG && taken[k] { return Goal { what: G_ACT, at: k.to_u32(), dish: s.dish } }
+    }
+    for (k, q) in plan {
+        let s = w.st[k.to_u64()]
+        if s.dish != q || s.kind == BIG && s.p >= 0.89 { continue }
+        if mate.on && mate.goal.at == k && s.kind != BIG { continue }
+        return Goal { what: G_BREATHE, at: k, dish: q }
+    }
+    if w.giant.on && w.giant.dirt > 0.0 { return Goal { what: G_BREATHE, at: SEAT + 1 } }
+    for k in 0..w.day.seats { if w.dirt[k] > 0.0 && !(mate.on && mate.goal.at == SEAT + k.to_u32()) { return Goal { what: G_BREATHE, at: SEAT + k.to_u32() } } }
+    // The next thing for a pan.
+    for (k, q) in plan {
+        let s = w.st[k.to_u64()]
+        let r = DISHES[q.to_u64()]
+        for j in 0..r.n {
+            let thing = r.needs[j]
+            if s.holds(thing) || mate.on && (mate.hold == thing || mate.goal.dish == q && w.crate_of(thing) == mate.goal.at) { continue }
+            return Goal { what: G_ACT, at: w.crate_of(thing), dish: q }
+        }
+    }
+    // A pan with things that nobody wants: take them out again.
+    for k in 0..w.st.len() {
+        let s = w.st[k]
+        if !s.pan() || !s.on || s.kind == BIG || taken[k] || s.n == 0 || w.wishes().len() == 0 || s.dish != NONE && s.p < GOOD_AT { continue }
+        if mate.on && mate.goal.at == k.to_u32() { continue }
+        if s.dish != NONE && holds_dish(w.menu, s.dish) && plan.len() >= w.wishes().len() { continue }
+        return Goal { what: G_ACT, at: k.to_u32() }
+    }
+    Goal {}
+}
+fn drop_one(mut list: Vec<u32>, q: u32) {
+    for i in 0..list.len() {
+        if list[i] == q {
+            for k in i..list.len() - 1 { list[k] = list[k + 1] }
+            let _ = list.pop() catch { _ => 0 }
+            return
+        }
+    }
+}
+fn holds_dish(list: Vec<u32>, q: u32) -> bool {
+    for p in list { if p == q { return true } }
+    false
+}
+fn World.pet_id(w: World) -> u32 {
+    for i in 0..w.st.len() { if w.st[i].kind == PET { return i.to_u32() } }
+    0
+}
+
+/// A computer dragon presses the buttons as a person does: eight directions, and time to look.
+/// `skill` is 1 for one that is quick, and 0 for a small child.
+fn World.drive(mut w: World, i: u64, was: rk.Hand, skill: f32, dt: f32) -> rk.Hand {
+    let h = rk.Hand {}
+    let d = w.d[i]
+    d.rest -= dt
+    if d.rest > 0.0 { w.d[i] = d; return h }
+    let goal = w.think(i)
+    // Breath goes on until the food is perfect. A child stops a little too early or too late.
+    if was.b && goal.at == d.goal.at && goal.what == G_BREATHE { h.b = true }
+    if was.b && goal.what != G_BREATHE && skill < 0.5 {
+        // A child looks at the flames and not at the ring.
+        if d.late <= 0.0 { d.late = w.dice.range(0.02, 1.3) }
+        d.late -= dt
+        if d.late > 0.0 { h.b = true; w.d[i] = d; return h }
+        d.late = 0.0
+    }
+    if was.b && goal.what != G_BREATHE { d.rest = rk.mix(0.55, 0.12, skill); d.goal = goal; w.d[i] = d; h.b = w.dice.range(0.0, 1.0) > 0.5 + skill * 0.5; return h }
+    d.goal = goal
+    let (tx, ty): (f32, f32) = (0.0, 560.0)
+    if goal.what != G_NOTHING { let (x, y) = w.point(goal.at); tx = x; ty = y } else if w.people > 1 { tx = if i == 0 { -110.0 } else { 110.0 } }
+    let far = if goal.what == G_NOTHING { std.f32.hypot(tx - d.x, ty - d.y) } else { w.far(d, goal.at) }
+    if skill < 0.5 {
+        d.stray -= dt
+        if d.stray < -5.0 { if w.dice.range(0.0, 1.0) < 0.5 { d.stray = w.dice.range(0.5, 2.0); d.stray_x = w.dice.range(-380.0, 380.0); d.stray_y = w.dice.range(390.0, 610.0) } else { d.stray = 0.0 } }
+        if d.stray > 0.0 && !h.b { tx = d.stray_x; ty = d.stray_y; far = 999.0 }
+    }
+    let there = if goal.what == G_NOTHING { far < 40.0 } else if goal.what == G_ACT { d.mark == goal.at && far < 70.0 } else { far < 120.0 }
+    if there {
+        if goal.what == G_ACT && !was.a { h.a = true; d.rest = rk.mix(0.9, 0.08, skill) }
+        if goal.what == G_BREATHE { h.b = true }
+    } else if !h.b {
+        // Pans in the way: go around them.
+        let (dx, dy) = (tx - d.x, ty - d.y)
+        let l = rk.max(1.0, std.f32.hypot(dx, dy))
+        dx /= l
+        dy /= l
+        let (px, py) = (dx, dy)
+        for s in w.st {
+            if !s.on || !s.pan() || std.f32.abs(s.x) > 300.0 { continue }
+            if goal.what != G_NOTHING && goal.at < SEAT && w.st[goal.at.to_u64()].x == s.x && w.st[goal.at.to_u64()].y == s.y { continue }
+            let (ex, ey) = (s.x - d.x, s.y - d.y)
+            let along = ex * px + ey * py
+            if along < -10.0 || along > rk.min(l, 200.0) { continue }
+            let side = ex * py - ey * px
+            let wide: f32 = if s.kind == BIG { 150.0 } else { 104.0 }
+            if std.f32.abs(side) > wide { continue }
+            let k: f32 = if side > 0.0 { 1.0 } else { -1.0 }
+            let hard = 0.7 + 1.6 * (1.0 - std.f32.abs(side) / wide)
+            dx += -py * k * hard
+            dy += px * k * hard
+        }
+        let a = std.f32.floor(std.f32.atan2(dy, dx) / 0.7854 + 0.5) * 0.7854
+        let (sn, cs) = std.f32.sin_cos(a)
+        h.x = cs
+        h.y = sn
+    }
+    w.d[i] = d
+    h
+}

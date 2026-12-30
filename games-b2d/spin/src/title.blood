@@ -1,0 +1,105 @@
+/// The title: the game plays itself in the drum, and the logo spins.
+namespace game
+
+/// The computer plays the rooms one after the other.
+struct Demo { level: u64, w: World, pilot: Pilot, left: f32, age: f32 }
+fn Demo.new(levels: Vec<Level>, ways: Vec<str>, level: u64) -> Demo {
+    let w = World.new(levels[level])
+    Demo { level, pilot: Pilot.new(w, ways[level], 3, levels[level].pause()), w, left: 0.0, age: 0.0 }
+}
+/// One picture of the demo. Returns false when the room is over.
+fn Demo.update(mut d: Demo, dt: f32, mut show: Show) -> bool {
+    d.left += rk.min(0.05, dt)
+    d.age += dt
+    while d.left >= DT * 0.98 {
+        d.left = rk.max(0.0, d.left - DT)
+        let hand = d.pilot.hand(d.w)
+        d.w.step(hand)
+        for e in d.w.evs { show.event(e, d.w) }
+        d.w.evs.clear()
+        show.update(DT, d.w, hand)
+    }
+    !(d.w.won && d.w.won_age > 1.6 || d.age > 70.0 || d.pilot.idle > 3.0)
+}
+
+struct Title { demo: Demo, menu: rk.Menu, age: f32 }
+fn Title.new(levels: Vec<Level>, ways: Vec<str>, level: u64) -> Title { Title { demo: Demo.new(levels, ways, level), menu: rk.Menu.new(), age: 0.0 } }
+/// Whether there is room for the logo beside the drum.
+fn is_wide(v: rk.View) -> bool { v.w > v.h * 1.5 }
+/// How far the drum lies beside the middle of the screen.
+fn title_off(v: rk.View) -> (f32, f32) { if is_wide(v) { (v.w * 0.5 - 380.0, 0.0) } else { (0.0, 112.0 * rk.min(v.w, v.h) / 720.0) } }
+fn title_spot(v: rk.View, i: u64) -> (f32, f32) {
+    if is_wide(v) { ((v.w - 760.0) * 0.5 + 18.0, 436.0 + i.to_f32() * 80.0) } else { (v.w * 0.5 + (i.to_f32() - 1.0) * 300.0, v.h - 58.0) }
+}
+const TITLE_LINES: [str; 3] = ["Play", "Map", "Socks"]
+fn Title.update(mut t: Title, mut g: b2d.Game, h: rk.Hand, mut snd: Sounds) -> Option<u64> needs { b2d.Host } {
+    t.age += g.dt()
+    let v = rk.View.of(g)
+    // Both directions work, because the menu lies down on a narrow screen.
+    let by = if h.step_y != 0 { h.step_y } else { h.step_x }
+    if by != 0 { snd.tick(mut g) }
+    let chosen = t.menu.update(g, rk.Hand { step_y: by, ..h }, 3)
+    if g.mouse_pressed(.Left) && t.age > 0.3 {
+        let p = g.mouse()
+        for i in 0..3u64 { let (x, y) = title_spot(v, i); if abs(p.x / v.s - x) < 135.0 && abs(p.y / v.s - y) < 38.0 { t.menu.at = i; chosen = .Some(i) } }
+    }
+    if chosen is .Some(_) { snd.ok(mut g) }
+    chosen
+}
+fn Title.draw(t: Title, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, save: Save) needs { b2d.Host } {
+    v.hud(mut g)
+    let time = t.age
+    let wide = is_wide(v)
+    let z = rk.min(v.w, v.h) / 720.0
+    // The letters come one after the other, and from time to time each of them turns one time.
+    let step: [f32; 9] = [118.0, 112.0, 74.0, 0.0, 112.0, 106.0, 112.0, 98.0, 0.0]
+    if wide {
+        let mid = (v.w - 760.0) * 0.5 + 14.0
+        logo_row(mut g, a, 0, 4, mid - 158.0, 118.0, 1.02, step, time)
+        logo_row(mut g, a, 4, 9, mid - 192.0, 282.0, 0.9, step, time)
+    } else {
+        let k = (v.w - 36.0) / 1010.0
+        let x = 18.0 + 66.0 * k
+        logo_row(mut g, a, 0, 4, x, 80.0 * z, k, step, time)
+        logo_row(mut g, a, 4, 9, x + 452.0 * k, 80.0 * z, k, step, time)
+    }
+    // Soap bubbles go up in front of all.
+    for i in 0..9u32 {
+        let q = std.f32.fract(time * (0.05 + 0.012 * (i % 4).to_f32()) + i.to_f32() * 0.37)
+        let x = std.f32.fract(i.to_f32() * 0.618) * v.w * (if wide { 0.42 } else { 1.0 }) + sin(time + i.to_f32() * 2.0) * 20.0
+        let size = 0.22 + 0.3 * std.f32.fract(i.to_f32() * 0.37)
+        g.color(paper())
+        rk.put_with(mut g, a.bubble, x, v.h + 60.0 - q * (v.h + 120.0), 0.0, size, size)
+    }
+    for i in 0..3u64 { let (x, y) = title_spot(v, i); label(mut g, l, TITLE_LINES[i], x, y, 250.0, t.menu.at == i, rk.pop(rk.clamp((time - 0.5 - i.to_f32() * 0.1) * 3.0, 0.0, 1.0)), time) }
+    if wide {
+        // Two socks stand beside the menu.
+        let (x, y) = title_spot(v, t.menu.at)
+        let who = save.who
+        let p = Pose { mood: .Glad, lean: sin(time * 5.0) * 0.1, ay: -0.3, by: -0.1, ax: 0.3 }
+        draw_sock(mut g, a.sock, who, p, x - 186.0, y + 40.0 - abs(sin(time * 5.0)) * 10.0, 84.0, 1.0, 0.0)
+    }
+    let pairs = save.pairs()
+    if pairs > 0 && wide {
+        g.color(col(0x1D1420))
+        g.round_rect(v.w - 188.0, 12.0, 174.0, 64.0, 32.0)
+        g.color(col(0x4A3A66))
+        g.round_rect(v.w - 183.0, 17.0, 164.0, 54.0, 27.0)
+        g.color(paper())
+        rk.put_with(mut g, a.star, v.w - 150.0, 44.0, 0.0, 0.8, 0.8)
+        rk.words(mut g, l, "${save.stars()}", v.w - 118.0, 44.0, 38.0, paper(), .Left)
+    }
+}
+fn logo_row(mut g: b2d.Game, a: Art, from: u64, to: u64, x: f32, y: f32, k: f32, step: [f32; 9], time: f32) needs { b2d.Host } {
+    let at = x
+    g.color(paper())
+    for i in from..to {
+        let f = i.to_f32()
+        let come = rk.pop(rk.clamp((time - f * 0.07) * 2.6, 0.0, 1.0))
+        let c = std.f32.fract(time / 7.0) * 7.0 - 3.0 - f * 0.12
+        let spin = rk.smooth(c / 0.7) * PI * 2.0
+        rk.put_with(mut g, a.logo[i], at, y + sin(time * 2.4 + f * 0.7) * 5.0 * k, (if c > 0.0 && c < 0.7 { spin } else { 0.0 }) + sin(time * 1.7 + f) * 0.05, k * come, k * come)
+        // The letters are wider or narrower, so each pair has its own distance.
+        at += step[i] * k
+    }
+}

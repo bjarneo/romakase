@@ -1,0 +1,193 @@
+/// The picture of a room: what the world does becomes movement, faces and small flying things.
+namespace game
+
+/// A tuft of foam on the floor. It pops up after a turn.
+@derive(Copy)
+struct Suds { x: f32, y: f32, size: f32, wait: f32, k: f32, two: bool }
+struct Show {
+    drum: Drum
+    wall: Wall
+    dark: b2d.Canvas
+    view: rk.View
+    place: u32
+    /// How the room is turned in the picture, beside the quarter turns that the world knows.
+    extra: f32
+    wobble: Spring
+    hero: Doll
+    friend: Doll
+    cat: Cat
+    mons: [Monster; 2]
+    bits: Bits
+    suds: Vec<Suds>
+    shake: rk.Shake
+    coin_pop: f32
+    time: f32
+    gear: f32
+    hx: f32
+    hy: f32
+    /// How strong the arrows show where the drum can turn.
+    ask: f32
+    quake: f32
+    /// The drum can lie beside the middle of the screen, for the title.
+    off_x: f32
+    off_y: f32
+}
+fn Show.new(mut g: b2d.Game, v: rk.View) -> Show needs { b2d.Host } {
+    let z = rk.min(v.w, v.h) / 720.0
+    let zero = Spring { x: 0.0, v: 0.0 }
+    Show {
+        drum: Drum.new(mut g, 704.0 * z * v.s), wall: Wall.new(mut g, v), dark: g.make_canvas(96, 96), view: v, place: 0, extra: 0.0, wobble: zero, hero: Doll.new(0), friend: Doll.new(1), cat: Cat.new()
+        mons: [Monster.new(0), Monster.new(1)], bits: Bits.new(), suds: [], shake: rk.Shake.new(), coin_pop: 0.0, time: 0.0, gear: 0.0, hx: 0.0, hy: 0.0, ask: 0.0, quake: 0.0, off_x: 0.0, off_y: 0.0
+    }
+}
+/// The window has another size now.
+fn Show.resize(mut s: Show, mut g: b2d.Game, v: rk.View) needs { b2d.Host } {
+    s.view = v
+    s.drum = Drum.new(mut g, 704.0 * rk.min(v.w, v.h) / 720.0 * v.s)
+    s.wall = Wall.new(mut g, v)
+}
+/// Get ready for a room.
+fn Show.start(mut s: Show, mut g: b2d.Game, a: Art, w: World, level: u64, place: u32, who: u64, off_x: f32, off_y: f32) needs { b2d.Host } {
+    let z = rk.min(s.view.w, s.view.h) / 720.0
+    if !s.wall.made || s.wall.place != place || s.off_x != off_x || s.off_y != off_y { s.wall.paint(mut g, a, place, z, off_x, off_y) }
+    s.off_x = off_x
+    s.off_y = off_y
+    s.place = place
+    s.drum.paint(mut g, a, w, place, level.to_i32() * 3 + 5)
+    s.extra = 0.0
+    s.hero = Doll.new(who)
+    s.friend = Doll.new(level + 1)
+    s.bits.all.clear()
+    s.suds.clear()
+    s.new_suds(w)
+    s.mons = [Monster.new(level % 3), Monster.new((level + 1) % 3)]
+    s.hx = w.h.x
+    s.hy = w.h.y
+}
+/// New foam on every floor.
+fn Show.new_suds(mut s: Show, w: World) {
+    s.suds.clear()
+    for y in 1..w.n - 1 { for x in 1..w.n - 1 {
+        let q = luck(x + w.turns.to_i32() * 3, y, 17)
+        if w.at(x, y) != AIR || w.at(x, y + 1) == AIR || q > 0.46 || s.suds.len() > 26 { continue }
+        let (fx, fy) = (x.to_f32() + 0.2 + q * 1.3, y.to_f32() + 1.02)
+        if w.wet && w.surface(fx, y.to_f32() + 0.5) < 90.0 { continue }
+        s.suds.push(Suds { x: fx, y: fy, size: 0.75 + q, wait: 0.06 + q * 0.5, k: 0.0, two: q > 0.25 })
+    } }
+}
+
+/// One step of time for the picture. The world has made its own step before.
+fn Show.update(mut s: Show, dt: f32, w: World, hand: rk.Hand) {
+    s.time += dt
+    s.gear += dt * (if w.turning > 0.0 { 9.0 } else { 1.2 + s.quake * 6.0 })
+    s.quake = rk.max(0.0, s.quake - dt * 0.8)
+    let n = w.n.to_f32()
+    let h = w.h
+    s.wobble.go(0.0, 420.0, 13.0, dt)
+    if w.turning > 0.0 { s.extra = -w.way.to_f32() * (1.0 - turn_curve(1.0 - w.turning / TURN)) * PI * 0.5 } else { s.extra = 0.0 }
+    s.ask += ((if hand.b && w.hand { 1.0 } else { 0.0 }) - s.ask) * rk.ease(14.0, dt)
+    let (vx, vy): (f32, f32) = if w.turning > 0.0 || dt <= 0.0 { (0.0, 0.0) } else { ((h.x - s.hx) / dt, (h.y - s.hy) / dt) }
+    s.hx = h.x
+    s.hy = h.y
+    // The sock looks where it goes, or at the partner that it looks for.
+    let (tx, ty) = if w.found { (w.exit.x - h.x, w.exit.y - h.y) } else { (w.friend.x - h.x, w.friend.y - h.y) }
+    let long = rk.max(1.0, far(tx, ty))
+    let still = abs(vx) < 0.5 && abs(vy) < 0.5
+    let ground = h.ground || h.mode == .Hang || h.mode == .Ride
+    s.hero.update(dt, rk.clamp(vx, -9.0, 9.0), rk.clamp(vy, -14.0, 14.0), ground, h.face, if still { tx / long * h.face } else { 0.8 }, if still { ty / long } else { rk.clamp(vy * 0.1, -0.8, 0.8) })
+    if w.turning > 0.0 { s.hero.dizzy = 0.0; s.hero.scare = 0.1 }
+    if h.pushes { s.hero.lean.v += 9.0 * dt }
+    let f = s.friend_at(w)
+    let old = s.friend
+    let (fx, fy): (f32, f32) = if w.found && w.turning <= 0.0 && dt > 0.0 && old.was_x != 0.0 { ((f.x - old.was_x) / dt, (f.y - old.was_y) / dt) } else { (0.0, 0.0) }
+    let side = if w.found { if abs(fx) > 0.4 { sign(fx) } else { old.face } } else { sign(h.x - f.x) }
+    s.friend.update(dt, rk.clamp(fx, -9.0, 9.0), rk.clamp(fy, -12.0, 12.0), !w.found || abs(fy) < 0.6, if side == 0.0 { 1.0 } else { sign(side) }, (h.x - f.x) * sign(side), h.y - f.y)
+    s.friend.was_x = f.x
+    s.friend.was_y = f.y
+    if !w.found && far(h.x - f.x, h.y - f.y) < 2.6 { s.friend.glad = 0.2 }
+    s.cat.update(dt, (h.x / n - 0.5) * 2.0, (h.y / n - 0.5) * 2.0, s.extra, !still || w.turning > 0.0)
+    for i in 0..2u64 { s.mons[i].update(dt) }
+    s.bits.update(dt)
+    s.coin_pop = rk.max(0.0, s.coin_pop - dt * 3.0)
+    for i in 0..s.suds.len() {
+        let q = s.suds[i]
+        q.wait -= dt
+        if q.wait <= 0.0 { q.k = rk.min(1.0, q.k + dt * 3.4) }
+        s.suds[i] = q
+    }
+    // Small things that happen without an event.
+    if h.under && s.bits.dice.chance(dt * 5.0) { s.bits.add(Bit { look: .Fleck, x: h.x + h.face * 0.2, y: h.y - 0.2, vx: 0.0, vy: -1.6, fall: 0.0, age: 0.0, life: 0.8, size: 0.7, spin: 0.0, angle: 0.0, color: col(0xFFFFFF) }) }
+    for q in w.taps { if q.on && s.bits.dice.chance(dt * 20.0) { s.bits.burst(.Drop, q.x, q.y + 0.4, 1, 1.5, 0.9, col(0xFFFFFF)) } }
+    if h.mode == .Asleep && s.bits.dice.chance(dt * 4.0) { s.bits.add(Bit { look: .Zed, x: h.x + 0.3, y: h.y - 0.4, vx: 0.5, vy: -1.4, fall: 0.0, age: 0.0, life: 1.0, size: 1.0, spin: 0.0, angle: 0.0, color: col(0xFFFFFF) }) }
+}
+/// The way of a turn: it starts at once, and it ends softly with a very small swing.
+fn turn_curve(k: f32) -> f32 {
+    let q = rk.clamp(k, 0.0, 1.0)
+    let s = q * q * (3.0 - 2.0 * q)
+    s + sin(q * PI) * 0.06 * q
+}
+/// Where the partner is: at its place, or some steps behind the sock.
+fn Show.friend_at(s: Show, w: World) -> Spot { let _ = s; if w.found { w.trail[w.trail.len() - 13] } else { w.friend } }
+
+/// The answer of the picture to one event.
+fn Show.event(mut s: Show, e: Ev, w: World) {
+    let white = col(0xFFFFFF)
+    match e.what {
+        .Jump => { s.hero.stretch(1.0); s.bits.burst(.Dust, e.x, e.y, 5, 1.6, 0.9, white) }
+        .Land => { s.hero.squash(0.5 + e.k); s.bits.burst(.Fleck, e.x, e.y, 3 + (e.k * 6.0).to_u32(), 2.4, 0.8, white) }
+        .Step => s.bits.burst(.Dust, e.x - w.h.face * 0.2, e.y, 1, 0.8, 0.6, white.with_alpha(0.8))
+        .Bump => { s.hero.squash(0.6); s.bits.burst(.Dust, e.x, e.y, 3, 1.4, 0.7, white) }
+        .Turn => {
+            let way: i32 = if e.k > 0.0 { 1 } else { -1 }
+            s.bits.turn(w.n.to_f32(), way)
+            for i in 0..s.suds.len() { s.suds[i].wait = 9.0; let q = s.suds[i]; let (x, y) = turned(q.x, q.y, w.n.to_f32(), way); s.suds[i] = Suds { x, y, k: 0.0, ..q } }
+            s.cat.wonder(1.4)
+            for i in 0..2u64 { s.mons[i].yell = 0.5; s.mons[i].want = 0.9 }
+        }
+        .TurnEnd => { s.new_suds(w); s.shake.add(5.0); s.hero.squash(0.8); s.wobble.v += w.way.to_f32() * 0.35 }
+        .Coin => { s.coin_pop = 1.0; s.hero.glad = 0.7; s.bits.burst(.Spark, e.x, e.y, 9, 4.0, 1.0, col(0xFFE14A)); s.bits.ring(e.x, e.y, 1.0, col(0xFFF3A8)) }
+        .Friend => {
+            s.hero.glad = 1.8
+            s.friend.glad = 1.8
+            s.cat.glad = 1.6
+            for i in 0..2u64 { s.mons[i].glad = 1.6 }
+            s.bits.burst(.Heart, e.x, e.y, 9, 3.2, 1.3, col(0xFF4D8D))
+            s.bits.burst(.Paper, e.x, e.y, 22, 6.0, 1.2, col(0xFFD23B))
+            s.bits.ring(e.x, e.y, 2.0, white)
+        }
+        .Open => s.bits.burst(.Spark, e.x, e.y, 14, 4.0, 1.3, col(0xFFF3A8))
+        .Win => {
+            s.hero.glad = 9.0
+            s.friend.glad = 9.0
+            s.cat.glad = 4.0
+            for i in 0..2u64 { s.mons[i].glad = 5.0 }
+            for c in [0xFF4D5Eu32, 0xFFD23B, 0x3FC977, 0x35B7E8, 0xA765FF] { s.bits.burst(.Paper, e.x, e.y, 14, 8.0, 1.3, col(c)) }
+            s.shake.add(6.0)
+        }
+        .Peg => { s.hero.glad = 0.6; s.bits.burst(.Spark, e.x, e.y, 7, 3.0, 0.9, col(0xFFD23B)) }
+        .Thud => { s.shake.add(9.0 * e.k); s.bits.burst(.Dust, e.x, e.y, 8, 3.0, 1.3, white); s.cat.wonder(0.7) }
+        .Push => s.bits.burst(.Dust, e.x, e.y + 0.4, 3, 1.2, 0.9, white)
+        .Click => { s.shake.add(6.0); s.bits.burst(.Spark, e.x, e.y, 12, 4.4, 1.2, white); s.bits.ring(e.x, e.y, 1.5, white); for i in 0..2u64 { s.mons[i].glad = 1.0 } }
+        .Flap => { for i in 0..2u64 { s.mons[i].want = 1.0 } }
+        .Splash => s.bits.burst(.Drop, e.x, e.y, 9, 4.0 * e.k, 1.0, white)
+        .Stroke => s.bits.burst(.Fleck, e.x, e.y + 0.4, 3, 1.5, 0.8, white)
+        .Sleepy => s.bits.add(Bit { look: .Zed, x: e.x + 0.3, y: e.y - 0.5, vx: 0.3, vy: -0.9, fall: 0.0, age: 0.0, life: 1.0, size: 0.8, spin: 0.0, angle: 0.0, color: white })
+        .Wake => { s.hero.scare = 0.5; s.bits.burst(.Fleck, e.x, e.y, 12, 3.4, 1.0, white) }
+        .Zip => s.bits.burst(.Spark, e.x, e.y, 1, 2.2, 0.6, col(0xFFE58A))
+        .ZipEnd => { s.hero.glad = 0.7; s.shake.add(4.0); s.bits.burst(.Spark, e.x, e.y, 10, 4.0, 1.0, col(0xFFE58A)) }
+        .Lamp => { s.hero.glad = 0.4; s.bits.burst(.Spark, e.x, e.y, 10, 3.6, 1.0, col(0xFFE58A)); s.bits.ring(e.x, e.y, 2.4, col(0xFFE58A)) }
+        .Nibble => s.bits.burst(.Fluff, e.x, e.y, 5, 1.6, 0.8, white)
+        .Eaten => { s.bits.burst(.Fluff, e.x, e.y, 14, 3.4, 1.1, white); s.cat.wonder(0.6) }
+        .Ride => { s.hero.glad = 0.9; s.bits.ring(e.x, e.y, 1.4, white) }
+        .Pop => { s.bits.burst(.Fleck, e.x, e.y, (10.0 * e.k).to_u32() + 3, 3.4, 0.9, white); if e.k > 0.6 { s.cat.wonder(0.5) } }
+        .Snap => { s.hero.scare = 0.5; s.hero.squash(1.3); s.shake.add(3.0) }
+        .Fling => { s.hero.scare = 0.4; s.hero.stretch(1.5); s.bits.burst(.Dust, e.x, e.y, 8, 3.0, 1.2, white); s.shake.add(5.0); s.cat.pat(sign(w.h.vx)) }
+        .Magnet => { s.shake.add(3.0); s.bits.burst(.Spark, e.x, e.y, 6, 3.0, 0.8, col(0x9FE8FF)) }
+        .Clunk => { if e.k > 0.5 { s.shake.add(5.0) }; s.bits.burst(.Spark, e.x, e.y, 4, 2.6, 0.7, white) }
+        .Tap => { s.hero.glad = 0.5; s.bits.burst(.Drop, e.x, e.y, 10, 3.6, 1.0, white) }
+        .Tick => { s.quake = 1.0; s.shake.add(1.5 + e.k); for i in 0..2u64 { s.mons[i].yell = 0.3 } }
+        .Swish => s.bits.burst(.Fleck, e.x, e.y, 8, 2.4, 1.0, white)
+        .NoTurn => s.hero.scare = 0.2
+        _ => {}
+    }
+}

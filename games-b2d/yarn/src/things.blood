@@ -1,0 +1,307 @@
+/// Pictures of what moves in a level: lands, pins, the thread, and the animals.
+namespace game
+
+/// The two posts of a loom, from `y` to `to`. The last pieces overlap, so that they end there.
+fn loom_posts(mut g: b2d.Game, a: Art, m: f32, wide: f32, from: f32, to: f32) needs { b2d.Host } {
+    let post = a.thing("loom_post")
+    for s in [-1.0f32, 1.0] {
+        let y = from
+        while y < to { rk.put_with(mut g, post, m + s * (wide * 0.5 + 14.0), rk.min(y, to - 118.0), 0.0, 1.0, 1.0); y += 118.0 }
+    }
+}
+/// What is below the bed of a loom at its start. The ground comes over it.
+fn Land.draw_legs(l: Land, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    let (m, wide) = ((l.x0() + l.x1()) * 0.5, l.x1() - l.x0())
+    g.color(white())
+    loom_posts(mut g, a, m, wide, l.tops[0] + 24.0, l.tops[0] + 660.0)
+    rk.put_with(mut g, a.thing("loom_top"), m, l.tops[0] + 40.0, 0.0, wide / 160.0, 1.0)
+}
+/// A land that is not plain ground.
+fn Land.draw_thing(l: Land, mut g: b2d.Game, a: Art, place: u64, t: f32) needs { b2d.Host } {
+    let (x0, x1) = (l.x0(), l.x1())
+    let (m, y, wide) = ((x0 + x1) * 0.5, l.top((x0 + x1) * 0.5), x1 - x0)
+    g.color(white())
+    match l.look {
+        2 => rk.put_with(mut g, a.thing("drawer"), m, y, 0.0, wide / 192.0, wide / 192.0)
+        3 => {
+            let high = l.low - l.tops[0]
+            // The frame stays when the door goes down.
+            let post = a.thing("loom_post")
+            for q in [-1.0f32, 1.0] { let yy = l.tops[0] - 20.0; while yy < l.low { rk.put_with(mut g, post, m + q * (wide * 0.5 + 10.0), yy, 0.0, 1.0, rk.min(1.0, (l.low - yy + 8.0) / 120.0)); yy += 118.0 } }
+            if wide > 80.0 { rk.put_with(mut g, a.thing("door_big"), m, y, 0.0, wide / 96.0, high / 320.0) } else { rk.put_with(mut g, a.thing("door"), m, y, 0.0, wide / 64.0, high / 224.0) }
+            rk.put_with(mut g, a.thing("loom_top"), m, l.tops[0] - 24.0, 0.0, (wide + 60.0) / 250.0, 1.0)
+        }
+        4 => {
+            let k = wide / 224.0
+            let tilt = sin(t * 1.3 + x0 * 0.0) * 0.02 + l.dx * 0.004
+            rk.put_with(mut g, a.thing("sail"), m - 6.0 * k, y + 4.0, tilt * 1.6 + sin(t * 1.7) * 0.02, k, k)
+            rk.put_with(mut g, a.thing("boat"), m, y, tilt, k, k)
+        }
+        5 => {
+            let (beam, foot) = (l.tops[0] + l.gy - 190.0, l.tops[0] + 24.0)
+            loom_posts(mut g, a, m, wide, beam, foot)
+            // The threads of the loom, from the beam to the cloth.
+            for i in 0..9u32 {
+                let x = x0 + 12.0 + (wide - 24.0) * i.to_f32() / 8.0
+                g.color(ink())
+                g.rect(x - 2.2, beam, 4.4, y - beam)
+                g.color(col(if i % 2 == 0 { 0xFFF3DC } else { 0xFF9FB8 }))
+                g.rect(x - 1.0, beam, 2.0, y - beam)
+            }
+            g.color(white())
+            // The cloth that he has made so far.
+            let long = l.tops[0] - y
+            if long > 6.0 {
+                let img = a.shelf
+                let n = (std.f32.ceil(long / 38.4)).to_u32()
+                for i in 0..n {
+                    let ya = y + 20.0 + i.to_f32() * 38.4
+                    let yb = rk.min(ya + 38.4, l.tops[0] + 30.0)
+                    let v = 48.0 * ((i % 4).to_f32())
+                    let c = white()
+                    g.quad(img, b2d.Corner { x: x0 + 8.0, y: ya, u: 0.0, v: v + 0.6, color: c }, b2d.Corner { x: x1 - 8.0, y: ya, u: (wide - 16.0) * 1.25, v: v + 0.6, color: c }, b2d.Corner { x: x1 - 8.0, y: yb, u: (wide - 16.0) * 1.25, v: v + 0.6 + (yb - ya) * 1.22, color: c }, b2d.Corner { x: x0 + 8.0, y: yb, u: 0.0, v: v + 0.6 + (yb - ya) * 1.22, color: c })
+                }
+            }
+            rk.put_with(mut g, a.thing("loom_bed"), m, y, 0.0, wide / 160.0, 1.0)
+            rk.put_with(mut g, a.thing("loom_top"), m, beam, 0.0, wide / 160.0, 1.0)
+        }
+        6 => {
+            let k = wide / 448.0
+            let nod = sin(t * 1.6) * 0.02
+            rk.put_with(mut g, a.thing("whale_tail"), x0 - 88.0 * k, y + 34.0 * k, -0.3 + sin(t * 2.6) * 0.16, k, k)
+            rk.put_with(mut g, a.thing("whale"), m, y, nod * 0.4, k, k)
+            rk.put_with(mut g, a.thing("whale_fin"), m + 90.0 * k, y + 118.0 * k, 0.35 + sin(t * 2.6 + 1.0) * 0.3, k, k)
+            rk.put_with(mut g, a.cat.eye, x1 + 6.0 * k, y + 66.0 * k, 0.0, 1.5 * k, 1.5 * k)
+            g.line_width(5.0)
+            g.color(ink())
+            g.arc(x1 + 34.0 * k, y + 82.0 * k, 26.0 * k, 0.5, 1.9)
+            g.color(white())
+        }
+        7 => rk.put_with(mut g, a.thing("cloud_land"), m, y + sin(t * 1.2 + x0) * 0.0, 0.0, wide / 240.0, 1.0)
+        8 => rk.put_with(mut g, a.thing("buoy"), m, y, sin(t * 1.9 + x0 * 0.01) * 0.04, wide / 96.0, wide / 96.0)
+        9 => rk.put_with(mut g, a.thing("book"), m, y, 0.0, wide / 200.0, 1.0)
+        _ => l.draw_shelf(mut g, a, place, 0.0, 0.0)
+    }
+}
+
+fn Pin.draw(p: Pin, mut g: b2d.Game, a: Art, t: f32) needs { b2d.Host } {
+    let shake = p.hit.x
+    if p.glow > 0.03 && p.kind != .Mouse && p.kind != .Crab {
+        g.color(col(0xFFF6C0).with_alpha(0.55 * p.glow))
+        rk.glow_at(mut g, a.glow, p.x, p.y + 12.0, 84.0 + 8.0 * sin(t * 7.0))
+    }
+    g.color(white())
+    match p.kind {
+        .Pin => { if p.pole > 0.0 { rk.put_with(mut g, a.thing("knob"), p.x, p.y, shake * 0.02, 1.0 + p.glow * 0.14, 1.0 + p.glow * 0.14) } else { rk.put_with(mut g, a.thing("pin"), p.x, p.y, shake * 0.03, 1.0 + p.glow * 0.12, 1.0 + p.glow * 0.12) } }
+        .Ring => {
+            g.push()
+            g.move_by(p.x, p.y - 900.0)
+            g.color(ink())
+            g.rect(-3.4, 0.0, 6.8, 878.0)
+            g.color(col(0xFFF3DC))
+            g.rect(-1.6, 0.0, 3.2, 878.0)
+            g.color(white())
+            g.pop()
+            rk.put_with(mut g, a.thing("ring"), p.x, p.y, shake * 0.06 + sin(t * 1.4 + p.x) * 0.05, 1.0 + p.glow * 0.12, 1.0 + p.glow * 0.12)
+        }
+        .Button => {
+            if p.land < 0 { g.color(ink()); g.rect(p.x - 3.4, p.y - 1200.0, 6.8, 1180.0); g.color(col(0xFFF3DC)); g.rect(p.x - 1.6, p.y - 1200.0, 3.2, 1180.0); g.color(white()) }
+            let k = 1.0 + p.glow * 0.10 + shake * 0.02; rk.put_with(mut g, a.thing("button"), p.x, p.y, shake * 0.10, k, k)
+        }
+        .Star => {
+            if p.pole <= 0.0 { g.color(ink()); g.rect(p.x - 2.6, p.y - 1200.0, 5.2, 1190.0); g.color(col(0xA9A0DC)); g.rect(p.x - 1.2, p.y - 1200.0, 2.4, 1190.0); g.color(white()) }
+            if p.lit > 0.0 {
+                g.color(col(0xFFD45C).with_alpha(0.5 * p.lit))
+                rk.glow_at(mut g, a.glow, p.x, p.y + 24.0, 150.0 + 12.0 * sin(t * 2.0 + p.x))
+                g.color(white())
+            }
+            let k = 1.0 + 0.3 * sin(rk.min(1.0, p.lit) * 3.1416) + p.glow * 0.10
+            rk.put_with(mut g, a.thing(if p.lit > 0.02 { "star_on" } else { "star_off" }), p.x, p.y + 26.0, shake * 0.04 + sin(t * 1.1 + p.x) * 0.04, k, k)
+        }
+        _ => {}
+    }
+}
+
+fn World.draw_yarn(w: World, mut g: b2d.Game, a: Art, t: f32) needs { b2d.Host } {
+    let c = white()
+    for i in 0..w.y.spans.len() {
+        let s = w.y.spans[i]
+        rope(mut g, a.cat.thread, places(s.pts), 1.0 - 0.45 * s.eaten, c)
+        let (n, m) = (w.y.nodes[i], w.y.nodes[i + 1])
+        // A knot where it starts, and thread around each pin.
+        for q in [n, m] { if q.pin < 0 { rk.put_with(mut g, a.thing("bow"), q.x, q.y - 3.0, 0.0, 0.62, 0.62) } }
+    }
+    if w.y.ball == .Fly || w.c.hang || (w.y.ball == .Hook && w.y.nodes.len() == 0) { rope(mut g, a.cat.thread, places(w.y.line), 1.0, c) }
+    if w.y.ball == .Back { rope(mut g, a.cat.thread, places(w.y.tail), 1.0, c) }
+    let _ = t
+}
+fn World.draw_ball(w: World, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    let k = w.y.size.x * 0.84
+    g.color(white())
+    if w.y.ball == .Home && w.c.on != .Air {
+        // The free end of the thread.
+        rk.put_with(mut g, a.cat.ball_end, w.y.x + w.c.face * 13.0 * k, w.y.y + 11.0 * k, 0.0, w.c.face * 0.8, 0.8)
+    }
+    rk.put_with(mut g, a.cat.ball, w.y.x, w.y.y, w.y.turn, k, k)
+}
+/// Small stitches that show where the ball flies.
+fn World.draw_aim(w: World, mut g: b2d.Game, a: Art, t: f32) needs { b2d.Host } {
+    if w.y.aim < 0 || w.c.life != .Play { return }
+    let p = w.pins[w.y.aim.to_u64()]
+    let (ax, ay) = if w.chains() { let n = w.y.nodes[w.y.nodes.len() - 1]; (n.x, n.y) } else { (w.c.x + w.c.face * 34.0, w.c.y - 42.0) }
+    let d = hyp(p.x - ax, p.y + 8.0 - ay)
+    let n = (d / 30.0).to_u32()
+    let k = rk.min(1.0, w.y.aim_t * 6.0)
+    for i in 1..n {
+        let q = (i.to_f32() + std.f32.fract(t * 1.6)) / n.to_f32()
+        if q > k - 0.04 || q < 0.10 { continue }
+        let (x, y) = (rk.mix(ax, p.x, q), rk.mix(ay, p.y + 8.0, q) - d * 0.8 * q * (1.0 - q))
+        g.color(ink().with_alpha(0.8))
+        g.circle(x, y, 5.4)
+        g.color(col(0xFFF3DC))
+        g.circle(x, y, 3.2)
+    }
+    if p.kind == .Mouse || p.kind == .Crab { g.color(white()); g.line_width(5.0); g.circle_line(p.x, p.y, 44.0 + 4.0 * sin(t * 8.0)) }
+    let _ = a
+}
+
+/// Bells and beads.
+fn World.draw_finds(w: World, mut g: b2d.Game, a: Art, x0: f32, x1: f32) needs { b2d.Host } {
+    let parts = [a.thing("bead_a"), a.thing("bead_b"), a.thing("bead_c")]
+    g.color(white())
+    for i in 0..w.beads.len() {
+        let b = w.beads[i]
+        if b.got || b.x < x0 - 20.0 || b.x > x1 + 20.0 { continue }
+        rk.put(mut g, parts[i % 3], b.x, b.y + sin(w.t * 2.6 + b.t * 3.0) * 4.0)
+    }
+    let bell = a.thing("bell")
+    for b in w.bells {
+        if b.got || b.x < x0 - 80.0 || b.x > x1 + 80.0 { continue }
+        g.color(col(0xFFE79A).with_alpha(0.45))
+        rk.glow_at(mut g, a.glow, b.x, b.y, 74.0)
+        g.color(white())
+        rk.put_with(mut g, bell, b.x, b.y - 24.0, sin(w.t * 3.2 + b.x) * 0.22, 1.25, 1.25)
+    }
+}
+
+fn World.draw_sheep(w: World, mut g: b2d.Game, a: Art, x0: f32, x1: f32) needs { b2d.Host } {
+    let (body, head, ear, leg_, lid) = (a.thing("sheep"), a.thing("sheep_head"), a.thing("sheep_ear"), a.thing("sheep_leg"), a.thing("lid"))
+    g.color(white())
+    for s in w.sheep {
+        if s.x < x0 - 90.0 || s.x > x1 + 90.0 { continue }
+        let breath = sin(w.t * 1.7 + s.seed) * 0.03
+        let k = s.squash.x + breath
+        let f: f32 = if luck(s.seed) > 0.5 { 1.0 } else { -1.0 }
+        for d in [-26.0f32, 26.0] { rk.put_with(mut g, leg_, s.x + d, s.y - 2.0, 0.0, 1.0, 1.0) }
+        rk.put_with(mut g, body, s.x, s.y - 4.0, 0.0, 2.0 - k, k)
+        let (hx, hy) = (s.x + f * 48.0, s.y - 30.0 * k - 4.0 + breath * 60.0)
+        rk.put_with(mut g, ear, hx - f * 13.0, hy - 6.0, f * (0.3 + breath * 3.0), f, 1.0)
+        rk.put_with(mut g, head, hx, hy, 0.0, f, 1.0)
+        rk.put_with(mut g, ear, hx + f * 12.0, hy - 5.0, -f * 0.35, -f * 0.9, 0.9)
+        if s.awake > 0.0 { rk.put_with(mut g, a.cat.eye_wide, hx + f * 5.0, hy + 1.0, 0.0, 0.7, 0.7) } else { rk.put_with(mut g, lid, hx + f * 6.0, hy + 2.0, 0.0, 1.0, 1.0) }
+    }
+}
+
+fn World.draw_crabs(w: World, mut g: b2d.Game, a: Art, x0: f32, x1: f32) needs { b2d.Host } {
+    let (body, leg_, arm, blade, eye) = (a.thing("crab"), a.thing("crab_leg"), a.thing("crab_arm"), a.thing("blade"), a.thing("stalk_eye"))
+    for q in w.crabs {
+        if q.x < x0 - 90.0 || q.x > x1 + 90.0 { continue }
+        g.push()
+        g.move_by(q.x, q.y)
+        let k = q.squash.x
+        g.scale(2.0 - k, k)
+        g.color(if q.state == 1 { b2d.Color { r: 1.0, g: 0.72 + 0.28 * sin(q.t * 30.0), b: 0.72 } } else { white() })
+        let up = q.state == 2
+        if up { g.move_by(0.0, -36.0); g.turn(3.1416 + sin(q.t * 7.0) * 0.12); g.move_by(0.0, 14.0) } else { g.move_by(0.0, -18.0 - abs(sin(q.step)) * 3.0) }
+        for i in 0..3u32 {
+            let s = i.to_f32()
+            let wig = sin(q.step * 1.0 + s * 2.0 + (if up { q.t * 14.0 } else { 0.0 })) * 0.32
+            rk.put_with(mut g, leg_, 17.0 + s * 8.0, 2.0, wig + s * 0.10, 1.0, 1.0)
+            rk.put_with(mut g, leg_, -17.0 - s * 8.0, 2.0, -wig - s * 0.10, -1.0, 1.0)
+        }
+        // The scissors open and close.
+        let open = if q.state == 1 { 0.35 + 0.35 * sin(q.t * 22.0) } else { 0.20 + 0.12 * sin(w.t * 3.0 + q.x) }
+        for s in [-1.0f32, 1.0] {
+            g.push()
+            g.move_by(s * 32.0, -8.0)
+            g.scale(s, 1.0)
+            g.turn(if q.state == 1 { -0.35 } else { 0.15 + 0.1 * sin(q.step * 0.5) })
+            rk.put(mut g, arm, 0.0, 0.0)
+            rk.put_with(mut g, blade, 19.0, -24.0, 0.25 - open, -0.8, 0.8)
+            rk.put_with(mut g, blade, 19.0, -24.0, 0.25 + open, 0.8, 0.8)
+            g.pop()
+        }
+        rk.put(mut g, body, 0.0, 0.0)
+        rk.put_with(mut g, eye, -11.0, -26.0, -0.12, 1.0, 1.0)
+        rk.put_with(mut g, eye, 11.0, -26.0, 0.12, 1.0, 1.0)
+        g.pop()
+        if q.state == 1 { g.color(col(0xFF4030)); g.rect(q.x - 4.0, q.y - 122.0, 8.0, 24.0); g.circle(q.x, q.y - 88.0, 5.0) }
+    }
+}
+
+fn World.draw_moths(w: World, mut g: b2d.Game, a: Art, x0: f32, x1: f32) needs { b2d.Host } {
+    let (body, wing) = (a.thing("moth"), a.thing("moth_wing"))
+    g.color(white())
+    for m in w.moths {
+        if m.x < x0 - 60.0 || m.x > x1 + 60.0 { continue }
+        let f = if m.state == 2 { 0.75 + 0.15 * sin(m.t * 5.0) } else { 0.35 + 0.65 * abs(sin(m.t * (if m.state == 3 { 26.0 } else { 13.0 }) + m.seed)) }
+        g.push()
+        g.move_by(m.x, m.y)
+        g.turn(rk.clamp(m.vx * 0.0016, -0.4, 0.4))
+        rk.put_with(mut g, wing, -4.0, 0.0, 0.0, f, 1.0)
+        rk.put_with(mut g, wing, 4.0, 0.0, 0.0, -f, 1.0)
+        rk.put(mut g, body, 0.0, 0.0)
+        g.pop()
+    }
+}
+
+fn World.draw_mice(w: World, mut g: b2d.Game, a: Art, x0: f32, x1: f32) needs { b2d.Host } {
+    let (body, ear, foot) = (a.thing("mouse"), a.thing("mouse_ear"), a.thing("mouse_foot"))
+    for m in w.mice {
+        if m.state == 3 || m.x < x0 - 90.0 || m.x > x1 + 90.0 { continue }
+        let hop = if m.state == 1 { abs(sin(m.t * 20.0)) * 10.0 } else { abs(sin(m.step)) * 3.0 }
+        let tail: Vec<(f32, f32)> = []
+        for i in 0..8u32 { let k = i.to_f32(); tail.push((m.x - m.face * m.size * (20.0 + k * 6.0), m.y - m.size * (12.0 + 4.0 * sin(k * 0.8 - w.t * 7.0) * k * 0.35) - hop)) }
+        rope(mut g, a.cat.cord, tail, 0.9, white())
+        g.push()
+        g.move_by(m.x, m.y - hop)
+        g.scale(m.face * m.size, m.size)
+        g.color(white())
+        rk.put(mut g, foot, 10.0 + sin(m.step) * 6.0, -3.0)
+        rk.put(mut g, foot, -12.0 - sin(m.step) * 6.0, -3.0)
+        rk.put_with(mut g, ear, 8.0, -28.0, 0.35, 0.85, 0.85)
+        rk.put(mut g, body, 0.0, -2.0)
+        rk.put_with(mut g, ear, -2.0, -28.0, -0.25 + 0.08 * sin(w.t * 6.0), 1.0, 1.0)
+        // What it carries: a key of thread.
+        if m.gift >= 0 && m.state == 0 { rk.put_with(mut g, a.thing("bow"), -14.0, -32.0, 0.0, 0.7, 0.7) }
+        g.pop()
+    }
+}
+
+/// The basket at the end: its back, and its front with a flag.
+fn World.draw_basket(w: World, mut g: b2d.Game, a: Art, t: f32, back: bool) needs { b2d.Host } {
+    let (x, y) = (w.l.gx + 62.0, w.l.gy)
+    if abs(x - w.cx) > w.vw * 0.5 + 160.0 { return }
+    g.color(white())
+    if back {
+        g.color(col(0xFFF0B0).with_alpha(0.5))
+        rk.glow_at(mut g, a.glow, x, y - 40.0, 190.0)
+        g.color(ink())
+        g.rect(x + 40.0, y - 156.0, 8.0, 130.0)
+        g.color(col(0xF0BD7E))
+        g.rect(x + 42.0, y - 154.0, 4.0, 128.0)
+        g.color(white())
+        rk.put_with(mut g, a.thing("flag"), x + 46.0, y - 150.0, sin(t * 3.0) * 0.07, 1.3, 1.3)
+        rk.put_with(mut g, a.thing("basket_back"), x, y + 4.0, 0.0, 1.0, 1.0)
+    } else { rk.put_with(mut g, a.thing("basket"), x, y + 5.0, 0.0, 1.0, 1.0) }
+}
+
+fn World.draw_bits(w: World, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    let names = [a.thing("fluff"), a.thing("spark"), a.thing("fluff"), a.thing("ringed"), a.thing("heart"), a.thing("zed"), a.thing("spark"), a.thing("fluff")]
+    for b in w.bits {
+        let k = b.left / b.life
+        g.color(b.color.with_alpha(rk.min(1.0, k * 2.4)))
+        let s = if b.kind == 3 { 0.6 + (1.0 - k) * 2.4 } else { b.size * (0.5 + 0.5 * k) }
+        rk.put_with(mut g, names[(b.kind % 8).to_u64()], b.x, b.y, b.turn, s, s)
+    }
+}

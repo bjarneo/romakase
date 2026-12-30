@@ -1,0 +1,99 @@
+/// What the game keeps: stars, cups, best times, the chosen car, and the lessons that a player knows already.
+namespace game
+
+/// So many stars open each car. 0 is open from the start.
+const NEED: [u32; 8] = [0, 0, 0, 10, 4, 18, 28, 0]
+const ALL_STARS: u32 = 40
+const CUP_NAMES: [str; 2] = ["Pillow Cup", "Moon Cup"]
+const LEVEL_NAMES: [str; 3] = ["Little", "Normal", "Fast"]
+
+struct Save {
+    /// The stars of each track, as bits.
+    stars: Vec<u32>
+    /// The best place in each cup. 0 is not played yet.
+    cups: Vec<u32>
+    /// The best time on each track, in seconds, and the best place in a single race.
+    times: Vec<f32>
+    level: u32 = 0
+    car: u32 = 0
+    /// The lessons that the player had, as bits.
+    taught: u32 = 0
+    /// The morning came: the end of the game was on the screen.
+    ended: bool = false
+    /// The game knows the level that the player wants.
+    asked: bool = false
+}
+
+fn Save.load(g: b2d.Game) -> Save needs { b2d.Host } fails { b2d.Error } {
+    let s = Save { stars: Vec.filled<u32>(8, 0), cups: Vec.filled<u32>(2, 0), times: Vec.filled<f32>(9, 0.0) }
+    let text = g.load("progress.txt")? ?? ""
+    for line in text.split("\n") {
+        let w = line.split(" ")
+        if w.len() < 2 { continue }
+        match w[0] {
+            "stars" => { for i in 1..w.len() { if i <= 8 { s.stars[i - 1] = number(w[i]).to_u32() & 31 } } }
+            "cups" => { for i in 1..w.len() { if i <= 2 { s.cups[i - 1] = rk.clamp(number(w[i]), 0.0, 8.0).to_u32() } } }
+            "times" => { for i in 1..w.len() { if i <= 9 { s.times[i - 1] = rk.max(0.0, number(w[i])) } } }
+            "level" => { s.level = rk.clamp(number(w[1]), 0.0, 2.0).to_u32(); s.asked = true }
+            "car" => { s.car = rk.clamp(number(w[1]), 0.0, 7.0).to_u32() }
+            "taught" => { s.taught = rk.max(0.0, number(w[1])).to_u32() }
+            "ended" => { s.ended = number(w[1]) > 0.0 }
+            _ => {}
+        }
+    }
+    if s.total() < NEED[s.car.to_u64()] { s.car = 0 }
+    s
+}
+/// Keep it. A full disk must not stop a race, so a mistake here is only quiet.
+fn Save.keep(s: Save, mut g: b2d.Game) needs { b2d.Host } {
+    let out = "stars"
+    for q in s.stars { out = "${out} ${q}" }
+    out = "${out}\ncups ${s.cups[0]} ${s.cups[1]}\ntimes"
+    for q in s.times { out = "${out} ${q}" }
+    if s.asked { out = "${out}\nlevel ${s.level}" }
+    out = "${out}\ncar ${s.car}\ntaught ${s.taught}\nended ${if s.ended { 1u32 } else { 0 }}\n"
+    try { g.save("progress.txt", out)? } catch { _ => {} }
+}
+fn Save.total(s: Save) -> u32 {
+    let n: u32 = 0
+    for q in s.stars { n += bits_of(q) }
+    n
+}
+fn Save.has_car(s: Save, i: u32) -> bool { s.total() >= NEED[i.to_u64()] }
+/// The second cup opens after the first one, in any place. The morning track opens at the end.
+fn Save.has_map(s: Save, n: u32) -> bool { if n <= 4 { true } else if n <= 8 { s.cups[0] > 0 } else { s.ended } }
+
+/// The ghost of a time race: five places in each second.
+struct Ghost { time: f32, at: Vec<b2d.V3>, turns: Vec<f32> }
+fn Ghost.load(g: b2d.Game, n: u32, time: f32) -> Option<Ghost> needs { b2d.Host } fails { b2d.Error } {
+    let text = g.load("ghost_${n}.txt")? ?? ""
+    let q = Ghost { time, at: [], turns: [] }
+    for line in text.split("\n") {
+        let w = line.split(" ")
+        if w.len() < 4 { continue }
+        q.at.push(b2d.v3(number(w[0]), number(w[1]), number(w[2])))
+        q.turns.push(number(w[3]))
+    }
+    if time <= 0.0 || q.at.len() < 10 { return .None }
+    .Some(q)
+}
+fn keep_ghost(mut g: b2d.Game, n: u32, r: Race) needs { b2d.Host } {
+    let lines: Vec<str> = []
+    for i in 0..r.path.len() { let p = r.path[i]; lines.push("${short(p.x)} ${short(p.y)} ${short(p.z)} ${short(r.turns[i])}") }
+    let text = ""
+    let part = ""
+    for i in 0..lines.len() {
+        part = "${part}${lines[i]}\n"
+        if i % 32 == 31 { text = "${text}${part}"; part = "" }
+    }
+    try { g.save("ghost_${n}.txt", "${text}${part}")? } catch { _ => {} }
+}
+fn short(x: f32) -> f32 { std.f32.floor(x * 100.0 + 0.5) / 100.0 }
+/// Where the ghost is at this time, and its direction.
+fn Ghost.place(q: Ghost, time: f32) -> (b2d.V3, f32) {
+    let k = rk.max(0.0, time) * 5.0
+    let i = k.to_u64()
+    if i + 1 >= q.at.len() { let l = q.at.len() - 1; return (q.at[l], q.turns[l]) }
+    let u = k - i.to_f32()
+    (q.at[i].mix(q.at[i + 1], u), q.turns[i] + rk.turn_to(q.turns[i], q.turns[i + 1]) * u)
+}

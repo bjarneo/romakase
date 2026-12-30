@@ -1,0 +1,152 @@
+/// The end: the door opens, all socks jump out, and the cat plays with them.
+namespace game
+
+struct Ending { age: f32, bits: Bits, out: u32, cat: Cat, menu: f32 }
+fn Ending.new() -> Ending { Ending { age: 0.0, bits: Bits.new(), out: 0, cat: Cat.new(), menu: 0.0 } }
+/// The middle of the washing machine, and the size of its window.
+fn machine_spot(v: rk.View) -> (f32, f32, f32) { (rk.max(210.0, v.w * 0.5 - 380.0), v.h * 0.5 + 60.0, 128.0) }
+fn Wall.paint_ending(mut o: Wall, mut g: b2d.Game, a: Art, v: rk.View) needs { b2d.Host } {
+    o.made = false
+    let (ink, white) = (col(rk.INK), paper())
+    g.begin_canvas(o.page)
+    g.clear(col(0xBFE9E4))
+    g.scale(o.s, o.s)
+    let floor_y = v.h * 0.5 + 130.0
+    bathroom(mut g, a, v, col(0xFFE9C9), col(0xF7D2A4), floor_y)
+    // The window of the bathroom is the middle of the picture from the first machine.
+    let i = a.bath[0].image
+    let big: f32 = 1.35
+    let (wx, wy) = (v.w * 0.5 + 60.0, v.h * 0.5 - 330.0)
+    g.color(ink)
+    g.round_rect(wx - 8.0, wy + 2.0, 176.0 * big + 40.0, 196.0 * big + 26.0, 26.0)
+    g.color(white)
+    g.round_rect(wx, wy + 10.0, 176.0 * big + 24.0, 196.0 * big + 10.0, 20.0)
+    let px = i.w / 532.0
+    g.place(i.part(75.0 * px, 66.0 * px, 164.0 * px, 182.0 * px), b2d.Place { x: wx + 20.0, y: wy + 26.0, sx: big / px, sy: big / px })
+    // The machine.
+    let (x, y, r) = machine_spot(v)
+    let base = col(0x3DB9AC)
+    g.color(ink.with_alpha(0.3))
+    g.ellipse(x, y + 258.0, 230.0, 26.0)
+    for s in [-1.0f32, 1.0] { g.color(ink); g.round_rect(x + s * 140.0 - 28.0, y + 224.0, 56.0, 40.0, 10.0) }
+    g.color(ink)
+    g.round_rect(x - 208.0, y - 288.0, 416.0, 528.0, 36.0)
+    g.color(col(0x23857F))
+    g.round_rect(x - 200.0, y - 280.0, 400.0, 512.0, 30.0)
+    g.color(base)
+    g.round_rect(x - 200.0, y - 280.0, 386.0, 496.0, 30.0)
+    g.color(white.with_alpha(0.3))
+    g.round_rect(x - 180.0, y - 270.0, 340.0, 10.0, 5.0)
+    g.color(ink)
+    g.round_rect(x - 180.0, y - 248.0, 360.0, 74.0, 18.0)
+    g.color(col(0xFFF4DC))
+    g.round_rect(x - 174.0, y - 242.0, 348.0, 62.0, 14.0)
+    for k in 0..3u32 { g.color(ink); g.circle(x + 40.0 + k.to_f32() * 48.0, y - 211.0, 17.0); g.color(col([0xFF5F8Fu32, 0xFFD23B, 0x35B7E8][k.to_u64()])); g.circle(x + 40.0 + k.to_f32() * 48.0, y - 211.0, 12.0) }
+    rk.put_with(mut g, a.plate, x - 104.0, y - 211.0, 0.0, 0.6, 0.6)
+    g.color(ink)
+    g.circle(x, y, r + 40.0)
+    g.color(col(0xE6ECF6))
+    g.circle(x, y, r + 33.0)
+    g.color(ink)
+    g.circle(x, y, r + 8.0)
+    g.color(col(0x2A3F5F))
+    g.circle(x, y, r)
+    g.end_canvas()
+    g.color(white)
+}
+/// Where a sock of the crowd lands.
+fn crowd_spot(v: rk.View, i: u32, n: u32) -> (f32, f32) {
+    let row = i % 3
+    let k = (i / 3).to_f32() / rk.max(1.0, (n / 3).to_f32())
+    let (x0, x1) = (rk.max(60.0, v.w * 0.5 - 560.0), rk.min(v.w - 60.0, v.w * 0.5 + 560.0))
+    (rk.mix(x0, x1, rk.clamp(k + (row.to_f32() - 1.0) * 0.012, 0.0, 1.0)), v.h - 118.0 + row.to_f32() * 47.0)
+}
+/// Returns true when the child wants to go on.
+fn Ending.update(mut e: Ending, mut g: b2d.Game, h: rk.Hand, save: Save, mut snd: Sounds) -> bool needs { b2d.Host } {
+    let dt = rk.min(0.05, g.dt())
+    let was = e.age
+    e.age += dt
+    let v = rk.View.of(g)
+    e.bits.update(dt)
+    let n = save.pairs() * 2 + 2
+    let all = rk.min(n.to_f32(), rk.max(0.0, (e.age - 2.3) / 0.13)).to_u32()
+    if was < 2.0 && e.age >= 2.0 { snd.open(mut g) }
+    if all > e.out {
+        if e.out % 3 == 0 { snd.pop(mut g, 0.8 + 0.6 * e.out.to_f32() / n.to_f32()) }
+        if e.out + 1 >= n / 2 && e.out < n / 2 { snd.win() }
+        e.out = all
+        e.cat.wonder(0.8)
+    }
+    // Paper falls from the top for the whole party.
+    if e.age > 2.2 && e.bits.dice.chance(dt * 16.0) {
+        let c = col([0xFF4D5Eu32, 0xFFD23B, 0x3FC977, 0x35B7E8, 0xA765FF][e.bits.dice.below(5)])
+        e.bits.add(Bit { look: .Paper, x: e.bits.dice.range(0.0, v.w) / 60.0, y: -0.5, vx: e.bits.dice.range(-0.6, 0.6), vy: 1.6, fall: 0.9, age: 0.0, life: 6.0, size: 2.0, spin: 2.0, angle: e.bits.dice.range(0.0, 6.0), color: c })
+    }
+    let hop = sin(e.age * 1.3)
+    e.cat.update(dt, hop, 0.3, 0.0, true)
+    if e.age > 6.0 { e.cat.glad = if std.f32.fract(e.age * 0.12) < 0.35 { 0.2 } else { 0.0 } }
+    e.age > 5.0 && (h.a_hit || h.b_hit || g.mouse_pressed(.Left))
+}
+fn Ending.draw(e: Ending, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, wall: Wall, save: Save) needs { b2d.Host } {
+    let shake: f32 = if e.age < 2.0 { sin(e.age * 60.0) * 3.0 * e.age } else { 0.0 }
+    v.hud(mut g)
+    g.move_by(shake, 0.0)
+    wall.show_all(mut g)
+    let t = e.age
+    let (x, y, r) = machine_spot(v)
+    // Light comes out, and the door swings to the side.
+    let open = rk.smooth((t - 1.9) * 2.6)
+    if open > 0.0 {
+        g.color(paper())
+        rk.put_with(mut g, a.door_light, x, y, t * 0.8, r / 44.0 * open, r / 44.0 * open)
+        g.color(col(0xFFF0A0).with_alpha(0.5))
+        rk.glow_at(mut g, a.glow, x, y, 260.0 * open)
+    }
+    g.color(paper())
+    let swing = cos(open * PI * 0.8)
+    g.push()
+    g.move_by(x - (r + 20.0) * (1.0 - swing) * 0.98, y)
+    g.scale(if abs(swing) < 0.05 { 0.05 } else { swing }, 1.0)
+    g.color(col(rk.INK))
+    g.line_width(38.0)
+    g.circle_line(0.0, 0.0, r + 12.0)
+    g.color(col(0xF4F7FC))
+    g.line_width(24.0)
+    g.circle_line(0.0, 0.0, r + 12.0)
+    g.color(col(0xBFE9FF).with_alpha(0.35))
+    g.circle(0.0, 0.0, r)
+    g.color(paper().with_alpha(0.6))
+    g.line_width(12.0)
+    g.arc(0.0, 0.0, r * 0.75, -PI * 0.95, -PI * 0.65)
+    g.pop()
+    // The cat sits on the floor and follows the socks.
+    let cx = rk.min(v.w - 210.0, v.w * 0.5 + 370.0)
+    e.cat.draw(mut g, a, cx, v.h - 335.0, 1.3, sin(t * 1.3), 0.4, paper())
+    // All socks: each pair stands together.
+    let n = save.pairs() * 2 + 2
+    let spot: u32 = 0
+    for row in 0..3u32 { for i in 0..n {
+        if i % 3 != row || i >= e.out { continue }
+        spot += 1
+        // Which sock this is: the hero and its twin first, then the pairs that were found.
+        let who: u64 = if i < 2 { if i == 0 { save.who } else { SOCKS - 1 } } else { nth_found(save, i / 2 - 1) + 1 }
+        let (tx, ty) = crowd_spot(v, i, n)
+        let k = rk.clamp((t - 2.3 - i.to_f32() * 0.13) / 0.9, 0.0, 1.0)
+        let up = sin(k * PI) * 250.0
+        let dance: f32 = if k >= 1.0 { abs(sin(t * 5.2 + i.to_f32() * 0.9)) } else { 0.0 }
+        let p = Pose { mood: if (i + (t * 0.8).to_u32()) % 5 == 0 { .Calm } else { .Glad }, lean: sin(t * 5.2 + i.to_f32() * 0.9) * 0.14, ay: -0.32, by: -0.32, ax: 0.26, bx: -0.26, tall: 1.0 + dance * 0.08 }
+        draw_sock(mut g, a.sock, who, p, rk.mix(x, tx, k), rk.mix(y + 40.0, ty, k) - up - dance * 16.0, 70.0 + row.to_f32() * 7.0, if i % 2 == 0 { 1.0 } else { -1.0 }, (1.0 - k) * 7.0)
+    } }
+    let _ = spot
+    g.push()
+    g.scale(60.0, 60.0)
+    e.bits.draw(mut g, a, 0.0)
+    g.pop()
+    v.hud(mut g)
+    if t > 4.4 {
+        let k = rk.pop(rk.min(1.0, (t - 4.4) * 2.0))
+        rk.words(mut g, l, "Every sock has a friend", v.w * 0.5, 66.0, stepped(rk.min(66.0, v.w * 0.056), k), col(0xFFD23B), .Middle)
+        if t > 6.0 { rk.words(mut g, l, "${save.stars()} / 72", v.w * 0.5 + 30.0, 136.0, 40.0, paper(), .Middle); g.color(paper()); rk.put_with(mut g, a.star, v.w * 0.5 - 90.0, 136.0, sin(t * 3.0) * 0.2, 0.9, 0.9) }
+    }
+}
+fn nth_found(save: Save, k: u32) -> u64 { let left = k; for i in 0..LEVELS { if save.got[i] > 0 { if left == 0 { return i }; left -= 1 } }; 0 }

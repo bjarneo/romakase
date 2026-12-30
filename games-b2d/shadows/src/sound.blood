@@ -1,0 +1,95 @@
+/// Sounds. Most of them are files. The voices of the moon and of the hero are made here from numbers.
+namespace game
+
+const SONGS: [str; 4] = ["m_act1.ogg", "m_act2.ogg", "m_act3.ogg", "m_act4.ogg"]
+/// The music that plays now. The same song does not start again. Call `play` in each frame.
+struct Tune { now: str, quiet: f32 }
+fn Tune.play(mut t: Tune, mut g: b2d.Game, name: str) needs { b2d.Host } {
+    // The song is read in the background first, so that no frame gets long.
+    if t.now == name || !g.prepare_music(name) { return }
+    t.now = name.clone()
+    g.play_music_with(name, b2d.Song { fade: 0.6 }) catch { _ => {} }
+}
+/// After a jingle the music comes back slowly.
+fn Tune.update(mut t: Tune, mut g: b2d.Game, dt: f32) needs { b2d.Host } {
+    t.quiet = rk.max(0.0, t.quiet - dt)
+    g.music_volume(0.45 * (1.0 - 0.92 * rk.smooth(rk.min(1.0, t.quiet))))
+}
+
+struct Snd {
+    step: [b2d.Sound; 2], fold: b2d.Sound, land: b2d.Sound, jump: b2d.Sound, plane: b2d.Sound, bow: b2d.Sound, bell: b2d.Sound, star: b2d.Sound, chime: b2d.Sound, boing: b2d.Sound, throw: b2d.Sound
+    flap: b2d.Sound, curtain: b2d.Sound, creak: b2d.Sound, grab: b2d.Sound, splash: b2d.Sound, drop: b2d.Sound, clap: b2d.Sound, cheer: b2d.Sound, wood: b2d.Sound, move_: b2d.Sound, choose: b2d.Sound
+    no: b2d.Sound, snap: b2d.Sound, roar: b2d.Sound, color: b2d.Sound, open: b2d.Sound, win: b2d.Sound
+    giggle: [b2d.Sound; 2], ooh: b2d.Sound, yes: b2d.Sound, yawn: b2d.Sound
+}
+
+const RATE: f32 = 22050.0
+/// A voice that sings the tones of a list, each one with a soft start. `open` is the shape of the mouth.
+fn voice(mut g: b2d.Game, tones: [f32], long: f32, open: f32, slide: f32) -> b2d.Sound needs { b2d.Host } {
+    let n = (long * RATE).to_u32()
+    let data: Vec<i16> = []
+    let phase: f32 = 0.0
+    for q in 0..tones.len() {
+        for i in 0..n {
+            let t = i.to_f32() / RATE
+            let k = t / long
+            let tone = tones[q] * (1.0 + 0.012 * sin(t * 36.0) * rk.smooth(t * 4.0)) * (1.0 + slide * k - 0.10 * rk.max(0.0, 1.0 - t * 18.0))
+            phase = std.f32.fract(phase + tone / RATE)
+            let wide = 0.5 + 0.5 * rk.smooth(t * 12.0)
+            let sum: f32 = 0.0
+            for h in 1..11u32 {
+                let hz = tone * h.to_f32()
+                if hz > 7000.0 { break }
+                let a = (hz - open * wide) / 380.0
+                let b = (hz - open * 2.4) / 640.0
+                sum += (0.26 / h.to_f32() + 0.5 * std.f32.exp(-a * a) + 0.26 * std.f32.exp(-b * b)) * sin(phase * 6.2832 * h.to_f32())
+            }
+            let x = sum * 0.55 * rk.min(1.0, t * 40.0) * rk.min(1.0, (long - t) * 12.0)
+            data.push((rk.clamp(x, -1.0, 1.0) * 32000.0).to_i16())
+        }
+    }
+    g.make_sound(RATE.to_i32(), 1, move data)
+}
+
+fn Snd.load(mut g: b2d.Game) -> Snd needs { b2d.Host } fails { b2d.Error } {
+    Snd {
+        step: [g.load_sound("step1.ogg")?, g.load_sound("step2.ogg")?], fold: g.load_sound("fold.ogg")?, land: g.load_sound("land.ogg")?, jump: g.load_sound("jump.ogg")?, plane: g.load_sound("plane.ogg")?, bow: g.load_sound("bow.ogg")?, bell: g.load_sound("bell.ogg")?
+        star: g.load_sound("star.ogg")?, chime: g.load_sound("chime.ogg")?, boing: g.load_sound("boing.ogg")?, throw: g.load_sound("throw.ogg")?, flap: g.load_sound("flap.ogg")?, curtain: g.load_sound("curtain.ogg")?, creak: g.load_sound("creak.ogg")?, grab: g.load_sound("grab.ogg")?
+        splash: g.load_sound("splash.ogg")?, drop: g.load_sound("drop.ogg")?, clap: g.load_sound("clap.ogg")?, cheer: g.load_sound("cheer.ogg")?, wood: g.load_sound("wood.ogg")?, move_: g.load_sound("move.ogg")?, choose: g.load_sound("choose.ogg")?, no: g.load_sound("no.ogg")?
+        snap: g.load_sound("snap.ogg")?, roar: g.load_sound("roar.ogg")?, color: g.load_sound("color.ogg")?, open: g.load_sound("open.ogg")?, win: g.load_sound("m_win.ogg")?
+        giggle: [voice(mut g, [784.0, 988.0, 880.0, 1046.5, 988.0], 0.10, 1000.0, -0.10), voice(mut g, [659.3, 880.0, 784.0, 988.0], 0.11, 950.0, -0.12)], ooh: voice(mut g, [466.2, 392.0], 0.22, 520.0, -0.10), yes: voice(mut g, [523.3, 784.0], 0.14, 900.0, 0.04), yawn: voice(mut g, [440.0], 1.1, 700.0, -0.35)
+    }
+}
+
+/// Play the sounds of what happened. `k` is how loud: the scene behind the title has no sound.
+fn Snd.events(s: Snd, mut g: b2d.Game, w: World, k: f32) needs { b2d.Host } {
+    if k <= 0.0 { return }
+    for n in w.notes {
+        let pan = rk.clamp((n.x - w.at.to_f32() * SET_W - SET_W * 0.5) / 900.0, -0.6, 0.6)
+        let wild = g.random(0.94, 1.07)
+        // For each kind: the sound, how loud, and how high.
+        let list: Vec<(b2d.Sound, f32, f32)> = match n.what {
+            N_STEP => [(s.step[g.random_below(2)], 0.16, 1.1)]
+            N_JUMP => [(s.jump, 0.22, 1.2)]
+            N_LAND => [(s.land, 0.32, 1.0)]
+            N_LOST => [(s.ooh, 0.4, 1.0), (if w.plan.water > 0.0 { s.splash } else { s.fold }, 0.5, 1.05)]
+            N_BACK => [(s.fold, 0.5, 1.2)]
+            N_BOW => [(s.bow, 0.32, 1.25)]
+            N_SHOW => [(s.chime, 0.35, 1.5)]
+            N_STAR => [(s.star, 0.6, 1.0), (s.yes, 0.35, 1.0), (s.clap, 0.3, 1.1)]
+            N_MOON => [(s.win, 0.75, 1.0 / wild), (s.giggle[1], 0.45, 0.9), (s.clap, 0.6, 1.0), (s.cheer, 0.22, 1.35)]
+            N_HOP => [(s.giggle[g.random_below(2)], 0.38, 1.0), (s.boing, 0.3, 1.2)]
+            N_BELL => [(s.bell, 0.7, 0.9)]
+            N_DOWN => [(s.creak, 0.5, 0.8), (s.wood, 0.5, 0.8)]
+            N_OPEN => [(s.open, 0.35, 1.3), (s.chime, 0.16, 2.0)]
+            N_THROW => [(s.throw, 0.5, 1.0), (s.yes, 0.3, 1.2)]
+            N_COLOR => [(s.color, 0.4, if w.h.color == 0 { 1.0 } else { 1.35 }), (s.jump, 0.2, 0.9)]
+            N_WAKE => [(s.roar, 0.45, if w.plan.act == 1 { 1.9 } else { 0.9 }), (s.clap, 0.25, 1.1)]
+            N_FLAP => [(s.flap, 0.3, 0.8)]
+            N_WINGS => [(s.chime, 0.45, 1.2), (s.flap, 0.35, 1.3), (s.yes, 0.3, 1.1)]
+            N_GRAB => [(s.grab, 0.20, 1.0)]
+            _ => []
+        }
+        for q in list { let (sound, loud, pitch) = q; g.play_with(sound, b2d.Play { volume: loud * k, pitch: pitch * wild, pan }) }
+    }
+}

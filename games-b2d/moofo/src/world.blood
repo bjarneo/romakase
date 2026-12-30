@@ -1,0 +1,314 @@
+/// One night on a farm: the beings, the ships, the mother ship, and what happens between them.
+namespace game
+
+// What a thing does now.
+const WALK: u32 = 0
+const HELD: u32 = 1
+const FALL: u32 = 2
+const LAND: u32 = 3
+const SUCK: u32 = 4
+const GONE: u32 = 5
+const CHUTE: u32 = 6
+const REST: u32 = 7
+const PIN: u32 = 8
+
+const PULL: f32 = 900.0
+const NOBODY: u64 = 9999
+
+@derive(Copy)
+struct Thing {
+    kind: u64
+    body: b2d.Body
+    state: u32 = 0
+    /// Seconds in this state.
+    t: f32 = 0.0
+    x: f32 = 0.0
+    y: f32 = 0.0
+    a: f32 = 0.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    /// The ship whose beam holds it, its place in the tower, and how many were in the tower when it was let go.
+    ship: u64 = NOBODY
+    slot: u64 = 0
+    lift: u32 = 1
+    out: f32 = 0.0
+    /// The way that it looks, and the way that it walks.
+    look: f32 = 1.0
+    goal: f32 = 0.0
+    think: f32 = 0.0
+    home: f32 = 0.0
+    skin: u64 = 0
+    /// A spring for its size: 0 is at rest.
+    s: f32 = 0.0
+    sv: f32 = 0.0
+    blink: f32 = 1.0
+    step: f32 = 0.0
+    joy: f32 = 0.0
+    wow: f32 = 0.0
+    /// What it wears after the washing line.
+    wear: u32 = 0
+    /// How much light of a beam is on it.
+    lit: f32 = 0.0
+    /// The pull of the bull, the hunger of the goat, and so on.
+    mood: f32 = 0.0
+    phase: f32 = 0.0
+    helped: bool = false
+    far: f32 = 0.0
+    /// The light that a goat has eaten, how often it jumped on the castle, and where the beam let it go.
+    glow: f32 = 0.0
+    hop: u32 = 0
+    from: f32 = 0.0
+}
+
+@derive(Copy)
+struct Mother {
+    x: f32 = 0.0
+    /// The height of the hatch.
+    y: f32 = -470.0
+    /// Who looks out of the windows, and when each one came in.
+    guests: [u64; 7] = [99, 99, 99, 99, 99, 99, 99]
+    skins: [u64; 7] = [0, 0, 0, 0, 0, 0, 0]
+    came: [f32; 7] = [9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0]
+    next: u64 = 0
+    s: f32 = 0.0
+    sv: f32 = 0.0
+    /// The light around the hatch after a thing went in.
+    flash: f32 = 0.0
+    open: f32 = 0.0
+    /// The points of a tower while it goes in.
+    sum: u32 = 0
+}
+
+@derive(Copy)
+struct Want { kind: u64, need: u32, got: u32 = 0, t: f32 = 9.0 }
+
+@derive(Copy)
+struct Noise { what: u32, x: f32, loud: f32, pitch: f32 }
+@derive(Copy)
+struct Bit { part: u32, x: f32, y: f32, vx: f32, vy: f32, pull: f32 = 0.0, drag: f32 = 1.0, age: f32 = 0.0, life: f32 = 1.0, size: f32 = 1.0, grow: f32 = 0.0, a: f32 = 0.0, spin: f32 = 0.0, color: u32 = 0xFFFFFF, glow: bool = false }
+/// A word that jumps up and goes away.
+struct Pop { text: str, x: f32, y: f32, t: f32, size: f32, color: u32 }
+
+// The parts of particles.
+const B_DUST: u32 = 0
+const B_STAR: u32 = 1
+const B_FEATHER: u32 = 2
+const B_NOTE: u32 = 3
+const B_HEART: u32 = 4
+const B_RING: u32 = 5
+const B_DOT: u32 = 6
+const B_STRAW: u32 = 7
+const B_FLAKE: u32 = 8
+const B_WHAT: u32 = 9
+const B_PAPER: u32 = 10
+const B_BANG: u32 = 11
+const B_ZED: u32 = 12
+
+struct Farm {
+    plan: Night
+    people: u64
+    /// Two ships against each other: each one has its own mother ship.
+    against: bool
+    /// The computer plays, and nobody hears it.
+    demo: bool
+    seed: u64
+    dice: b2d.Random
+    time: f32
+    /// Seconds since the order was done, or below 0.
+    done: f32
+    things: Vec<Thing>
+    ships: [Ship; 2]
+    mothers: [Mother; 2]
+    wants: Vec<Want>
+    score: [u32; 2]
+    /// The highest tower that went in, how many slippers hit, and whether the wish of the night came true.
+    tallest: u32
+    hits: u32
+    wished: bool
+    wished_t: f32
+    grounds: Vec<b2d.Body>
+    bits: Vec<Bit>
+    pops: Vec<Pop>
+    noises: Vec<Noise>
+    shake: f32
+    /// Kinds that went in, one bit for each.
+    met: u64
+    hops: u32
+    /// The farm itself.
+    slippers: Vec<Slipper>
+    washing: Vec<Cloth>
+    lamps: Vec<Lamp>
+    marks: Vec<Mark>
+    drawn: bool
+    drawn_t: f32
+    /// How much of the picture is there, 0 to 1.
+    share: f32
+    pressed: u64
+    mat: f32
+    mat_v: f32
+    mill_a: f32
+    mill_v: f32
+    blow: f32
+    /// How far the wind has gone, for the snow.
+    drift: f32
+    awake: bool
+    giant: Giant
+    /// The moon went down before the order was done.
+    late: bool
+    /// How far two ships can go from each other, so that both stay in the picture. 0 is no limit.
+    leash: f32
+}
+
+fn Farm.noise(mut f: Farm, what: u32, x: f32, loud: f32, pitch: f32) { if f.noises.len() < 24 { f.noises.push(Noise { what, x, loud, pitch }) } }
+fn Farm.bit(mut f: Farm, b: Bit) { if f.bits.len() < 260 { f.bits.push(b) } }
+fn Farm.pop(mut f: Farm, text: str, x: f32, y: f32, size: f32, color: u32) { if f.pops.len() < 12 { f.pops.push(Pop { text: text.clone(), x, y, t: 0.0, size, color }) } }
+/// Many small things that fly away from a point.
+fn Farm.burst(mut f: Farm, part: u32, n: u32, x: f32, y: f32, speed: f32, up: f32, life: f32, size: f32, color: u32) {
+    for _ in 0..n {
+        let a = f.dice.range(0.0, 6.2832)
+        let v = speed * f.dice.range(0.35, 1.0)
+        let q = f.dice.range(0.7, 1.2)
+        let spin = f.dice.range(-5.0, 5.0)
+        f.bit(Bit { part, x, y, vx: cos(a) * v, vy: sin(a) * v * 0.8 - up, pull: if part == B_DUST || part == B_FEATHER { 60.0 } else { 420.0 }, drag: if part == B_FEATHER { 2.6 } else { 1.6 }, life: life * q, size: size * q, grow: if part == B_DUST { 0.9 } else { -0.3 }, a, spin, color, glow: part == B_DOT })
+    }
+}
+fn Farm.ring(mut f: Farm, x: f32, y: f32, size: f32, life: f32, color: u32) { f.bit(Bit { part: B_RING, x, y, vx: 0.0, vy: 0.0, life, size: size * 0.2, grow: size / life, color, glow: true }) }
+
+/// The body of a thing in the world of the physics.
+fn body_of(mut w: b2d.World, kind: u64, x: f32, y: f32, a: f32) -> b2d.Body needs { b2d.Host } {
+    let k = KIND[kind]
+    let how = b2d.Solid { angle: a, density: rk.max(0.5, k.heavy) * 0.9, friction: 0.7, bounce: k.bounce, round: k.round, spin_drag: 0.6, drag: 0.05 }
+    if kind == HAY { return w.add_circle(x, y, k.w * 0.5, how) }
+    w.add_box(x, y, k.w, k.h, how)
+}
+
+fn Farm.new(mut w: b2d.World, plan: Night, people: u64, against: bool, seed: u64) -> Farm needs { b2d.Host } {
+    let (wide, start) = (plan.wide, plan.start)
+    let m = Mother { x: plan.mother, y: plan.hatch }
+    let f = Farm {
+        plan: plan.clone(), people, against, demo: false, seed, dice: b2d.Random.new(seed + 11), time: 0.0, done: -1.0, things: [], ships: [Ship {}, Ship {}], mothers: [m, m], wants: []
+        score: [0, 0], tallest: 0, hits: 0, wished: plan.wish == W_DRY, wished_t: 9.0, grounds: [], bits: [], pops: [], noises: [], shake: 0.0, met: 0, hops: 0
+        slippers: [], washing: [], lamps: [], marks: picture(plan.figure, plan.hill), drawn: plan.figure == 0, drawn_t: 0.0, share: 0.0, pressed: 0
+        mat: 0.0, mat_v: 0.0, mill_a: 0.0, mill_v: 1.0, blow: 0.0, drift: 0.0, awake: false, giant: Giant {}, late: false, leash: 0.0
+    }
+    if against { f.mothers = [Mother { x: 370.0, y: -440.0 }, Mother { x: wide - 370.0, y: -440.0 }] }
+    for i in 0..2u64 {
+        let q = Ship {}
+        q.x = if against { f.mothers[i].x + (if i == 0 { 330.0 } else { -330.0 }) } else { f.mothers[0].x + (if i == 0 { start } else { start + 210.0 }) }
+        q.y = -380.0
+        q.face = if against && i == 1 { -1.0 } else { 1.0 }
+        f.ships[i] = q
+    }
+    // The ground: lines from point to point, with ice in the pond.
+    let points: Vec<f32> = []
+    let x: f32 = -200.0
+    while x <= wide + 200.0 { points.push(x); points.push(f.land(x)); x += 40.0 }
+    f.grounds.push(w.add_ground(points, b2d.Solid { friction: 0.8 }))
+    f.grounds.push(w.add_ground([-60.0, -4000.0, -60.0, 600.0], b2d.Solid {}))
+    f.grounds.push(w.add_ground([wide + 60.0, -4000.0, wide + 60.0, 600.0], b2d.Solid {}))
+    for q in f.plan.wants { f.wants.push(q) }
+    for q in f.plan.herd { f.add(mut w, q.kind, q.x, q.skin) }
+    for x in f.plan.lamps { f.lamps.push(Lamp { x }) }
+    if f.plan.line > 0.0 { for i in 0..4u32 { f.washing.push(Cloth { x: f.plan.line - 135.0 + 90.0 * i.to_f32(), kind: i + 1 }) } }
+    if f.plan.giant {
+        // One bottle lies on the back of the giant cow.
+        for i in 0..f.things.len() { if f.things[i].kind == BOTTLE && f.things[i].x == GIANT_X { f.things[i].state = PIN } }
+    }
+    f
+}
+/// Take everything out of the physics.
+fn Farm.clear(mut f: Farm, mut w: b2d.World) needs { b2d.Host } {
+    for t in f.things { w.remove(t.body) }
+    for b in f.grounds { w.remove(b) }
+    f.things.clear()
+    f.grounds.clear()
+}
+fn Farm.add(mut f: Farm, mut w: b2d.World, kind: u64, x: f32, skin: u64) needs { b2d.Host } {
+    let y = f.land(x) - KIND[kind].h * 0.5 - 2.0
+    let blink = f.dice.range(0.5, 4.0)
+    let think = f.dice.range(0.2, 2.5)
+    let phase = f.dice.range(0.0, 6.28)
+    let far = f.dice.range(-1.0, 1.0)
+    let look: f32 = if f.dice.chance(0.5) { 1.0 } else { -1.0 }
+    f.things.push(Thing { kind, body: body_of(mut w, kind, x, y, 0.0), state: if KIND[kind].beast { WALK } else { REST }, x, y, look, think, home: x, skin, blink, phase, far })
+}
+
+/// The height of the ground.
+fn Farm.land(f: Farm, x: f32) -> f32 { f.plan.land(x) }
+
+// ---------------------------------------------------------------------------------------------- one step
+
+fn Farm.step(mut f: Farm, mut w: b2d.World, dt: f32, hands: [rk.Hand; 2]) needs { b2d.Host } {
+    f.time += dt
+    if f.done >= 0.0 { f.done += dt }
+    f.wished_t += dt
+    if !f.late && !f.against && f.done < 0.0 && f.time > f.plan.limit { f.late = true; f.noise(N_CROW, f.plan.house, 0.8, 1.0) }
+    f.shake *= std.f32.exp(-6.0 * dt)
+    for i in 0..f.people { f.step_ship(mut w, i, hands[i], dt) }
+    let gap = f.ships[1].x - f.ships[0].x
+    if f.people > 1 && f.leash > 0.0 && abs(gap) > f.leash {
+        let pull = sign(gap) * rk.min(300.0, abs(gap) - f.leash) * 26.0 * dt
+        f.ships[0].vx += pull
+        f.ships[1].vx -= pull
+    }
+    for i in 0..f.things.len() { f.step_thing(mut w, i, dt) }
+    w.step(dt)
+    for i in 0..f.things.len() {
+        let t = f.things[i]
+        if t.state == SUCK || t.state == GONE || t.state == CHUTE || t.state == PIN { continue }
+        let p = w.place(t.body)
+        t.x = p.x
+        t.y = p.y
+        t.a = p.angle
+        let (vx, vy) = w.speed(t.body)
+        t.vx = vx
+        t.vy = vy
+        f.things[i] = t
+    }
+    f.step_farm(mut w, dt)
+    f.step_slippers(dt)
+    f.press(dt)
+    f.step_giant(mut w, dt)
+    f.step_mothers(dt)
+    f.step_bits(dt)
+    f.check()
+}
+/// Look whether the order is done, and whether the wish came true.
+fn Farm.check(mut f: Farm) {
+    if f.against || f.done >= 0.0 { return }
+    let now = match f.plan.wish {
+        W_TOWER => f.tallest >= f.plan.wish_n
+        W_JUMP => f.hops >= f.plan.wish_n
+        W_DRY => f.hits == 0
+        _ => f.wished
+    }
+    if now && !f.wished { f.wish_true() }
+    if f.plan.wish == W_DRY { f.wished = now }
+    let all = f.drawn && !f.plan.giant
+    for q in f.wants { if q.got < q.need { all = false } }
+    if all { f.finish() }
+}
+fn Farm.finish(mut f: Farm) { if f.done < 0.0 { f.done = 0.0; f.noise(N_WIN, f.mothers[0].x, 0.9, 1.0) } }
+fn Farm.wish_true(mut f: Farm) {
+    f.wished = true
+    f.wished_t = 0.0
+    f.noise(N_WISH, f.ships[0].x, 0.8, 1.0)
+}
+/// The stars of this night: the order, the moon, and the wish.
+fn Farm.stars(f: Farm) -> u32 { if f.done < 0.0 { 0 } else { 1 + (if f.late { 0u32 } else { 1 }) + (if f.wished { 1u32 } else { 0 }) } }
+
+fn Farm.step_bits(mut f: Farm, dt: f32) {
+    for b in mut f.bits {
+        b.age += dt
+        let k = std.f32.exp(-b.drag * dt)
+        b.vx *= k
+        b.vy = b.vy * k + b.pull * dt
+        b.x += b.vx * dt
+        b.y += b.vy * dt
+        b.a += b.spin * dt
+        b.size = rk.max(0.02, b.size + b.grow * dt)
+    }
+    f.bits.retain({ (b) -> bool => b.age < b.life })
+    for p in mut f.pops { p.t += dt; p.y -= dt * 46.0 }
+    f.pops.retain({ (p) -> bool => p.t < 1.5 })
+}

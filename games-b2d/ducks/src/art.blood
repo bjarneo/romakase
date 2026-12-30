@@ -1,0 +1,190 @@
+/// All pictures, which are loaded one time, and the small helpers that draw them.
+namespace game
+
+const VIEWS: u64 = 13
+const SKINS: [str; 8] = ["yellow", "pink", "green", "blue", "punk", "gunner", "knight", "fizz"]
+const PROPS: [str; 45] = [
+    "sponge", "lily0", "lily1", "candle", "ring", "plug", "tap_home", "tap_lion", "tap_hose"
+    "bottle_pink", "bottle_pump", "bottle_duck", "cup", "soap", "towels", "slippers", "brush", "plant", "stool", "cat", "cat_head"
+    "candelabra", "armour", "chest", "goblet", "barrel", "owl", "banner"
+    "gnome", "mushroom", "flowers0", "flowers1", "stones", "hedgehog", "snail", "sunflower"
+    "palm", "flamingo", "sloth", "hot_stones", "rolls", "drink", "column", "hero0", "hero1"
+]
+const P_SPONGE: u64 = 0
+const P_LILY: u64 = 1
+const P_CANDLE: u64 = 3
+const P_RING: u64 = 4
+const P_PLUG: u64 = 5
+const P_TAP: u64 = 6
+const P_BPINK: u64 = 9
+const P_BPUMP: u64 = 10
+const P_BDUCK: u64 = 11
+const P_CUP: u64 = 12
+const P_SOAP: u64 = 13
+const P_TOWELS: u64 = 14
+const P_SLIPPERS: u64 = 15
+const P_BRUSH: u64 = 16
+const P_PLANT: u64 = 17
+const P_STOOL: u64 = 18
+const P_CAT: u64 = 19
+const P_CATHEAD: u64 = 20
+const P_CANDELABRA: u64 = 21
+const P_ARMOUR: u64 = 22
+const P_CHEST: u64 = 23
+const P_GOBLET: u64 = 24
+const P_BARREL: u64 = 25
+const P_OWL: u64 = 26
+const P_BANNER: u64 = 27
+const P_GNOME: u64 = 28
+const P_MUSHROOM: u64 = 29
+const P_FLOWERS: u64 = 30
+const P_STONES: u64 = 32
+const P_HEDGEHOG: u64 = 33
+const P_SNAIL: u64 = 34
+const P_SUNFLOWER: u64 = 35
+const P_PALM: u64 = 36
+const P_FLAMINGO: u64 = 37
+const P_SLOTH: u64 = 38
+const P_HOT: u64 = 39
+const P_ROLLS: u64 = 40
+const P_DRINK: u64 = 41
+const P_COLUMN: u64 = 42
+const P_HERO: u64 = 43
+
+// The fields of data/fx.png.
+const F_DISC: u32 = 0
+const F_RING: u32 = 1
+const F_THIN: u32 = 2
+const F_SPARK: u32 = 3
+const F_BUBBLE: u32 = 4
+const F_PEARL: u32 = 5
+const F_SOAP: u32 = 6
+const F_SPIT: u32 = 7
+const F_DROP: u32 = 8
+const F_PAPER: u32 = 9
+const F_STAR: u32 = 10
+const F_HEART: u32 = 11
+const F_WAVE: u32 = 12
+const F_BOW: u32 = 13
+const F_PASTE: u32 = 14
+const F_LIGHT: u32 = 15
+
+struct Art {
+    /// For each direction: 8 skins, 2 open beaks, 9 hats, 8 sails and the shield.
+    skins: Vec<rk.Part>
+    beaks: Vec<rk.Part>
+    hats: Vec<rk.Part>
+    sails: Vec<rk.Part>
+    shields: Vec<rk.Part>
+    /// Fish, submarine, frog, swan, boat and duckling.
+    toys: Vec<rk.Part>
+    squid: Vec<rk.Part>
+    buoy: rk.Part
+    /// The crab, its key in 4 turns, its claws, the toothbrush ship, the hippo and the shark.
+    crab: Vec<rk.Part>
+    keys: Vec<rk.Part>
+    claws: Vec<rk.Part>
+    bristle: Vec<rk.Part>
+    hippo: Vec<rk.Part>
+    shark: Vec<rk.Part>
+    props: Vec<rk.Part>
+    bombs: Vec<rk.Part>
+    eye: rk.Part, pupil: rk.Part, shut: rk.Part, glad: rk.Part, dizzy: rk.Part, brow: rk.Part, lash: rk.Part
+    soaps: Vec<rk.Part>
+    star: rk.Part, star_off: rk.Part, pearl: rk.Part, tick: rk.Part, lock: rk.Part, arrow: rk.Part, mark: rk.Part
+    dpad: rk.Part, dpad_on: rk.Part, key_a: rk.Part, key_b: rk.Part, bubble: rk.Part, heart: rk.Part, flame: rk.Part, fly: rk.Part, knob: rk.Part, fin: rk.Part
+    logo: Vec<rk.Part>
+    logo_w: Vec<f32>
+    fx: b2d.Image
+    dark: b2d.Image
+    light: b2d.Image
+    white: b2d.Image
+    ground: b2d.Canvas
+    /// Pixels for one unit on the ground canvas.
+    ground_k: f32
+    look: rk.Look
+}
+
+/// How much room the ground canvas has, in units.
+const GROUND_W: f32 = 2160.0
+const GROUND_H: f32 = 1360.0
+const ZOOM: f32 = 0.88
+
+fn row(s: rk.Sheet, name: str, n: u64, mut out: Vec<rk.Part>) fails { b2d.Error } { for k in 0..n { out.push(s.part("${name}_${k}")?) } }
+
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.open(mut g, "ships")?
+    let b = rk.Sheet.open(mut g, "boss")?
+    let l = rk.Sheet.open(mut g, "land")?
+    let u = rk.Sheet.open(mut g, "ui")?
+    let (skins, beaks, hats, sails, shields): (Vec<rk.Part>, Vec<rk.Part>, Vec<rk.Part>, Vec<rk.Part>, Vec<rk.Part>) = ([], [], [], [], [])
+    for n in SKINS { row(s, n, VIEWS, mut skins)? }
+    row(s, "open", VIEWS, mut beaks)?
+    row(s, "wide", VIEWS, mut beaks)?
+    for i in 0..9u64 { row(s, "hat${i}", VIEWS, mut hats)? }
+    for i in 0..8u64 { row(s, "sail${i}", VIEWS, mut sails)? }
+    row(s, "shield", VIEWS, mut shields)?
+    let (toys, squid): (Vec<rk.Part>, Vec<rk.Part>) = ([], [])
+    for n in ["fish", "sub", "frog", "swan", "boat", "chick"] { row(s, n, VIEWS, mut toys)? }
+    row(s, "squid", 3, mut squid)?
+    let (crab, keys, claws, bristle, hippo, shark): (Vec<rk.Part>, Vec<rk.Part>, Vec<rk.Part>, Vec<rk.Part>, Vec<rk.Part>, Vec<rk.Part>) = ([], [], [], [], [], [])
+    row(b, "crab", VIEWS, mut crab)?
+    for q in 0..4u64 { row(b, "key${q}", VIEWS, mut keys)? }
+    row(b, "claw0", 24, mut claws)?
+    row(b, "claw1", 24, mut claws)?
+    row(b, "bristle", VIEWS, mut bristle)?
+    row(b, "hippo0", VIEWS, mut hippo)?
+    // From behind, nobody sees that a mouth is open.
+    for k in 0..VIEWS { hippo.push(b.part(if k < 4 { "hippo0_${k}" } else { "hippo1_${k}" })?) }
+    row(b, "shark0", VIEWS, mut shark)?
+    for k in 0..VIEWS { shark.push(b.part(if k < 4 { "shark0_${k}" } else { "shark1_${k}" })?) }
+    let (props, bombs, soaps, logo): (Vec<rk.Part>, Vec<rk.Part>, Vec<rk.Part>, Vec<rk.Part>) = ([], [], [], [])
+    for n in PROPS { props.push(l.part(n)?) }
+    for i in 0..5u64 { bombs.push(l.part("bomb${i}")?); soaps.push(u.part("soap${i}")?) }
+    let logo_w: Vec<f32> = []
+    for i in 0..4u64 { logo.push(u.part("a${i}")?); logo_w.push(u.part("wa${i}")?.w) }
+    for i in 0..6u64 { logo.push(u.part("b${i}")?); logo_w.push(u.part("wb${i}")?.w) }
+    let look = rk.Look { font: g.load_font("font.ttf", 40.0)?, main: b2d.hex(0xFFD23B), box: b2d.hex(0x1E5C8C) }
+    let k = rk.min(rk.View.of(g).s * ZOOM, 4096.0 / GROUND_W)
+    let ground = g.make_canvas((GROUND_W * k).to_u32(), (GROUND_H * k).to_u32())
+    Art {
+        skins, beaks, hats, sails, shields, toys, squid, buoy: s.part("buoy_0")?, crab, keys, claws, bristle, hippo, shark, props, bombs
+        eye: u.part("eye")?, pupil: u.part("pupil")?, shut: u.part("shut")?, glad: u.part("glad")?, dizzy: u.part("dizzy")?, brow: u.part("brow")?, lash: u.part("lash")?, soaps
+        star: u.part("star")?, star_off: u.part("star_off")?, pearl: u.part("pearl")?, tick: u.part("tick")?, lock: u.part("lock")?, arrow: u.part("arrow")?, mark: u.part("mark")?
+        dpad: u.part("dpad")?, dpad_on: u.part("dpad_on")?, key_a: u.part("key_a")?, key_b: u.part("key_b")?, bubble: u.part("bubble")?, heart: u.part("heart")?, flame: u.part("flame")?, fly: u.part("fly")?, knob: u.part("knob")?, fin: u.part("fin")?
+        logo, logo_w, fx: g.load_image("fx.png")?, dark: g.load_image("water_dark.png")?, light: g.load_image("water_light.png")?, white: rk.white(mut g), ground, ground_k: k, look
+    }
+}
+/// One field of data/fx.png, `r` units from its middle to its edge.
+fn Art.dot(a: Art, mut g: b2d.Game, cell: u32, x: f32, y: f32, r: f32, angle: f32) needs { b2d.Host } {
+    let k = r / 30.0
+    g.place(a.fx.cell(cell, 64.0, 64.0).centered(), b2d.Place { x, y, angle, sx: k, sy: k })
+}
+/// The same, but flat: it lies on the water.
+fn Art.flat(a: Art, mut g: b2d.Game, cell: u32, x: f32, y: f32, r: f32) needs { b2d.Host } {
+    let k = r / 30.0
+    g.place(a.fx.cell(cell, 64.0, 64.0).centered(), b2d.Place { x, y, sx: k, sy: k * Q })
+}
+
+/// Which picture shows a direction, and if it is mirrored.
+fn view_of(yaw: f32) -> (u64, bool) {
+    let n = (std.f32.round(yaw / (PI / 12.0)).to_i32() + 6) % 24
+    let k = if n < 0 { n + 24 } else { n }
+    if k <= 12 { (k.to_u64(), false) } else { ((24 - k).to_u64(), true) }
+}
+/// The direction of a picture, so that eyes sit where the picture has its head.
+fn yaw_of(yaw: f32) -> f32 { std.f32.round(yaw / (PI / 12.0)) * PI / 12.0 }
+
+/// A heap of foam from round puffs: x, y and size of each one, on the screen.
+struct Foam { puffs: Vec<(f32, f32, f32)> }
+fn Foam.new() -> Foam { Foam { puffs: [] } }
+fn Foam.add(mut f: Foam, x: f32, y: f32, r: f32) { if r > 1.0 { f.puffs.push((x, y, r)) } }
+/// First all outlines, then all shades, then all light parts, so that the puffs grow together to one white heap.
+fn Foam.draw(mut f: Foam, mut g: b2d.Game, a: Art, edge: f32, tint: b2d.Color) needs { b2d.Host } {
+    if edge > 0.0 { g.color(ink()); for (x, y, r) in f.puffs { a.dot(mut g, F_DISC, x, y, r + edge, 0.0) } }
+    g.color(hue(0xF2A6CF).mix(tint, 0.25))
+    for (x, y, r) in f.puffs { a.dot(mut g, F_DISC, x, y, r, 0.0) }
+    g.color(white().mix(tint, 0.12))
+    for (x, y, r) in f.puffs { a.dot(mut g, F_DISC, x - r * 0.05, y - r * 0.17, r * 0.87, 0.0) }
+    f.puffs.clear()
+}

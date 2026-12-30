@@ -1,0 +1,200 @@
+/// The edges of a place: three rows of plants behind it, its two sides, and the leaves close to the eye.
+namespace game
+
+/// One row behind the picnic. 0 is the farthest.
+fn row(mut g: b2d.Game, a: Art, l: Level, i: u32, mut dice: b2d.Random) needs { b2d.Host } {
+    let t = tone(l.place)
+    let (x0, x1) = (-800.0f32, l.w + 800.0)
+    let long = x1 - x0
+    if i == 0 { rk.sky(mut g, a.white, x0, -900.0, long, 880.0, t.high, t.low) }
+    match l.place {
+        0 => {
+            if i == 0 {
+                // The sun behind the leaves.
+                for k in 0..26u32 {
+                    let r = dice.range(26.0, 90.0)
+                    g.color(b2d.hex(if k % 3 == 0 { 0xFFFBE0 } else { 0xE4F29A }).with_alpha(dice.range(0.25, 0.6)))
+                    g.circle(dice.range(x0, x1), dice.range(-560.0, -200.0), r)
+                }
+            }
+            grasses(mut g, a, x0, x1, i, mut dice, [0xB9D48Au32, 0xC9E59A, 0xFFFFFF][i.to_u64()])
+            if i == 2 { flowers(mut g, a, x0, x1, ["daisy", "poppy", "bell_", "puff"], mut dice, white()) }
+        }
+        1 => {
+            if i == 0 {
+                // The sea and its horizon, with small boats.
+                g.color(b2d.hex(0x2F9FCC))
+                g.rect(x0, -330.0, long, 330.0)
+                g.color(b2d.hex(0x7FDDEB))
+                for k in 0..60u32 { g.round_rect(dice.range(x0, x1), -318.0 + k.to_f32() * 4.0, dice.range(30.0, 90.0), 4.0, 2.0) }
+                for k in 0..7u32 {
+                    let (x, y) = (x0 + 180.0 + k.to_f32() * long / 7.0, -322.0f32)
+                    g.color(ink())
+                    g.triangle(x - 4.0, y - 82.0, x - 4.0, y - 6.0, x + 48.0, y - 6.0)
+                    g.color(b2d.hex([0xFFFFFFu32, 0xFF8A6A, 0xFFE27A][(k % 3).to_u64()]))
+                    g.triangle(x, y - 70.0, x, y - 11.0, x + 38.0, y - 11.0)
+                    g.color(ink())
+                    g.round_rect(x - 30.0, y - 5.0, 76.0, 18.0, 8.0)
+                    g.color(b2d.hex(0xB5733A))
+                    g.round_rect(x - 25.0, y - 1.0, 66.0, 10.0, 5.0)
+                }
+            }
+            if i == 1 {
+                for k in 0..(long / 230.0).to_u32() { blob(mut g, a.white, x0 + k.to_f32() * 230.0, -150.0, 210.0, 110.0 + dice.range(0.0, 40.0), k, 0.1, b2d.hex(0xF6DDA4)) }
+                for k in 0..(long / 520.0).to_u32() { rk.put_with(mut g, a.plant("parasol"), x0 + 210.0 + k.to_f32() * 520.0 + dice.range(-80.0, 80.0), -90.0, dice.range(-0.2, 0.2), 0.9, 0.9) }
+            }
+            if i > 0 { let n = (long / (if i == 1 { 190.0 } else { 150.0 })).to_u32(); for k in 0..n {
+                g.color(b2d.hex(if i == 1 { 0xE4DCB0 } else { 0xFFFFFF }))
+                let s = dice.range(0.55, 0.95)
+                rk.put_with(mut g, a.plant("dune"), x0 + (k.to_f32() + dice.range(0.1, 0.9)) * long / n.to_f32(), 6.0 - (2 - i).to_f32() * 50.0, dice.range(-0.1, 0.1), if dice.chance(0.5) { s } else { -s }, s)
+            } }
+        }
+        2 => {
+            if i == 0 {
+                // Mountains with snow.
+                for k in 0..12u32 {
+                    let x = x0 + (k.to_f32() + 0.5) * long / 12.0 + dice.range(-60.0, 60.0)
+                    let (h, r) = (dice.range(260.0, 430.0), dice.range(260.0, 360.0))
+                    let y: f32 = -60.0
+                    g.color(b2d.hex(0x7C9BD0))
+                    g.triangle(x - r, y, x, y - h, x + r, y)
+                    g.color(b2d.hex(0x6384BC))
+                    g.triangle(x + r * 0.12, y, x, y - h, x + r, y)
+                    g.color(b2d.hex(0xF4F9FF))
+                    g.triangle(x - r * 0.32, y - h * 0.68, x, y - h, x + r * 0.06, y - h * 0.62)
+                    g.color(b2d.hex(0xD3E3F8))
+                    g.triangle(x + r * 0.06, y - h * 0.62, x, y - h, x + r * 0.32, y - h * 0.68)
+                }
+            }
+            if i == 1 {
+                for k in 0..(long / 120.0).to_u32() { pine(mut g, x0 + k.to_f32() * 120.0 + dice.range(-30.0, 30.0), -46.0, dice.range(0.8, 1.35)) }
+                g.color(b2d.hex(0xE6F0FC))
+                g.rect(x0, -70.0, long, 80.0)
+            }
+            if i == 2 {
+                // A fence with snow on it.
+                g.color(ink())
+                g.rect(x0, -108.0, long, 30.0)
+                g.color(b2d.hex(0xA8683A))
+                g.rect(x0, -103.0, long, 20.0)
+                for k in 0..(long / 150.0).to_u32() {
+                    let x = x0 + k.to_f32() * 150.0
+                    g.color(ink())
+                    g.round_rect(x - 5.0, -172.0, 46.0, 180.0, 8.0)
+                    g.color(b2d.hex(0xB97845))
+                    g.rect(x, -166.0, 36.0, 170.0)
+                    g.color(b2d.hex(0x8F5630))
+                    g.rect(x + 22.0, -166.0, 14.0, 170.0)
+                    g.color(ink())
+                    g.ellipse(x + 18.0, -170.0, 33.0, 18.0)
+                    g.color(white())
+                    g.ellipse(x + 18.0, -171.0, 28.0, 13.0)
+                }
+                for k in 0..(long / 260.0).to_u32() { g.color(white()); let s = dice.range(0.7, 1.05); rk.put_with(mut g, a.plant("drift"), x0 + k.to_f32() * 260.0 + dice.range(-50.0, 50.0), 2.0, 0.0, s, s * 0.9) }
+            }
+        }
+        _ => {
+            if i == 0 {
+                for k in 0..90u32 { g.color(white().with_alpha(dice.range(0.3, 0.9))); g.circle(dice.range(x0, x1), dice.range(-850.0, -260.0), dice.range(1.6, 4.0)) }
+                let mx = l.w * 0.72
+                g.color(b2d.hex(0xFFF3C4).with_alpha(0.18))
+                g.circle(mx, -390.0, 120.0)
+                g.color(b2d.hex(0xFFF3C4))
+                g.circle(mx, -390.0, 70.0)
+                g.color(b2d.hex(0xF0D88E))
+                g.circle(mx - 22.0, -405.0, 13.0)
+                g.circle(mx + 20.0, -372.0, 18.0)
+                g.circle(mx + 14.0, -424.0, 8.0)
+            }
+            let n = (long / (if i == 2 { 190.0 } else { 160.0 })).to_u32()
+            for k in 0..n {
+                let s = dice.range(1.0, 1.5) - i.to_f32() * 0.1
+                g.color(b2d.hex([0x5A62A8u32, 0x8C94D8, 0xFFFFFF][i.to_u64()]))
+                rk.put_with(mut g, a.plant("bush"), x0 + (k.to_f32() + dice.range(0.2, 0.8)) * long / n.to_f32(), 20.0 - (2 - i).to_f32() * 74.0, 0.0, if dice.chance(0.5) { s } else { -s }, s)
+            }
+        }
+    }
+    // Air between the rows.
+    if i < 2 && l.place != CABIN { rk.sky(mut g, a.white, x0, -620.0, long, 620.0, t.haze.with_alpha(0.0), t.haze.with_alpha(0.34)) }
+}
+fn grasses(mut g: b2d.Game, a: Art, x0: f32, x1: f32, i: u32, mut dice: b2d.Random, tint: u32) needs { b2d.Host } {
+    let n = ((x1 - x0) / 118.0).to_u32()
+    for k in 0..n {
+        let s = dice.range(0.72, 1.12) + (2 - i).to_f32() * 0.12
+        g.color(b2d.hex(tint))
+        rk.put_with(mut g, a.plant(if (k + i) % 2 == 0 { "grass_a" } else { "grass_b" }), x0 + (k.to_f32() + dice.range(0.1, 0.9)) * (x1 - x0) / n.to_f32(), 8.0 - (2 - i).to_f32() * 40.0, dice.range(-0.09, 0.09), if dice.chance(0.5) { s } else { -s }, s)
+    }
+}
+fn flowers(mut g: b2d.Game, a: Art, x0: f32, x1: f32, heads: [str], mut dice: b2d.Random, tint: b2d.Color) needs { b2d.Host } {
+    let n = ((x1 - x0) / 210.0).to_u32()
+    for k in 0..n {
+        let (x, y, s) = (x0 + (k.to_f32() + dice.range(0.2, 0.8)) * (x1 - x0) / n.to_f32(), 12.0f32, dice.range(0.8, 1.15))
+        let lean = dice.range(-0.14, 0.14)
+        let high: f32 = if k % 2 == 0 { 220.0 } else { 150.0 }
+        g.color(tint)
+        rk.put_with(mut g, a.plant(if k % 2 == 0 { "stem_a" } else { "stem_b" }), x, y, lean, s, s)
+        rk.put_with(mut g, a.plant(heads[dice.below(heads.len())]), x + sin(lean) * high * s, y - cos(lean) * high * s, lean, s, s)
+    }
+}
+fn pine(mut g: b2d.Game, x: f32, y: f32, s: f32) needs { b2d.Host } {
+    for (up, r, h) in [(0.0f32, 84.0f32, 110.0f32), (62.0, 66.0, 100.0), (120.0, 46.0, 90.0)] {
+        let b = y - up * s
+        g.color(ink())
+        g.triangle(x - (r + 8.0) * s, b + 5.0, x, b - (h + 12.0) * s, x + (r + 8.0) * s, b + 5.0)
+        g.color(b2d.hex(0x4E8E74))
+        g.triangle(x - r * s, b, x, b - h * s, x + r * s, b)
+        g.color(b2d.hex(0x39705E))
+        g.triangle(x + r * 0.1 * s, b, x, b - h * s, x + r * s, b)
+        g.color(b2d.hex(0xF1F7FF))
+        g.triangle(x - r * 0.42 * s, b - h * 0.58 * s, x, b - h * s, x + r * 0.42 * s, b - h * 0.58 * s)
+    }
+}
+
+/// The left and the right side.
+fn sides(mut g: b2d.Game, a: Art, l: Level, mut dice: b2d.Random) needs { b2d.Host } {
+    let n = (l.h / 105.0).to_u32() + 3
+    for k in 0..n {
+        let y = 60.0 + k.to_f32() * 105.0
+        for right in [false, true] {
+            let out = dice.range(70.0, 130.0)
+            let x = if right { l.w + out } else { -out }
+            let s = dice.range(0.62, 0.95)
+            let turn = dice.range(0.02, 0.16) * (if right { 1.0 } else { -1.0 })
+            let flip = if dice.chance(0.5) { s } else { -s }
+            g.color(white())
+            match l.place {
+                0 => {
+                    rk.put_with(mut g, a.plant(if k % 2 == 0 { "grass_a" } else { "grass_b" }), x, y, turn, flip, s)
+                    if k % 4 == 1 { rk.put_with(mut g, a.plant(if right { "mush_brown" } else { "mush_red" }), x + (if right { -40.0 } else { 40.0 }), y + 20.0, turn, s, s) }
+                }
+                1 => {
+                    if right && l.sea { continue }
+                    rk.put_with(mut g, a.plant("dune"), x, y, turn, flip * 0.9, s * 0.9)
+                    if k % 5 == 2 { rk.put_with(mut g, a.plant("stone_a"), x, y + 20.0, 0.0, flip, s) }
+                }
+                2 => {
+                    rk.put_with(mut g, a.plant("drift"), x + (if right { 60.0 } else { -60.0 }), y, 0.0, flip * 1.3, s * 1.2)
+                    if k % 4 == 1 { rk.put_with(mut g, a.plant("wood"), x + (if right { 30.0 } else { -30.0 }), y + 10.0, 0.0, 0.9, 0.9) }
+                }
+                _ => { rk.put_with(mut g, a.plant("bush"), x + (if right { 60.0 } else { -60.0 }), y + 20.0, 0.0, flip * 1.4, s * 1.4) }
+            }
+        }
+    }
+}
+/// What stands between the eye and the picnic, at its lower edge.
+fn front(mut g: b2d.Game, a: Art, l: Level, mut dice: b2d.Random) needs { b2d.Host } {
+    let (x0, x1) = (-500.0f32, l.w + 500.0)
+    let n = ((x1 - x0) / 170.0).to_u32()
+    for k in 0..n {
+        let x = x0 + (k.to_f32() + dice.range(0.1, 0.9)) * (x1 - x0) / n.to_f32()
+        let y = l.h + dice.range(330.0, 390.0)
+        let s = dice.range(0.8, 1.15)
+        let flip = if dice.chance(0.5) { s } else { -s }
+        match l.place {
+            0 => { g.color(b2d.hex(0x8FB070)); rk.put_with(mut g, a.plant(if k % 2 == 0 { "grass_a" } else { "grass_b" }), x, y + 90.0, dice.range(-0.15, 0.15), flip, s) }
+            1 => { g.color(b2d.hex(0xD8C8A0)); rk.put_with(mut g, a.plant("dune"), x, y + 20.0, dice.range(-0.15, 0.15), flip, s) }
+            2 => { g.color(b2d.hex(0xD8E4F6)); rk.put_with(mut g, a.plant(if k % 3 == 0 { "branch" } else { "drift" }), x, y - 110.0, dice.range(-0.1, 0.1), flip, s) }
+            _ => { g.color(b2d.hex(0x7F86B8)); rk.put_with(mut g, a.plant("bush"), x, y - 20.0, 0.0, flip * 1.3, s * 1.2) }
+        }
+    }
+}

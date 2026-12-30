@@ -1,0 +1,167 @@
+/// The help: after a while it shows what to do next, with a pale lamp, an arrow or a button. It follows the orders of the computer player.
+namespace game
+
+@derive(Copy)
+struct Hint {
+    set: u64 = 0
+    i: u64 = 0
+    /// The furthest order that he reached. Only a new one is a step forward.
+    best: u64 = 0
+    falls: u32 = 0
+    /// The place before this order. The hero comes from there.
+    from: f32 = 0.0
+    /// Seconds without a step forward, and how well one sees the help.
+    idle: f32 = 0.0
+    k: f32 = 0.0
+}
+
+/// Is this order done already?
+fn Hint.good(q: Hint, w: World, o: Order) -> bool {
+    let h = w.h
+    let l = w.lamps[w.my_lamp()]
+    match o.op {
+        'w' | 'j' => (h.x - o.a) * sign(o.a - q.from) > -46.0 && h.lost <= 0.0
+        'f' => (h.x - o.b) * sign(o.b - q.from) > -60.0 && h.lost <= 0.0 && h.on != 0
+        'l' => abs(l.x - rk.clamp(o.a, l.plan.x0, l.plan.x1)) < 26.0 && abs(l.y - rk.clamp(o.b, l.plan.y0, l.plan.y1)) < 26.0
+        'n' => abs(l.z - rk.clamp(o.a, l.plan.z0, l.plan.z1)) < 0.05
+        'a' => abs(o.a * 0.0174533 - w.turned()) < 0.2
+        'c' => h.color.to_f32() == o.a
+        _ => true
+    }
+}
+/// How far L and R turned the toys of this set.
+fn World.turned(w: World) -> f32 { let now: f32 = 0.0; for t in w.toys { if t.plan.set == w.at && t.plan.turns { now = t.turn } }; now }
+
+fn Hint.update(mut q: Hint, w: World, wait: f32, dt: f32) {
+    if w.at != q.set || w.falls != q.falls { q = Hint { set: w.at, falls: w.falls, from: w.h.x, idle: if w.at == q.set { q.idle } else { 0.0 } } }
+    let list = w.plan.sets[q.set].orders
+    while q.i < list.len() {
+        let o = list[q.i]
+        if o.op == '(' { while q.i < list.len() && list[q.i].op != ')' { q.i += 1 }; q.i += 1; continue }
+        if !q.good(w, o) { break }
+        if o.op == 'w' || o.op == 'j' { q.from = o.a } else if o.op == 'f' { q.from = o.b }
+        q.i += 1
+        // Orders without a goal pass at once, and do not count as a step forward.
+        if q.i > q.best { q.best = q.i; if o.op == 'w' || o.op == 'j' || o.op == 'f' || o.op == 'l' || o.op == 'n' || o.op == 'a' || o.op == 'c' { q.idle = 0.0 } }
+    }
+    let busy = w.won >= 0.0 || w.h.lost > 0.0 || q.i >= list.len()
+    if !busy { q.idle += dt }
+    if q.idle > wait + 9.0 && q.i < list.len() {
+        // The same help for a long time does not help, so look at the whole way once more, but leave the lamp where it is.
+        // When the next place is too high for a jump, he is on lower ground again and must go back.
+        let o = list[q.i]
+        let to = w.ground(o.a, 0.0, 640.0, true)
+        let below = (o.op == 'w' || o.op == 'j') && to.on && to.y < w.h.y - 115.0
+        q.i = 0
+        while q.i < list.len() && (list[q.i].op == 'l' || list[q.i].op == 'c') { q.i += 1 }
+        q.from = if below { w.h.x } else { w.plan.sets[q.set].bow.x }
+        q.idle = wait - 0.5
+    }
+    q.k = toward(q.k, if q.idle > wait && !busy { 1.0 } else { 0.0 }, dt * 2.5)
+}
+
+/// The names of the buttons for this player and this gamepad.
+struct Keys { ok: str, jump: str, lamp: str, l: str, r: str, two: bool, share: bool }
+fn Keys.of(g: b2d.Game, h: rk.Hands, people: u64) -> Keys {
+    let pad = g.has_pad(0) || h.handheld
+    let ok = if pad { "A" } else { "Z" }
+    if people == 2 {
+        if h.share && pad { return Keys { ok, jump: "L1", lamp: "", l: "R1", r: "R2", two: true, share: true } }
+        if pad { return Keys { ok, jump: "A", lamp: "", l: "A", r: "B", two: true, share: false } }
+        return Keys { ok, jump: "F", lamp: "", l: "L", r: "K", two: true, share: false }
+    }
+    if pad { Keys { ok, jump: "A", lamp: "B", l: "L", r: "R", two: false, share: false } } else { Keys { ok, jump: "Z", lamp: "X", l: "[", r: "]", two: false, share: false } }
+}
+
+/// One button. `down` presses it in a rhythm.
+fn button(mut g: b2d.Game, l: rk.Look, s: str, x: f32, y: f32, k: f32, alpha: f32, down: bool, time: f32) needs { b2d.Host } {
+    let deep: f32 = if down && std.f32.fract(time * 1.1) < 0.45 { 6.0 } else { 0.0 }
+    let wide: f32 = if s.len() > 1 { 34.0 } else { 27.0 }
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    g.color(l.ink.with_alpha(alpha))
+    g.round_rect(-wide - 4.0, -27.0, wide * 2.0 + 8.0, 66.0, 29.0)
+    g.color(b2d.hex(0xB06A1C).with_alpha(alpha))
+    g.round_rect(-wide, -20.0, wide * 2.0, 55.0, 26.0)
+    g.color((if deep > 0.0 { b2d.hex(0xFFE58A) } else { l.main }).with_alpha(alpha))
+    g.round_rect(-wide, -23.0 + deep, wide * 2.0, 50.0, 25.0)
+    rk.plain(mut g, l, s, 0.0, 1.0 + deep, 34.0, l.ink.with_alpha(alpha), .Middle)
+    g.pop()
+}
+/// The D-pad, or the four buttons for the second player. `ways` is a list of directions: 0 right, 1 down, 2 left, 3 up. They light up in turn.
+fn cross(mut g: b2d.Game, l: rk.Look, x: f32, y: f32, k: f32, alpha: f32, ways: [u64], round: bool, time: f32) needs { b2d.Host } {
+    let now = ways[(time * 0.9).to_u64() % ways.len()]
+    let on = std.f32.fract(time * 0.9) < 0.6
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    if !round {
+        g.color(l.ink.with_alpha(alpha))
+        g.round_rect(-17.0, -43.0, 34.0, 90.0, 9.0)
+        g.round_rect(-43.0, -17.0, 86.0, 38.0, 9.0)
+        g.color(b2d.hex(0x5A4460).with_alpha(alpha))
+        g.round_rect(-13.0, -39.0, 26.0, 78.0, 6.0)
+        g.round_rect(-39.0, -13.0, 78.0, 26.0, 6.0)
+    }
+    for i in 0..4u64 {
+        let a = i.to_f32() * 1.570796
+        let (cx, cy) = (cos(a) * 27.0, sin(a) * 27.0)
+        let lit = on && i == now
+        if round {
+            g.color(l.ink.with_alpha(alpha))
+            g.circle(cx, cy + 1.0, 17.0)
+            g.color((if lit { b2d.hex(0xFFE58A) } else { b2d.hex(0x5A4460) }).with_alpha(alpha))
+            g.circle(cx, cy, 13.0)
+        } else {
+            g.color((if lit { b2d.hex(0xFFD23B) } else { b2d.hex(0x8A7490) }).with_alpha(alpha))
+            let (ux, uy) = (cos(a), sin(a))
+            g.triangle(cx + ux * 9.0, cy + uy * 9.0, cx - ux * 5.0 - uy * 9.0, cy - uy * 5.0 + ux * 9.0, cx - ux * 5.0 + uy * 9.0, cy - uy * 5.0 - ux * 9.0)
+        }
+    }
+    g.pop()
+}
+
+/// Draw the help on the wall. The camera is already set.
+fn Hint.draw(q: Hint, mut g: b2d.Game, a: Art, w: World, keys: Keys, time: f32) needs { b2d.Host } {
+    if q.set != w.at { return }
+    let list = w.plan.sets[q.set].orders
+    if q.k <= 0.0 || q.i >= list.len() { return }
+    let o = list[q.i]
+    let l = w.lamps[w.my_lamp()]
+    let beat = 0.5 + 0.5 * sin(time * 4.0)
+    match o.op {
+        'w' | 'j' | 'f' => {
+            let x = o.a
+            let to = w.ground(x, 60.0, 640.0, true)
+            let y = (if to.on { to.y } else { w.h.y }) - 118.0 - beat * 14.0
+            g.color(clear_white(q.k))
+            a.put(mut g, "arrow", x, rk.max(60.0, y), 3.14159, 1.9, 1.9)
+            if o.op == 'j' { button(mut g, a.look, keys.jump, w.h.x, w.h.y - 128.0, 0.9, q.k, true, time) }
+        }
+        'l' => {
+            let (tx, ty) = (rk.clamp(o.a, l.plan.x0, l.plan.x1), rk.clamp(o.b, l.plan.y0, l.plan.y1))
+            // A row of dots goes from the lamp to its next place.
+            let n = (hypot(tx - l.x, ty - l.y) / 24.0).to_u32()
+            for i in 0..n {
+                let k = std.f32.fract((i.to_f32() + time * 2.0) / rk.max(1.0, n.to_f32()))
+                g.color(b2d.hex(0xFFFAF0).with_alpha(q.k * 0.9))
+                g.circle(rk.mix(l.x, tx, k), rk.mix(l.y, ty, k), 5.0)
+            }
+            g.color(clear_white(q.k * (0.42 + 0.2 * beat)))
+            a.put(mut g, if l.plan.color == 0 { "lamp_a" } else { "lamp_b" }, tx, ty + 6.0, 0.0, 0.92, 0.92)
+            let (dx, dy) = (tx - l.x, ty - l.y)
+            let way: u64 = if abs(dx) > abs(dy) { if dx > 0.0 { 0 } else { 2 } } else if dy > 0.0 { 1 } else { 3 }
+            let side: f32 = if l.x > w.at.to_f32() * SET_W + 430.0 { -1.0 } else { 1.0 }
+            let px = l.x + side * 30.0
+            let py = rk.min(l.y + 136.0, 330.0)
+            if keys.lamp != "" { button(mut g, a.look, keys.lamp, px - 40.0, py, 0.95, q.k, false, time) }
+            cross(mut g, a.look, px + (if keys.lamp != "" { 44.0 } else { 0.0 }), py, 1.0, q.k, [way], keys.share, time)
+        }
+        'n' | 'a' | 'c' => {
+            let right = match o.op { 'n' => o.a > l.z, 'a' => o.a * 0.0174533 > w.turned(), _ => true }
+            button(mut g, a.look, if right { keys.r } else { keys.l }, w.h.x, w.h.y - 130.0, 1.15, q.k, true, time)
+        }
+        _ => {}
+    }
+}

@@ -1,0 +1,74 @@
+/// The outlines of the toys, and how a lamp throws them on the wall. The outline of a shadow is also the ground for the hero.
+namespace game
+
+const NAMES: [str; 39] = ["spoon", "blocks", "block", "book", "pencil", "ball", "train", "horse", "dino", "wing", "arch", "bear"
+    "leafa", "leafb", "leafc", "twig", "hand", "fist", "palm", "hound", "shroom", "feather", "swing"
+    "comb", "fork", "ladle", "boat", "fish", "brush", "umbrella", "wheel", "shell"
+    "rook", "key", "gear", "crown", "candles", "fan", "knight"]
+const DINO: u64 = 8
+const WING: u64 = 9
+const FIST: u64 = 17
+const PALM: u64 = 18
+const BRUSH: u64 = 28
+/// Pictures of shadows without an own outline: the dragon and its wing in white.
+const DRAGON: u64 = 39
+const SAIL: u64 = 40
+
+fn shape_no(name: str) -> u64 {
+    for i in 0..NAMES.len() { if NAMES[i] == name { return i } }
+    NAMES.len()
+}
+
+/// One side of an outline, from (x0, y0) to (x1, y1). The solid part is on its right hand.
+@derive(Copy)
+struct Edge { x0: f32, y0: f32, x1: f32, y1: f32 }
+struct Shape {
+    edges: Vec<Edge>
+    /// The box around the outline.
+    x0: f32, y0: f32, x1: f32, y1: f32
+}
+struct Shapes { all: Vec<Shape> }
+
+fn Shapes.read(text: str) -> Shapes {
+    let all: Vec<Shape> = []
+    for _ in NAMES { all.push(Shape { edges: [], x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0 }) }
+    for line in text.lines() {
+        let f = line.split(" ")
+        let n = shape_no(f[0])
+        if n >= NAMES.len() || f.len() < 7 { continue }
+        let many = (f.len() - 1) / 2
+        for i in 0..many {
+            let j = (i + 1) % many
+            let e = Edge { x0: number(f[1 + i * 2]), y0: number(f[2 + i * 2]), x1: number(f[1 + j * 2]), y1: number(f[2 + j * 2]) }
+            all[n].x0 = rk.min(all[n].x0, e.x0)
+            all[n].x1 = rk.max(all[n].x1, e.x0)
+            all[n].y0 = rk.min(all[n].y0, e.y0)
+            all[n].y1 = rk.max(all[n].y1, e.y0)
+            all[n].edges.push(e)
+        }
+    }
+    Shapes { all }
+}
+
+/// Where a shape lies on the wall: its middle, its size, and its turn. A negative `kx` mirrors it.
+@derive(Copy)
+struct Proj { x: f32 = 0.0, y: f32 = 0.0, kx: f32 = 1.0, ky: f32 = 1.0, c: f32 = 1.0, s: f32 = 0.0 }
+fn Proj.to(p: Proj, x: f32, y: f32) -> (f32, f32) {
+    let (a, b) = (x * p.kx, y * p.ky)
+    (p.x + p.c * a - p.s * b, p.y + p.s * a + p.c * b)
+}
+/// From the wall back to the shape.
+fn Proj.back(p: Proj, x: f32, y: f32) -> (f32, f32) {
+    let (a, b) = (x - p.x, y - p.y)
+    ((p.c * a + p.s * b) / p.kx, (p.c * b - p.s * a) / p.ky)
+}
+/// Is this point of the wall in the shadow?
+fn Shape.covers(o: Shape, p: Proj, x: f32, y: f32) -> bool {
+    let (u, v) = p.back(x, y)
+    if u < o.x0 || u > o.x1 || v < o.y0 || v > o.y1 { return false }
+    let inside = false
+    for e in o.edges {
+        if (e.y0 > v) != (e.y1 > v) && u < e.x0 + (v - e.y0) / (e.y1 - e.y0) * (e.x1 - e.x0) { inside = !inside }
+    }
+    inside
+}

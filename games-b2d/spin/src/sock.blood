@@ -1,0 +1,182 @@
+/// How a sock looks. Its body is one strip that the game bends along a line, so it can stretch, lean and flop like cloth.
+namespace game
+
+const SOCKS: u64 = 25
+const NAMES: [str; 25] = ["You", "Dot", "Stripy", "Clover", "Berry", "Sunny", "Skipper", "Argy", "Tartan", "Waffle", "Mossy", "Flake", "Bobble", "Luna", "Comet", "Boo", "Nox", "Glow", "Hoot", "Racer", "Chili", "Checker", "Bolt", "Jazz", "Your twin"]
+const FILES: [str; 25] = ["solo", "dot", "stripy", "clover", "berry", "sunny", "navy", "argyle", "plaid", "waffle", "mossy", "snow", "pom", "luna", "comet", "boo", "nox", "glow", "owl", "dash", "chili", "check", "bolt", "flash", "twin"]
+/// The colour of the body and of the hands.
+const SKIN: [u32; 25] = [0xFF5338, 0xFFD43B, 0x3FA9F5, 0x6CCF4A, 0xFF8FC0, 0xFF9D2E, 0x2F5FD0, 0x8F6BFF, 0xE8453C, 0xF6C98A, 0x8A9B52, 0xE9F6FF, 0xFF6B6B, 0x3C3F8F, 0x5B2F94, 0xF4F1FF, 0x26345E, 0x1F6F78, 0xA0693F, 0xFF7A1A, 0xFFC02E, 0xF2F2F6, 0x2AD1C9, 0xD43BFF, 0x25C3B4]
+const MITT: [u32; 25] = [0x25C3B4, 0xFF6FA5, 0xFFD43B, 0x2F8F3F, 0xE0427F, 0xFFF0B0, 0xFFFFFF, 0xFFB3E1, 0xFFE08A, 0xA8653A, 0xD9C27A, 0x5AA9E6, 0xFFE8C9, 0xFFE58A, 0x4BE3E8, 0xB9A9E8, 0xFF7AC8, 0xB6FF5C, 0xFFCF87, 0xFFFFFF, 0xE8342E, 0xFF4D5E, 0xFFE14A, 0xC8FF3B, 0xFF5338]
+
+@derive(Copy, Eq)
+enum Mood { Calm, Glad, Oh, Work, Sleepy, Asleep, Dizzy, Sad }
+@derive(Copy)
+struct SockArt {
+    strips: [rk.Part; 25]
+    eye: rk.Part, pupil: rk.Part, pupil_big: rk.Part, lid: rk.Part, glad: rk.Part, shut: rk.Part, half: rk.Part, dizzy: rk.Part, brow: rk.Part, lash: rk.Part, cheek: rk.Part
+    smile: rk.Part, laugh: rk.Part, oh: rk.Part, grit: rk.Part, flat: rk.Part, sad: rk.Part, tooth: rk.Part, fangs: rk.Part, tongue: rk.Part
+    muzzle: rk.Part, glasses: rk.Part, bow: rk.Part, tuft: rk.Part, ear: rk.Part, cap: rk.Part, mitt: rk.Part, zed: rk.Part, drop: rk.Part, bang: rk.Part
+}
+fn SockArt.load(mut g: b2d.Game) -> SockArt needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.open(mut g, "sock")?
+    let first = s.part("s_solo")?
+    let strips: [rk.Part; 25] = [first; 25]
+    for i in 0..SOCKS { strips[i] = s.part("s_${FILES[i]}")? }
+    SockArt {
+        strips, eye: s.part("eye")?, pupil: s.part("pupil")?, pupil_big: s.part("pupil_big")?, lid: s.part("lid")?, glad: s.part("glad")?, shut: s.part("shut")?, half: s.part("half")?
+        dizzy: s.part("dizzy")?, brow: s.part("brow")?, lash: s.part("lash")?, cheek: s.part("cheek")?, smile: s.part("smile")?, laugh: s.part("laugh")?, oh: s.part("oh")?
+        grit: s.part("grit")?, flat: s.part("flat")?, sad: s.part("sad")?, tooth: s.part("tooth")?, fangs: s.part("fangs")?, tongue: s.part("tongue")?, muzzle: s.part("muzzle")?
+        glasses: s.part("glasses")?, bow: s.part("bow")?, tuft: s.part("tuft")?, ear: s.part("ear")?, cap: s.part("cap")?, mitt: s.part("mitt")?, zed: s.part("zed")?, drop: s.part("drop")?, bang: s.part("bang")?
+    }
+}
+
+/// How a sock stands now. One unit is one cell of the drum.
+@derive(Copy)
+struct Pose {
+    /// How far the leg leans forward, how far its top bends more, and how long it is.
+    lean: f32 = 0.0
+    flop: f32 = 0.0
+    tall: f32 = 1.0
+    /// How far the toe is up.
+    toe: f32 = 0.0
+    /// The hands from the shoulder: in front, and behind.
+    ax: f32 = 0.24
+    ay: f32 = 0.2
+    bx: f32 = -0.24
+    by: f32 = 0.2
+    look_x: f32 = 0.6
+    look_y: f32 = 0.0
+    shut: bool = false
+    mood: Mood = Mood.Calm
+}
+
+/// Draw a sock with its feet at a point. `k` is the size of one cell, and `way` is 1 or -1: the side where it looks.
+fn draw_sock(mut g: b2d.Game, a: SockArt, who: u64, p: Pose, x: f32, y: f32, k: f32, way: f32, angle: f32) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    g.turn(angle)
+    g.scale(k * way, k)
+    let white = col(0xFFFFFF)
+    // The line in the middle of the strip: from the cuff down to the heel, around it, and to the toe.
+    let half: f32 = 0.31
+    let out: f32 = 0.225
+    let r: f32 = 0.13
+    let wide = half / std.f32.sqrt(rk.clamp(p.tall, 0.5, 1.6))
+    // x, y and the direction of the line, counted from the cuff.
+    let pts: [(f32, f32, f32, f32); 17] = [(0.0, 0.0, 0.0, 0.0); 17]
+    let (hx, hy) = (-0.1f32, -out - r)
+    let long = 0.8 * p.tall
+    let (qx, qy) = (hx, hy)
+    for i in 0..8u64 {
+        let s = i.to_f32() / 7.0
+        let q = p.lean * (0.35 + 0.65 * s) + p.flop * s * s * s
+        let (sn, cs) = std.f32.sin_cos(q)
+        pts[7 - i] = (qx, qy, -sn, cs)
+        qx += sn * long / 7.0
+        qy -= cs * long / 7.0
+    }
+    for i in 1..5u64 {
+        let q = i.to_f32() / 4.0 * PI * 0.5
+        let (sn, cs) = std.f32.sin_cos(q)
+        pts[7 + i] = (hx + r - cs * r, hy + sn * r, sn, cs)
+    }
+    let (fx, fy) = (hx + r, hy + r)
+    let foot: f32 = 0.44
+    for i in 1..6u64 {
+        let q = -p.toe * i.to_f32() / 5.0
+        let (sn, cs) = std.f32.sin_cos(q)
+        fx += cs * foot / 5.0
+        fy += sn * foot / 5.0
+        pts[11 + i] = (fx, fy, cs, sn)
+    }
+    let shoulder = pts[6]
+    // The arm behind the body.
+    arm(mut g, a, who, shoulder.0 - 0.1, shoulder.1, p.bx, p.by, col(SKIN[who]).mix(col(rk.INK), 0.12), true)
+    let image = a.strips[who].image
+    let vs: [f32; 17] = [0.0, 10.0, 20.0, 30.0, 40.0, 48.0, 56.0, 62.0, 68.0, 74.0, 80.0, 86.0, 95.0, 104.0, 113.0, 122.0, 132.0]
+    let px = image.h / 131.0
+    for i in 0..16u64 {
+        let (ax, ay, dx, dy) = pts[i]
+        let (bx, by, ex, ey) = pts[i + 1]
+        let (v0, v1) = (vs[i] * px, rk.min(vs[i + 1] * px, image.h))
+        g.quad(image, b2d.Corner { x: ax - dy * wide, y: ay + dx * wide, u: 0.0, v: v0 }, b2d.Corner { x: ax + dy * wide, y: ay - dx * wide, u: image.w, v: v0 }, b2d.Corner { x: bx + ey * wide, y: by - ex * wide, u: image.w, v: v1 }, b2d.Corner { x: bx - ey * wide, y: by + ex * wide, u: 0.0, v: v1 })
+    }
+    // The face sits on the upper half of the leg.
+    let head = pts[3]
+    g.push()
+    g.move_by(head.0 + head.3 * 0.05, head.1)
+    g.turn(std.f32.atan2(-head.2, head.3))
+    g.scale(0.0128, 0.0128)
+    face(mut g, a, who, p, way)
+    g.pop()
+    arm(mut g, a, who, shoulder.0 + 0.08, shoulder.1 + 0.02, p.ax, p.ay, col(SKIN[who]), false)
+    g.pop()
+    g.color(white)
+}
+fn arm(mut g: b2d.Game, a: SockArt, who: u64, x: f32, y: f32, dx: f32, dy: f32, skin: b2d.Color, back: bool) needs { b2d.Host } {
+    // The elbow hangs a little.
+    let (mx, my) = (x + dx * 0.5 - dy * 0.12, y + dy * 0.5 + 0.07)
+    g.color(col(rk.INK))
+    g.line_width(0.13)
+    g.line(x, y, mx, my)
+    g.line(mx, my, x + dx, y + dy)
+    g.color(skin)
+    g.line_width(0.06)
+    g.line(x, y, mx, my)
+    g.line(mx, my, x + dx, y + dy)
+    let c = col(MITT[who])
+    g.color(if back { c.mix(col(rk.INK), 0.15) } else { c })
+    rk.put_with(mut g, a.mitt, x + dx, y + dy, std.f32.atan2(dy, dx), 0.0115, 0.0115)
+    g.color(col(0xFFFFFF))
+}
+/// What makes each sock different: 0 has two eyes, 1 has one large eye, 2 has three.
+fn eyes_of(who: u64) -> u32 { match who { 7 => 1, 10 => 2, 15 => 1, 22 => 2, _ => 0 } }
+fn face(mut g: b2d.Game, a: SockArt, who: u64, p: Pose, way: f32) needs { b2d.Host } {
+    let white = col(0xFFFFFF)
+    let kind = eyes_of(who)
+    let count: u32 = match kind { 1 => 1, 2 => 3, _ => 2 }
+    let size: f32 = match kind { 1 => 1.5, 2 => 0.78, _ => 1.0 }
+    // Hair and ears stand behind the eyes.
+    if who == 10 || who == 23 { g.color(col(MITT[who])); rk.put_with(mut g, a.tuft, 0.0, -27.0, p.flop * 0.6, 1.0, 1.0) }
+    if who == 18 || who == 15 { for s in [-1.0f32, 1.0] { g.color(col(MITT[who])); rk.put_with(mut g, a.ear, 14.0 * s, -25.0, 0.25 * s, 0.9 * s, 0.9) } }
+    g.color(white)
+    for i in 0..count {
+        let side: f32 = match count { 1 => 0.0, 3 => i.to_f32() - 1.0, _ => i.to_f32() * 2.0 - 1.0 }
+        let ex: f32 = side * (if count == 3 { 15.0 } else { 11.2 }) + 4.0
+        let ey: f32 = if count == 3 && i == 1 { -11.0 } else if count == 1 { -2.0 } else { 0.0 }
+        g.color(white)
+        rk.put_with(mut g, a.eye, ex, ey, 0.0, size, size)
+        match p.mood {
+            .Glad => rk.put_with(mut g, a.glad, ex, ey, 0.0, size, size)
+            .Asleep => { g.color(col(SKIN[who])); rk.put_with(mut g, a.half, ex, ey, 0.0, size, size); g.color(white); rk.put_with(mut g, a.shut, ex, ey + 3.0, 0.0, size, size) }
+            .Dizzy => rk.put_with(mut g, a.dizzy, ex, ey, 0.0, size * way, size)
+            _ => {
+                if p.shut { rk.put_with(mut g, a.lid, ex, ey + 1.0, 0.0, size, size) } else {
+                    let big = who == 4 || who == 13 || who == 17 || kind == 1
+                    rk.put_with(mut g, if big { a.pupil_big } else { a.pupil }, ex + p.look_x * 4.2 * size, ey + p.look_y * 4.4 * size, 0.0, size * way, size)
+                    if p.mood == .Sleepy || who == 13 || who == 9 { g.color(col(SKIN[who])); rk.put_with(mut g, a.half, ex, ey - (if p.mood == .Sleepy { 0.0 } else { 3.0 }) * size, 0.0, size, size); g.color(white) }
+                    if p.mood == .Work { rk.put_with(mut g, a.brow, ex, ey - 13.0 * size, 0.0, -side - 0.01, 1.0) }
+                    if p.mood == .Sad { rk.put_with(mut g, a.brow, ex, ey - 15.0 * size, side * 0.35, side + 0.01, 0.8) }
+                }
+            }
+        }
+        if (who == 1 || who == 4 || who == 24) && side > 0.0 { rk.put_with(mut g, a.lash, ex + 1.0, ey, 0.4, -0.9, 0.9) }
+    }
+    g.color(white)
+    if who == 9 || who == 21 { rk.put(mut g, a.glasses, 4.0, 1.0) }
+    rk.put(mut g, a.cheek, -12.0, 15.5)
+    rk.put(mut g, a.cheek, 20.0, 15.5)
+    let mouth = match p.mood {
+        .Glad => a.laugh
+        .Oh => a.oh
+        .Work => a.grit
+        .Sleepy => a.flat
+        .Asleep => a.oh
+        .Dizzy => a.oh
+        .Sad => a.sad
+        _ => match who { 7 => a.tooth, 10 => a.fangs, 15 => a.tongue, 19 => a.tooth, 22 => a.fangs, 23 => a.laugh, 12 => a.tongue, _ => a.smile }
+    }
+    if who == 8 { rk.put_with(mut g, a.muzzle, 5.0, 16.0, 0.0, 0.8, 0.8) } else { rk.put(mut g, mouth, 5.0, 18.0) }
+    if who == 1 || who == 24 { rk.put_with(mut g, a.bow, -9.0, -21.0, -0.3, 0.72, 0.72) }
+    if who == 6 || who == 12 { g.color(if who == 6 { white } else { col(0xFFE8C9) }); rk.put_with(mut g, a.cap, 0.0, -18.0, -0.1, 1.2, 0.95); g.color(white) }
+}

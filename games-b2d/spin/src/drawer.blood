@@ -1,0 +1,99 @@
+/// The drawer with all pairs. The child can choose which sock to be.
+namespace game
+
+struct Drawer { at: u64, age: f32, pops: f32 }
+fn Drawer.new(at: u64) -> Drawer { Drawer { at, age: 0.0, pops: 0.0 } }
+fn drawer_grid(v: rk.View) -> (u64, u64) { if v.w > 1200.0 { (9, 3) } else if v.h > 900.0 { (5, 5) } else { (7, 4) } }
+/// The middle of a place in the drawer, and its half size.
+fn drawer_spot(v: rk.View, i: u64) -> (f32, f32, f32, f32) {
+    let (many, rows) = drawer_grid(v)
+    let (w, h) = (rk.min(134.0, (v.w - 90.0) / many.to_f32()), rk.min(172.0, (v.h - 230.0) / rows.to_f32()))
+    (v.w * 0.5 + ((i % many).to_f32() - (many - 1).to_f32() * 0.5) * w, v.h * 0.5 - 14.0 + ((i / many).to_f32() - (rows - 1).to_f32() * 0.5) * h, w * 0.5, h * 0.5)
+}
+fn Wall.paint_drawer(mut o: Wall, mut g: b2d.Game, a: Art, v: rk.View) needs { b2d.Host } {
+    o.made = false
+    let ink = col(rk.INK)
+    let (wood, dark, light) = (col(0xD98F55), col(0x8A4A34), col(0xF2B77A))
+    g.begin_canvas(o.page)
+    g.clear(col(0x7A3F70))
+    g.scale(o.s, o.s)
+    let (many, rows) = drawer_grid(v)
+    // The room around the drawer: wallpaper with stripes.
+    for i in 0..20u32 { g.color(if i % 2 == 0 { col(0x7A3F70) } else { col(0x864A7B) }); g.rect(i.to_f32() * 68.0, 0.0, 68.0, v.h) }
+    let (x0, y0, hw, hh) = drawer_spot(v, 0)
+    let (x1, y1) = (x0 + (many - 1).to_f32() * hw * 2.0, y0 + (rows - 1).to_f32() * hh * 2.0)
+    let (l, t, r, b) = (x0 - hw - 22.0, y0 - hh - 22.0, x1 + hw + 22.0, y1 + hh + 22.0)
+    g.color(ink.with_alpha(0.35))
+    g.round_rect(l - 12.0, t + 2.0, r - l + 24.0, b - t + 26.0, 30.0)
+    g.color(ink)
+    g.round_rect(l - 7.0, t - 7.0, r - l + 14.0, b - t + 14.0, 26.0)
+    g.color(wood)
+    g.round_rect(l, t, r - l, b - t, 20.0)
+    g.color(light)
+    g.round_rect(l + 6.0, t + 5.0, r - l - 12.0, 7.0, 3.5)
+    for i in 0..many * rows {
+        let (x, y, w, h) = drawer_spot(v, i)
+        g.color(ink)
+        g.round_rect(x - w + 4.0, y - h + 4.0, w * 2.0 - 8.0, h * 2.0 - 8.0, 16.0)
+        g.color(dark)
+        g.round_rect(x - w + 8.0, y - h + 8.0, w * 2.0 - 16.0, h * 2.0 - 16.0, 12.0)
+        // Its bottom has soft paper with dots.
+        g.color(if i < SOCKS { col([0xFFE3EEu32, 0xE3F4FF, 0xFFF4D0, 0xE6F9DC, 0xEFE6FF][i % 5]) } else { col(0x9A5A40) })
+        g.round_rect(x - w + 8.0, y - h + 17.0, w * 2.0 - 16.0, h * 2.0 - 25.0, 11.0)
+        if i >= SOCKS { continue }
+        g.color(paper().with_alpha(0.8))
+        for k in 0..12u32 { g.circle(x - w + 24.0 + (k % 4).to_f32() * (w * 2.0 - 48.0) / 3.0, y - h + 34.0 + (k / 4).to_f32() * (h * 2.0 - 58.0) / 2.0, 4.0) }
+    }
+    let _ = a
+    g.end_canvas()
+    g.color(paper())
+}
+/// Returns the sock that the child chose.
+fn Drawer.update(mut d: Drawer, mut g: b2d.Game, h: rk.Hand, save: Save, mut snd: Sounds) -> Option<u64> needs { b2d.Host } {
+    let v = rk.View.of(g)
+    let (many, _) = drawer_grid(v)
+    d.age += g.dt()
+    d.pops = rk.max(0.0, d.pops - g.dt() * 2.0)
+    let was = d.at
+    if h.step_x > 0 { d.at = (d.at + 1) % SOCKS }
+    if h.step_x < 0 { d.at = (d.at + SOCKS - 1) % SOCKS }
+    if h.step_y > 0 { d.at = if d.at + many < SOCKS { d.at + many } else { d.at % many } }
+    if h.step_y < 0 { if d.at >= many { d.at -= many } else { while d.at + many < SOCKS { d.at += many } } }
+    if d.at != was { snd.tick(mut g) }
+    let hit = h.a_hit && d.age > 0.3
+    if g.mouse_pressed(.Left) && d.age > 0.3 {
+        let p = g.mouse()
+        for i in 0..SOCKS { let (x, y, w, q) = drawer_spot(v, i); if abs(p.x / v.s - x) < w && abs(p.y / v.s - y) < q { d.at = i; hit = true } }
+    }
+    if hit { d.pops = 1.0; if save.found(d.at) { snd.star(mut g, 2); return .Some(d.at) } else { snd.no(mut g) } }
+    .None
+}
+fn Drawer.draw(d: Drawer, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, wall: Wall, save: Save) needs { b2d.Host } {
+    v.hud(mut g)
+    wall.show_all(mut g)
+    let time = d.age
+    for i in 0..SOCKS {
+        let (x, y, w, h) = drawer_spot(v, i)
+        let on = d.at == i
+        if on {
+            g.color(col(0xFFD23B))
+            g.line_width(8.0)
+            g.rect_line(x - w + 6.0, y - h + 6.0, w * 2.0 - 12.0, h * 2.0 - 12.0, 15.0)
+        }
+        if !save.found(i) {
+            rk.words(mut g, l, "?", x, y + 4.0 + (if on { sin(time * 28.0) * d.pops * 6.0 } else { 0.0 }), 62.0, col(0xD9B8CC), .Middle)
+            continue
+        }
+        let k = rk.min(w * 1.02, h * 0.82)
+        let hop: f32 = if on { abs(sin(time * 6.0)) * 10.0 + d.pops * 16.0 } else { 0.0 }
+        let p = Pose { mood: if on { .Glad } else { .Calm }, lean: sin(time * 2.0 + i.to_f32()) * 0.07, shut: std.f32.fract(time * 0.27 + i.to_f32() * 0.19) < 0.03 }
+        let foot = y + h * 0.66
+        // Both socks of the pair, one behind the other. The hero has lost its own partner until the end.
+        if i > 0 || save.found(SOCKS - 1) { draw_sock(mut g, a.sock, if i == 0 { SOCKS - 1 } else { i }, Pose { lean: -p.lean - 0.05, ..p }, x - w * 0.36, foot - 8.0 - hop * 0.5, k * 0.94, 1.0, 0.0) }
+        draw_sock(mut g, a.sock, i, p, x + w * 0.2, foot + 2.0 - hop, k, 1.0, 0.0)
+        if save.who == i { g.color(paper()); rk.put_with(mut g, a.star, x + w - 24.0, y - h + 26.0, sin(time * 3.0) * 0.2, 0.62, 0.62) }
+    }
+    let name = if save.found(d.at) { NAMES[d.at] } else { "Not found yet" }
+    label(mut g, l, name, v.w * 0.5, v.h - 48.0, 400.0, save.found(d.at), 1.0, time)
+    rk.words(mut g, l, "Who do you want to be?", v.w * 0.5, 44.0, 42.0, paper(), .Middle)
+}

@@ -1,0 +1,101 @@
+/// What the kitchen can cook: the things from the crates, and the dishes that they make.
+namespace game
+
+/// Nothing: no thing, no dish and no place.
+const NONE: u32 = 99
+
+const BATTER: u32 = 0
+const BREAD: u32 = 1
+const TOMATO: u32 = 2
+const CARROT: u32 = 3
+const CORN: u32 = 4
+const DOUGH: u32 = 5
+const CHEESE: u32 = 6
+const MILK: u32 = 7
+const LAVA: u32 = 8
+const FISH: u32 = 9
+const BERRY: u32 = 10
+const BANANA: u32 = 11
+const EGG: u32 = 12
+const STAR: u32 = 13
+const THINGS: u64 = 14
+
+/// The three breaths of the dragon.
+const FIRE: u32 = 0
+const ICE: u32 = 1
+const BUBBLES: u32 = 2
+
+@derive(Copy)
+struct Dish {
+    /// What goes into the pan. The rest of the list is `NONE`.
+    needs: [u32; 4]
+    n: u64
+    breath: u32 = FIRE
+    /// The seconds of breath until it is perfect.
+    time: f32 = 1.6
+}
+
+const PANCAKES: u32 = 0
+const TOAST: u32 = 1
+const SOUP: u32 = 2
+const POPCORN: u32 = 3
+const PIZZA: u32 = 4
+const PUDDING: u32 = 5
+const GRILLED: u32 = 6
+const BERRY_ICE: u32 = 7
+const BOAT: u32 = 8
+const BURGER: u32 = 9
+const POPS: u32 = 10
+const CAKE: u32 = 11
+const COOKIES: u32 = 12
+const OMELETTE: u32 = 13
+const STAR_ICE: u32 = 14
+const SUN_SOUP: u32 = 15
+/// The large dishes at the end of a feast.
+const VOLCANO: u32 = 16
+const TREASURE: u32 = 17
+const TOWER: u32 = 18
+const DISH_COUNT: u64 = 19
+
+const DISHES: [Dish; 19] = [
+    Dish { needs: [BATTER, NONE, NONE, NONE], n: 1, time: 1.5 }
+    Dish { needs: [BREAD, NONE, NONE, NONE], n: 1, time: 1.1 }
+    Dish { needs: [TOMATO, CARROT, NONE, NONE], n: 2, time: 1.8 }
+    Dish { needs: [CORN, NONE, NONE, NONE], n: 1, time: 1.6 }
+    Dish { needs: [DOUGH, TOMATO, CHEESE, NONE], n: 3, time: 2.2 }
+    Dish { needs: [MILK, LAVA, NONE, NONE], n: 2, time: 1.9 }
+    Dish { needs: [FISH, NONE, NONE, NONE], n: 1, time: 1.5 }
+    Dish { needs: [MILK, BERRY, NONE, NONE], n: 2, breath: ICE, time: 1.6 }
+    Dish { needs: [MILK, BANANA, NONE, NONE], n: 2, breath: ICE, time: 1.7 }
+    Dish { needs: [BREAD, FISH, CHEESE, NONE], n: 3, time: 2.1 }
+    Dish { needs: [BERRY, BANANA, NONE, NONE], n: 2, breath: ICE, time: 1.5 }
+    Dish { needs: [BATTER, EGG, BERRY, NONE], n: 3, time: 2.3 }
+    Dish { needs: [DOUGH, STAR, NONE, NONE], n: 2, time: 1.6 }
+    Dish { needs: [EGG, CHEESE, NONE, NONE], n: 2, time: 1.6 }
+    Dish { needs: [MILK, STAR, NONE, NONE], n: 2, breath: ICE, time: 1.7 }
+    Dish { needs: [EGG, CARROT, STAR, NONE], n: 3, time: 2.0 }
+    Dish { needs: [BATTER, MILK, LAVA, CORN], n: 4, time: 6.0 }
+    Dish { needs: [MILK, BERRY, BANANA, NONE], n: 3, breath: ICE, time: 6.0 }
+    Dish { needs: [BATTER, EGG, BERRY, STAR], n: 4, time: 7.0 }
+]
+
+/// How done the food in a pan is. The number goes from 0 to 1 while the dragon breathes.
+const GOOD_AT: f32 = 0.5
+const PERFECT_AT: f32 = 0.68
+const LATE_AT: f32 = 0.93
+
+@derive(Copy, Eq)
+enum Done { Raw, Good, Perfect, Late, Burnt }
+fn done(p: f32) -> Done {
+    if p < GOOD_AT { return .Raw }
+    if p < PERFECT_AT { return .Good }
+    if p < LATE_AT { return .Perfect }
+    if p < 1.0 { return .Late }
+    .Burnt
+}
+
+/// Whether a dish needs this thing.
+fn Dish.has(d: Dish, thing: u32) -> bool {
+    for i in 0..d.n { if d.needs[i] == thing { return true } }
+    false
+}

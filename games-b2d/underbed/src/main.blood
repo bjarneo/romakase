@@ -1,0 +1,169 @@
+/// Under the Bed: toy cars race at night through a giant bedroom.
+///
+/// RK_SCENE starts the game at a place for a test:
+///   race N          the computer drives on track N, from 1 to 9
+///   measure N       races without a picture on track N, or on all of them. The results go to log.txt
+///   look N FAR LANE SIDE UP TURN  stand still at a place of the road, and look along it
+///   hands N L A:B:C  a race on track N with level L and with buttons: from frame A, press B (left, right, a, b, l) for C frames
+///   show N L        a race on track N with level L. The computer drives, and the picture is the one of a player. The word short sends it into each short way
+///   self SECONDS    the computer plays the whole game: menus, both cups and the end. It writes what it saw to log.txt
+///   level, cups, maps, clock, garage N, stars, result P, record, table, podium P, morning, pause   one screen of the game
+/// The word thingK with hands or show gives the player the thing K from 1 to 5 again and again: marble, spring, sweet, balloon, torch.
+/// With the word n at the end, a picture shows its numbers. The word all opens everything, without a change of the saved game.
+namespace game
+
+/// The buttons of a test.
+fn pressed(words: Vec<str>, frame: u32) -> rk.Hand {
+    let h = rk.Hand {}
+    for i in 3..words.len() {
+        let part = words[i].split(":")
+        if part.len() < 3 { continue }
+        let from = number(part[0]).to_u32()
+        if frame < from || frame >= from + number(part[2]).to_u32() { continue }
+        match part[1] {
+            "a" => { h.a = true }
+            "b" => { h.b = true }
+            "l" => { h.l = true }
+            "left" => { h.x = -1.0 }
+            "right" => { h.x = 1.0 }
+            _ => {}
+        }
+    }
+    h
+}
+
+/// Put the game on the screen that a test wants.
+fn App.scene(mut a: App, mut g: b2d.Game, words: Vec<str>) needs { b2d.Host } fails { b2d.Error } {
+    let pick: u32 = if words.len() > 1 { rk.clamp(number(words[1]), 0.0, 9.0).to_u32() } else { 1 }
+    if words.contains("all") { a.save.stars = [31, 31, 27, 31, 15, 7, 3, 1]; a.save.cups = [1, 2]; a.save.ended = true; a.save.times = [92.4, 95.1, 101.7, 99.0, 0.0, 0.0, 0.0, 0.0, 0.0]; a.save.asked = true }
+    a.wipe = rk.Wipe { k: 0.0, way: 0.0 }
+    if words.contains("short") { a.kept[5] = 1 }
+    match words[0] {
+        "level" => { a.go(.Level) }
+        "cups" => { a.go(.Cups) }
+        "maps" => { a.mode = .Single; a.go(.Maps) }
+        "clock" => { a.mode = .Clock; a.go(.Maps) }
+        "garage" => { a.go(.Garage); a.at = pick % 8 }
+        "stars" => { a.go(.Stars) }
+        "morning" => { a.job = .Morning; a.work(mut g)? }
+        "hands" | "show" => { a.save.taught = if words[0] == "show" { 63 } else { 0 }; a.mode = .Single; a.save.level = if words.len() > 2 { number(words[2]).to_u32() } else { 1 }; a.map = pick; a.job = .Start; a.work(mut g)? }
+        "pause" => { a.mode = .Single; a.job = .Start; a.work(mut g)? }
+        "result" | "record" => {
+            a.mode = if words[0] == "record" { .Clock } else { .Single }
+            a.load(mut g, 1, a.mode)?
+            a.page = .Race
+            a.w.race.wait = 0.0
+            for i in 0..a.w.race.cars.len() { let q = a.w.race.cars[i]; let (at, _) = a.w.t.spot(60.0 - i.to_f32() * 5.0, 0.0, 0.0); a.w.race.cars[i].at = at; a.w.race.cars[i].speed = 20.0; a.w.race.cars[i].foot = a.w.t.follow(q.foot, at) }
+            a.w.race.cars[0].place = pick
+            a.w.race.cars[0].done = true
+            a.w.race.cars[0].time = 91.3
+            a.w.race.clock = 91.3
+            a.w.race.over = true
+            a.w.race.stars = 0b01101
+            a.before = 0b00100
+            a.opened = 4
+            a.record = true
+        }
+        "table" => { a.mode = .Cup; a.points = [20, 4, 16, 9, 12, 3, 10, 24]; a.gain = [10, 2, 6, 4, 5, 1, 3, 8]; a.go(.Table) }
+        "podium" => { a.mode = .Cup; a.points = [40, 30, 28, 9, 12, 3, 10, 24]; a.save.car = [0u32, 1, 2, 7, 4, 6, 3, 5][(pick + 7).to_u64() % 8]; a.job = .Podium; a.kept[4] = 1; a.work(mut g)? }
+        _ => {}
+    }
+}
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    let scene = rk.scene()
+    let words = scene.split(" ")
+    let start = words[0]
+    let pick: u32 = if words.len() > 1 { rk.clamp(number(words[1]), 1.0, 9.0).to_u32() } else { 1 }
+    let hand_held = rk.env("ROMAKASE_HANDHELD") == "1"
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Under the Bed", width: 1280, height: 720, depth: true, samples: if hand_held { 0 } else { 4 }, background: b2d.hex(0x15103A) })?
+        defer g.close()
+        if start == "measure" { g.save("log.txt", measure(if words.len() > 1 { pick } else { 0 }))?; return }
+        let raw = start == "race" || start == "look"
+        let a = App.new(mut g, if raw { pick } else { 1 })?
+        let tick: u32 = 0
+        if raw {
+            let q: Vec<f32> = []
+            for i in 2..8u64 { q.push(if i < words.len() { number(words[i]) } else { 0.0 }) }
+            let node = a.w.t.lanes[rk.clamp(q[1], 0.0, a.w.t.lanes.len().to_f32() - 1.0).to_u64()].node((q[0] / STEP).to_u32(), 0)
+            while g.next() {
+                let dt = rk.min(g.dt(), 0.05)
+                a.time += dt
+                if start == "race" { a.w.step(Steer {}, dt); a.fx.follow(a.w.race, a.w.eye.at, dt); a.fx.hear(a.w.race, a.w.eye.at); a.ears.hear(mut g, a.w.race, a.w.eye.at); a.ears.motor(mut g, a.w.race.cars[0], true) } else {
+                    a.w.race.movers.step(a.w.t, a.time, dt)
+                    a.w.eye.at = node.at.plus(left_of(node.yaw), q[2]).add(b2d.v3(0.0, q[3], 0.0))
+                    a.w.eye.yaw = node.yaw + q[4] * PI / 180.0
+                    a.w.eye.look = a.w.eye.at.plus(way(a.w.eye.yaw), 10.0)
+                }
+                a.fx.step(dt)
+                a.w.draw_all(mut g, a.props, a.fx, a.w.stage.air, a.time, true, .None)
+                a.w.finish(mut g, a.props, a.fx, a.w.stage.air, a.time)
+                if words.contains("n") { a.numbers(mut g) }
+            }
+            return
+        }
+        if start == "self" { play_alone(mut g, mut a, if words.len() > 1 { number(words[1]) } else { 60.0 })?; return }
+        if scene != "" { a.scene(mut g, words)? }
+        if start != "" { a.ears.want = "" } else { a.ears.music("title") }
+        while g.next() {
+            if start == "show" { let h = a.driver(1.0 / 60.0, tick); a.hands.all.next(h); tick += 1 } else if start == "hands" { a.hands.all.next(pressed(words, tick)); tick += 1 } else { a.hands.read(g) }
+            for k in 1..6u32 { if words.contains("thing${k}") && a.page == .Race && a.w.race.wait <= 0.0 && a.w.race.cars[0].item == .Nothing { a.w.race.cars[0].item = [Item.Marble, Item.Spring, Item.Sweet, Item.Balloon, Item.Torch][(k - 1).to_u64()]; a.w.race.cars[0].roll = 0.0 } }
+            if start == "pause" && a.page == .Race && a.w.race.wait < 1.0 { a.pause.on = true }
+            let dt = rk.min(g.dt(), 0.05)
+            a.frame(mut g, dt)?
+            if start == "" || start == "hands" { a.ears.motor(mut g, a.w.race.cars[0], a.page == .Race && !a.pause.on && a.w.race.wait < 3.0) }
+            if words.contains("n") { a.numbers(mut g) }
+        }
+    }
+}
+fn App.numbers(a: App, mut g: b2d.Game) needs { b2d.Host } {
+    g.reset()
+    g.color(b2d.hex(0xFFFFFF))
+    let c = a.w.race.cars[0]
+    g.text("${g.stats().triangles} tri ${g.stats().draws_3d} draws ${g.stats().draws} 2d work ${g.stats().work} place ${c.place} lap ${c.lap} node ${c.foot.lane}:${c.foot.node} ${clock_text(a.w.race.clock)}", 20.0, 4.0)
+}
+
+/// What the computer presses in the car of the player.
+fn App.driver(mut a: App, dt: f32, held: u32) -> rk.Hand {
+    if a.page != .Race || a.w.race.over { return rk.Hand {} }
+    a.w.race.cars[0].skill = 0.8
+    let s = a.w.race.cars[0].think(a.w.t, dt, a.fx.dice.range(0.0, 1.0))
+    a.w.race.cars[0].skill = 0.0
+    if a.kept[5] == 1 { a.w.race.cars[0].mind.short = true }
+    rk.Hand { x: -s.x, a: s.go, b: s.drift, l: s.use_ && held % 2 == 0 }
+}
+
+/// The computer plays the whole game with the buttons of a player. It stops when something is outside the world.
+fn play_alone(mut g: b2d.Game, mut a: App, long: f32) needs { b2d.Host } fails { b2d.Error } {
+    let log = ""
+    let was = Page.Title
+    let clock: f32 = 0.0
+    // The slowest picture of the races, the number of slow ones, and the time to load a track.
+    let (worst, load, slow, all): (f32, f32, u32, u32) = (0.0, 0.0, 0, 0)
+    let since: u32 = 0
+    let held: u32 = 0
+    a.save = Save { stars: Vec.filled<u32>(8, 0), cups: Vec.filled<u32>(2, 0), times: Vec.filled<f32>(9, 0.0) }
+    while g.next() && clock < long {
+        let dt: f32 = 1.0 / 60.0
+        clock += dt
+        held += 1
+        let h = rk.Hand {}
+        let r = a.w.race
+        if a.page == .Race && !r.over {
+            let c = a.w.race.cars[0]
+            h = a.driver(dt, held)
+            let off = std.f32.abs(c.foot.side) - c.foot.wide
+            if off > 6.0 || c.at.y < -40.0 || c.at.y > 200.0 { log = "${log}OUTSIDE at ${clock_text(clock)} track ${a.map}\n" }
+        } else if a.age > 2.0 && a.wipe.k == 0.0 && held % 40 == 0 { h.a = a.page != .Morning || a.age > 20.0 }
+        a.hands.all.next(h)
+        a.frame(mut g, dt)?
+        a.ears.motor(mut g, a.w.race.cars[0], a.page == .Race)
+        let took = g.stats().work
+        since = if a.page != was || a.page == .Card { 0 } else { since + 1 }
+        if since < 4 { load = rk.max(load, took) } else { all += 1; worst = rk.max(worst, took); if took > 3.0 { slow += 1 } }
+        if a.page != was { was = a.page; log = "${log}${clock_text(clock)} page ${page_name(a.page)} map ${a.map} place ${a.w.race.cars[0].place} stars ${a.save.total()} cups ${a.save.cups[0]} ${a.save.cups[1]} work ${g.stats().work}\n" }
+    }
+    g.save("log.txt", "${log}end ${clock_text(clock)} worst work ${worst}, over 3 ms ${slow} of ${all} pictures, longest load ${load}\n")?
+}
+fn page_name(p: Page) -> str { match p { .Title => "title", .Level => "level", .Cups => "cups", .Maps => "maps", .Garage => "garage", .Race => "race", .Table => "table", .Podium => "podium", .Stars => "stars", .Morning => "morning", .Card => "card" } }

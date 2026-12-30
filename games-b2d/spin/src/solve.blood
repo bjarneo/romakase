@@ -1,0 +1,165 @@
+/// The proof for the rooms: a search that plays the real room with small acts, from every state that it can reach.
+/// It finds a way out, a way with all coins, and each state from which there is no way out any more.
+namespace game
+
+struct Node { w: Option<World>, from: u32, act: u8, depth: u32, won: bool }
+struct Answer { nodes: u64, way: str, rich: str, dead: u64, open: bool, first_dead: str, turns: u32 }
+
+@overflow(wrap)
+fn mixed(h: u64, x: u64) -> u64 { (h ^ x) * 1099511628211 }
+fn World.sign_of(w: World, coins: bool) -> u64 {
+    let h: u64 = 1469598103934665603
+    h = mixed(h, w.rot.to_u64())
+    h = mixed(h, (cell(w.h.x) + 64).to_u64())
+    h = mixed(h, (cell(w.h.y) + 64).to_u64())
+    h = mixed(h, match w.h.mode { .Hang => 1, .Ride => 2, _ => 0 })
+    // Buttons of one kind are the same, so their order does not count.
+    let flat: u64 = 0
+    for b in w.btns { flat = add(flat, mixed(mixed(mixed(99, cell(b.x).to_u64()), cell(b.y).to_u64()), if b.metal { 7 } else { 3 })) }
+    h = mixed(h, flat)
+    for q in w.bubbles { if !q.gone { flat = add(flat, mixed(mixed(55, cell(q.x).to_u64()), cell(q.y).to_u64())) } }
+    h = mixed(h, flat)
+    for q in w.holes { h = mixed(h, if q.full { 1 } else { 0 }) }
+    for z in w.zips { h = mixed(h, floor(z.at * 2.0).to_u64()) }
+    for i in 0..w.cells.len() { if w.cells[i] == WOOL { h = mixed(h, i) } }
+    for q in w.moths { h = mixed(mixed(h, cell(q.x).to_u64()), cell(q.y).to_u64()) }
+    h = mixed(h, (w.lit + 2).to_u64())
+    h = mixed(h, if w.pull { 1 } else { 0 })
+    h = mixed(h, if w.found { 1 } else { 0 })
+    h = mixed(h, w.peg)
+    for q in w.foams { h = mixed(mixed(h, cell(q.x).to_u64()), floor(q.y * 2.0).to_u64()) }
+    for q in w.taps { h = mixed(h, if q.on || q.left > 0.0 { 1 } else { 0 }) }
+    if w.auto_wait > 0.0 { h = mixed(mixed(h, w.auto_at % w.auto_way.len()), floor(w.auto_left * 1.5).to_u64()) }
+    if coins {
+        let sum: u64 = 0
+        for c in w.coins { sum = add(sum, if c.taken { 5 } else { mixed(mixed(77, cell(c.x).to_u64()), cell(c.y).to_u64()) }) }
+        h = mixed(h, sum)
+    }
+    if w.wet {
+        // Half a cell is fine enough for water.
+        let m = w.n * FINE
+        for y in 0..w.n { for x in 0..w.n {
+            if w.cells[(y * w.n + x).to_u64()] != AIR { continue }
+            let have: f32 = 0.0
+            for a in 0..FINE { for b in 0..FINE { have += w.water[((y * FINE + a) * m + x * FINE + b).to_u64()] } }
+            h = mixed(h, floor(have / 16.0 + 0.45).to_u64())
+        } }
+    }
+    h
+}
+@overflow(wrap)
+fn add(a: u64, b: u64) -> u64 { a + b }
+
+fn World.rich(w: World) -> bool { for c in w.coins { if !c.taken { return false } }; true }
+fn way_to(nodes: Vec<Node>, i: u64) -> str {
+    let back: Vec<u8> = []
+    let k = i
+    while k != 0 { back.push(nodes[k].act); k = nodes[k].from.to_u64() }
+    let out: Vec<u8> = []
+    for j in 0..back.len() { out.push(back[back.len() - 1 - j]) }
+    std.text.from_utf8(out) ?? ""
+}
+/// Search a room. `coins` makes the places of the coins a part of the state, which gives many more states.
+fn solve(l: Level, coins: bool, most: u64) -> Answer { solve_from(World.new(l), coins, most, false) }
+/// The same from any moment of a room. `quick` stops at the first way out.
+fn solve_from(move first: World, coins: bool, most: u64, quick: bool) -> Answer {
+    let acts = std.bytes.of_str(ACTS)
+    let seen: Map<u64, u32> = Map.new()
+    seen.insert(first.sign_of(coins), 0)
+    let nodes: Vec<Node> = []
+    nodes.push(Node { w: .Some(first), from: 0, act: 46, depth: 0, won: false })
+    let edges: Vec<(u32, u32)> = []
+    let (way, rich) = ("", "")
+    let (won_at, rich_at): (u64, u64) = (0, 0)
+    let at: u64 = 0
+    let turns: u32 = 0
+    while at < nodes.len() && nodes.len() < most {
+        if nodes[at].won { at += 1; continue }
+        let old = std.mem.replace(mut nodes[at].w, .None)
+        let .Some(w) = old else { at += 1; continue }
+        let waits = w.bottles.len() > 0 || w.auto_wait > 0.0 || w.h.mode == .Ride
+        for a in acts {
+            if (a == 60 || a == 62) && !w.hand || a == 46 && !waits { continue }
+            let q = w.clone()
+            let _ = q.act(a)
+            q.evs.clear()
+            if q.h.mode == .Asleep { continue }
+            let s = q.sign_of(coins)
+            if q.won { s = mixed(s, 12345) }
+            if seen.lookup(s) is .Some(k) { edges.push((at.to_u32(), k)); continue }
+            let k = nodes.len()
+            seen.insert(s, k.to_u32())
+            edges.push((at.to_u32(), k.to_u32()))
+            let (won, all) = (q.won, q.rich())
+            let t = q.turns
+            nodes.push(Node { w: if won { .None } else { .Some(move q) }, from: at.to_u32(), act: a, depth: nodes[at].depth + 1, won })
+            if won && won_at == 0 { won_at = k; turns = t }
+            if won && all && rich_at == 0 { rich_at = k }
+        }
+        at += 1
+        if coins && rich_at > 0 || quick && won_at > 0 { break }
+    }
+    if won_at > 0 { way = way_to(nodes, won_at) }
+    if rich_at > 0 { rich = way_to(nodes, rich_at) }
+    // From which states can the sock still get out? Go backwards from every win.
+    let open = at < nodes.len()
+    let dead: u64 = 0
+    let first_dead = ""
+    if !open {
+        let good = Vec.filled<bool>(nodes.len(), false)
+        for i in 0..nodes.len() { good[i] = nodes[i].won }
+        let more = true
+        while more {
+            more = false
+            for k in 0..edges.len() { let (a, b) = edges[edges.len() - 1 - k]; if good[b.to_u64()] && !good[a.to_u64()] { good[a.to_u64()] = true; more = true } }
+        }
+        for i in 0..nodes.len() { if !good[i] { dead += 1; if first_dead == "" { first_dead = way_to(nodes, i) } } }
+    }
+    Answer { nodes: nodes.len(), way, rich, dead, open, first_dead, turns }
+}
+/// The room as text, for a look at a state.
+fn World.show(w: World) -> str {
+    let out = ""
+    for y in 0..w.n {
+        for x in 0..w.n {
+            let c = match w.at(x, y) { 1 => "#", 2 => "=", 3 => "%", 4 => "z", 5 => "w", 6 => "M", _ => "." }
+            for q in w.coins { if !q.taken && cell(q.x) == x && cell(q.y) == y { c = "c" } }
+            for q in w.btns { if cell(q.x) == x && cell(q.y) == y { c = if q.metal { "i" } else { "o" } } }
+            if !w.found && cell(w.friend.x) == x && cell(w.friend.y) == y { c = "F" }
+            if cell(w.exit.x) == x && cell(w.exit.y) == y { c = "X" }
+            if cell(w.h.x) == x && cell(w.h.y) == y { c = "@" }
+            out.push(c)
+        }
+        out.push("\n")
+    }
+    out
+}
+/// Play a way with other pauses between the acts. Returns whether it wins, the seconds, and the coins.
+fn replay(l: Level, way: str, seed: u64, slow: f32) -> (bool, f32, u32, World) {
+    let w = World.new(l)
+    let dice = b2d.Random.new(seed)
+    for a in std.bytes.of_str(way) {
+        let wait = dice.range(0.0, slow)
+        while wait > 0.0 && !w.won { w.step(w.rest()); w.evs.clear(); wait -= DT }
+        let _ = w.act(a)
+        w.evs.clear()
+        if w.won { break }
+    }
+    let coins: u32 = 0
+    for c in w.coins { if c.taken { coins += 1 } }
+    (w.won, w.time, coins, w)
+}
+/// The same, but the player looks for a new way when the old one does not lead out. The last number is how often it looked.
+fn play_room(l: Level, way: str, seed: u64, slow: f32) -> (bool, f32, u32, World, u32) {
+    let w = World.new(l)
+    let p = Pilot.new(w, way, seed, slow)
+    p.think = true
+    while !w.won && w.time < 150.0 && p.idle < 5.0 {
+        let hand = p.hand(w)
+        w.step(hand)
+        w.evs.clear()
+    }
+    let coins: u32 = 0
+    for c in w.coins { if c.taken { coins += 1 } }
+    (w.won, w.time, coins, w, p.plans)
+}

@@ -1,0 +1,49 @@
+boing2 | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+boing | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+bubble2 | https://opengameart.org/content/rpg-sound-pack | CC0 | by artisticdude
+bubble | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+bubbles | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+buy | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+choose | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+clink | https://opengameart.org/content/100-cc0-metal-and-wood-sfx | CC0 | by rubberduck
+drain | https://opengameart.org/content/bubble-sound-effects | CC0 | by BMacZero
+m_boss | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_castle | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_duel | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_end | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_garden | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_home | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+move | https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips | CC0 | by Kenney
+m_spa | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_title | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_win | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+no | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+rain | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+shoot | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+splash1 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+splash2 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+splash3 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+splash4 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+splat1 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+splat2 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+splat3 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+star | https://opengameart.org/content/level-up-power-up-coin-get-13-sounds | CC0 | by wobbleboxx
+v_balloon | made for this game with art/voices.py | own sound
+v_giggle1 | made for this game with art/voices.py | own sound
+v_giggle2 | made for this game with art/voices.py | own sound
+v_giggle3 | made for this game with art/voices.py | own sound
+v_growl | made for this game with art/voices.py | own sound
+v_hurra | made for this game with art/voices.py | own sound
+v_peep | made for this game with art/voices.py | own sound
+v_pop1 | made for this game with art/voices.py | own sound
+v_pop2 | made for this game with art/voices.py | own sound
+v_quack1 | made for this game with art/voices.py | own sound
+v_quack2 | made for this game with art/voices.py | own sound
+v_quack3 | made for this game with art/voices.py | own sound
+v_roar | made for this game with art/voices.py | own sound
+v_squeak1 | made for this game with art/voices.py | own sound
+v_squeak2 | made for this game with art/voices.py | own sound
+v_squeak3 | made for this game with art/voices.py | own sound
+v_wind | made for this game with art/voices.py | own sound
+v_yawn | made for this game with art/voices.py | own sound
+water | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck

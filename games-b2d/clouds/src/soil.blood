@@ -1,0 +1,98 @@
+/// Which part of the land is awake. A grid of points knows when the wave of green comes to it.
+namespace game
+
+const CELL: f32 = 24.0
+const COLS: u64 = 70
+const ROWS: u64 = 28
+/// Points in one row: one more than cells.
+const ACROSS: u64 = 71
+const POINTS: u64 = 2059
+const CELLS: u64 = 1960
+/// So long after the wave, everything has grown there.
+const GROWN: f32 = 3.4
+
+struct Soil {
+    /// When each point wakes.
+    start: Vec<f32>
+    /// Grass grows here: not in water, and not on stone.
+    grass: Vec<bool>
+    /// How many points can have grass.
+    total: u32
+    /// When a cell begins to change, and when nothing moves in it any more.
+    wake: Vec<f32>
+    busy: Vec<f32>
+}
+fn point_x(i: u64) -> f32 { (i % ACROSS).to_f32() * CELL }
+fn point_y(i: u64) -> f32 { HOR + (i / ACROSS).to_f32() * CELL }
+
+fn Soil.new(l: Land) -> Soil {
+    let grass: Vec<bool> = Vec.with_capacity(POINTS)
+    let total: u32 = 0
+    for i in 0..POINTS {
+        let ok = l.grows(point_x(i), point_y(i))
+        if ok { total += 1 }
+        grass.push(ok)
+    }
+    Soil { start: Vec.filled<f32>(POINTS, NEVER), grass, total, wake: Vec.filled<f32>(CELLS, NEVER), busy: Vec.filled<f32>(CELLS, 0.0) }
+}
+/// Let a wave run from here over the ground, `r` far, with this speed. Returns how many points wake because of it.
+fn Soil.wave(mut s: Soil, x: f32, y: f32, r: f32, now: f32, speed: f32) -> u32 {
+    let n: u32 = 0
+    let c0 = rk.max(0.0, (x - r) / CELL).to_u64()
+    let c1 = rk.clamp((x + r) / CELL + 1.0, 0.0, COLS.to_f32()).to_u64()
+    let r0 = rk.max(0.0, (y - r - HOR) / CELL).to_u64()
+    let r1 = rk.clamp((y + r - HOR) / CELL + 1.0, 0.0, ROWS.to_f32()).to_u64()
+    for q in r0..r1 + 1 {
+        for c in c0..c1 + 1 {
+            let i = q * ACROSS + c
+            if s.start[i] < now { continue }
+            let (px, py) = (c.to_f32() * CELL, HOR + q.to_f32() * CELL)
+            let wild = b2d.noise(px * 0.021, py * 0.021, 5) - 0.5
+            // The edge of a wave has tongues, as water on sand has.
+            let far = apart(px - x, py - y) * (1.0 + wild * 0.7)
+            if far > r { continue }
+            let when = now + far / speed + 0.02
+            if when >= s.start[i] { continue }
+            if s.start[i] == NEVER && s.grass[i] { n += 1 }
+            s.start[i] = when
+            // The cells around the point. The four next to it have its blades.
+            for dq in 0..4u64 { for dc in 0..4u64 {
+                if q + dq < 2 || c + dc < 2 || q + dq > ROWS + 1 || c + dc > COLS + 1 { continue }
+                let k = (q + dq - 2) * COLS + c + dc - 2
+                if (dq == 1 || dq == 2) && (dc == 1 || dc == 2) { s.wake[k] = rk.min(s.wake[k], when) }
+                s.busy[k] = rk.max(s.busy[k], when + GROWN)
+            } }
+        }
+    }
+    n
+}
+/// Whether a cell is as green as it will ever be, and nothing grows in it any more.
+fn Soil.ripe(s: Soil, k: u64, now: f32) -> bool {
+    if s.busy[k] >= now || s.wake[k] > now { return false }
+    let p = (k / COLS) * ACROSS + k % COLS
+    s.tone(p, now) > 0.99 && s.tone(p + 1, now) > 0.99 && s.tone(p + ACROSS, now) > 0.99 && s.tone(p + ACROSS + 1, now) > 0.99
+}
+/// How much of the land is awake, from 0 to 1.
+fn Soil.awake(s: Soil, now: f32) -> f32 {
+    let n: u32 = 0
+    for i in 0..POINTS { if s.grass[i] && s.start[i] <= now { n += 1 } }
+    n.to_f32() / rk.max(1.0, s.total.to_f32())
+}
+/// The point of the grid that is nearest to a place.
+fn point_at(x: f32, y: f32) -> u64 {
+    let c = rk.clamp(x / CELL + 0.5, 0.0, COLS.to_f32()).to_u64()
+    let r = rk.clamp((y - HOR) / CELL + 0.5, 0.0, ROWS.to_f32()).to_u64()
+    r * ACROSS + c
+}
+/// Since when a place is awake: a number below 0 when it is dry.
+fn Soil.age(s: Soil, x: f32, y: f32, now: f32) -> f32 { let t = s.start[point_at(x, y)]; if t >= NEVER { -1.0 } else { now - t } }
+/// How green it is around a place, from 0 to 1.
+fn Soil.near(s: Soil, x: f32, y: f32, r: f32, now: f32) -> f32 {
+    let (n, all): (f32, f32) = (0.0, 0.0)
+    for i in 0..POINTS {
+        if !s.grass[i] || apart(point_x(i) - x, point_y(i) - y) > r { continue }
+        all += 1.0
+        if s.start[i] <= now { n += 1.0 }
+    }
+    if all < 1.0 { 1.0 } else { n / all }
+}

@@ -1,0 +1,67 @@
+/// The four places for a race. The whole place is on the screen. Both sides are the same.
+namespace game
+
+/// Food for both: the second one is the mirror of the first.
+fn Level.twin(mut l: Level, kind: u8, x: f32, y: f32) { l.food(kind, x, y); l.food(kind, l.w - x, y) }
+fn Level.twins(mut l: Level, art: u8, size: f32, x: f32, y: f32) { l.prop(art, x, y, size); l.prop(art, l.w - x, y, size) }
+
+fn arena(n: u64) -> Level {
+    let place = (n % 4).to_u8()
+    let l = Level { n: 20 + n, place, name: "Race", w: 1440.0, h: 980.0, nx: 170.0, ny: 520.0, nx2: 1270.0, ny2: 520.0, race: true, clock: 120.0, start: 24, par: 0.0 }
+    // The same food in all four places, near and far.
+    l.twin(CRUMB, 320.0, 420.0)
+    l.twin(CRUMB, 330.0, 650.0)
+    l.twin(CRUMB, 210.0, 330.0)
+    l.twin(RASPBERRY, 420.0, 540.0)
+    l.twin(MALLOW, 300.0, 780.0)
+    l.twin(GRAPE, 460.0, 330.0)
+    l.twin(CHERRY, 480.0, 720.0)
+    match place {
+        0 => {
+            l.cloth(720.0, 500.0, 520.0, 420.0, GINGHAM_BLUE, 0.0)
+            l.sprinkler(720.0, 760.0, 170.0, 2.6, 4.6, 0.0)
+            l.food(BISCUIT, 720.0, 250.0)
+            l.twin(STRAWBERRY, 600.0, 470.0)
+            l.food(DOUGHNUT, 720.0, 520.0)
+            l.food(SANDWICH, 720.0, 880.0)
+            l.twins(BOTTLE, 0.9, 600.0, 300.0)
+            l.twins(MUSH_RED, 0.8, 120.0, 800.0)
+            l.twins(PEBBLE, 0.8, 420.0, 880.0)
+        }
+        1 => {
+            l.cloth(720.0, 700.0, 460.0, 300.0, TOWEL_MINT, 0.0)
+            l.puddle(720.0, 400.0, 160.0, 90.0)
+            l.food(CONE, 720.0, 720.0)
+            l.twin(STRAWBERRY, 590.0, 600.0)
+            l.twin(CHEESE, 600.0, 230.0)
+            l.food(BISCUIT, 720.0, 250.0)
+            l.food(EGG, 720.0, 880.0)
+            l.twins(PARASOL, 0.9, 130.0, 250.0)
+            l.twins(TOWER, 0.8, 560.0, 860.0)
+            l.twins(SHELL, 0.7, 180.0, 860.0)
+        }
+        2 => {
+            l.cloth(720.0, 760.0, 480.0, 320.0, RUG, 0.0)
+            l.gap(720.0, 400.0, 130.0, 44.0)
+            l.food(WHEEL, 720.0, 740.0)
+            l.twin(CHEESE, 590.0, 560.0)
+            l.food(PRETZEL, 720.0, 250.0)
+            l.twin(STRAWBERRY, 560.0, 200.0)
+            l.twin(BISCUIT, 560.0, 860.0)
+            l.twins(MUG, 0.85, 130.0, 260.0)
+            l.twins(PINE_CONE, 0.8, 190.0, 860.0)
+        }
+        _ => {
+            l.cloth(720.0, 720.0, 520.0, 360.0, STARS, 0.0)
+            l.dog(720.0, 250.0, 150.0)
+            l.food(DOUGHNUT, 720.0, 420.0)
+            l.twin(CHERRY, 600.0, 540.0)
+            l.food(BURGER, 720.0, 700.0)
+            l.twin(BISCUIT, 570.0, 840.0)
+            l.food(CUPCAKE, 720.0, 890.0)
+            l.twins(GIFT_PINK, 0.8, 120.0, 260.0)
+            l.twins(LIGHT, 0.8, 190.0, 870.0)
+        }
+    }
+    return l
+}

@@ -1,0 +1,357 @@
+/// The steps of a fight: ships, waves of foes, the first lesson, the duel, and the end.
+namespace game
+
+/// The first fight shows one thing after the other: swim, shoot, dash. Then come the foes.
+@derive(Copy)
+struct Lesson { on: bool = false, step: u32 = 0, n: u32 = 0, t: f32 = 0.0 }
+
+struct Crew { hats: [u64; 2], sails: [u64; 2], soaps: [u64; 2], ducklings: u32 }
+
+fn World.new(plan: Fight, people: u64, duel: bool, crew: Crew, seed: u64) -> World {
+    let w = World {
+        plan: plan.clone(), tub: plan.tub, people, dice: b2d.Random.new(seed * 7 + 3), time: 0.0, ships: [], balls: [], islands: [], pearls: [], waves: [], things: plan.things.clone(), chicks: [], plug: plan.plug
+        boss: Boss {}, events: [], part: 0, pause: 1.6, part_t: 0.0, done: -1.0, got: 0, heaps: 0, found: false, ease: 1.0 + 0.15 * plan.place.to_f32(), duel, goal: 5, winner: 99, lesson: Lesson { on: plan.lesson }, tint: 0, tint_k: 0.0, hold: 0.0
+    }
+    for i in 0..(if duel { 4u64 } else { 2u64 }) {
+        let k = KIND[DUCK]
+        let s = Ship { kind: DUCK, team: if duel { i.to_u32() } else { 0 }, skin: i, r: k.r, hp: k.hp, seed: i.to_f32() * 17.0, wait: 0.4 }
+        if i < 2 { s.hat = crew.hats[i]; s.sail = crew.sails[i]; s.soap = crew.soaps[i] } else { s.hat = i * 2 - 1; s.sail = i + 1 }
+        if duel {
+            let a = PI * 0.75 + i.to_f32() * PI * 0.5
+            let (ex, ey) = plan.tub.edge(a)
+            s.x = ex * 0.72
+            s.y = ey * 0.72
+            s.yaw = angle_of(-ex, -ey)
+            s.state = S_IN
+            s.hp = 10.0
+            s.skill = 0.10 + 0.13 * i.to_f32()
+        } else if i < people {
+            s.x = if people > 1 { i.to_f32() * 150.0 - 75.0 } else { 0.0 }
+            s.y = if plan.boss > 0 { plan.tub.hy * 0.5 } else if plan.plug.on { 260.0 } else { 90.0 }
+            s.state = S_IN
+        }
+        w.ships.push(s)
+    }
+    let first = true
+    for (x, y, r) in plan.foam {
+        w.islands.push(Island { x, y, r: 1.0, want: r, seed: x * 0.37 + y, chick: first && plan.lost == IN_FOAM && plan.lesson == false, grows: r * 0.8 })
+        first = false
+    }
+    // In the first fight, the duckling is in the foam that the player learns to break.
+    if plan.lesson { w.islands[0].chick = true; w.islands[0].grows = 0.0 }
+    if plan.lost == IN_BUBBLE { let (x, y) = w.place(150.0, 300.0); w.things.push(Thing { kind: T_BUBBLE, x, y, r: 34.0, a: seed.to_f32() }) }
+    if plan.armed { for i in 0..crew.ducklings { let a = i.to_f32() * 0.7; w.chicks.push(Chick { x: cos(a) * 120.0, y: 200.0 + sin(a) * 90.0, who: if people > 1 { (i % 2).to_u64() } else { 0 }, n: i, armed: true, hat: (i % 8).to_u64() }) } }
+    if plan.lesson { w.gate() }
+    if plan.boss > 0 { w.boss_start(plan.boss) }
+    w
+}
+fn World.gate(mut w: World) {
+    let at = [(-250.0f32, -40.0f32), (30.0, -250.0), (280.0, -80.0)]
+    let (x, y) = at[w.lesson.n.to_u64() % 3]
+    w.things.push(Thing { kind: T_GATE, x, y, r: 62.0 })
+}
+
+/// How many foes are still there. Paper boats do not count, because they go away by themselves.
+fn World.foes(w: World) -> u64 {
+    let n: u64 = 0
+    for j in 0..w.ships.len() { let s = w.ships[j]; if s.team == 9 && s.kind != BOAT && s.state != S_GONE && s.state != S_HEAP && s.state != S_DOWN { n += 1 } }
+    n
+}
+
+fn World.step(mut w: World, dt: f32, hands: [rk.Hand; 2]) {
+    if w.hold > 0.0 { w.hold -= dt; return }
+    w.time += dt
+    w.part_t += dt
+    w.tint_k = rk.max(0.0, w.tint_k - dt / 9.0)
+    if w.done >= 0.0 { w.done += dt }
+    w.step_plug(dt)
+    w.step_things(dt)
+    for i in 0..w.ships.len() { w.step_ship(i, dt, if i < 2 && !(w.duel && i >= w.people) { hands[i] } else { rk.Hand {} }) }
+    w.bumps()
+    w.step_balls(dt)
+    w.step_islands(dt)
+    w.step_pearls(dt)
+    w.step_chicks(dt)
+    if w.boss.kind > 0 { w.step_boss(dt) }
+    if w.done < 0.0 { if w.duel { w.step_duel() } else if w.lesson.on { w.step_lesson(dt) } else { w.step_plan(dt) } }
+}
+
+fn World.step_ship(mut w: World, i: u64, dt: f32, hand: rk.Hand) {
+    let s = w.ships[i]
+    if s.state == S_GONE || s.kind == BOSS { return }
+    s.t += dt
+    s.wait = rk.max(0.0, s.wait - dt)
+    s.dash_wait = rk.max(0.0, s.dash_wait - dt)
+    s.safe = rk.max(0.0, s.safe - dt)
+    s.hurt = rk.max(0.0, s.hurt - dt)
+    s.quack = rk.max(0.0, s.quack - dt)
+    s.joy = rk.max(0.0, s.joy - dt)
+    s.flat.go(0.0, 170.0, 9.0, dt)
+    s.hop.go(0.0, 190.0, 10.0, dt)
+    s.blink -= dt
+    if s.blink < -0.14 { s.blink = w.dice.range(1.2, 4.4) }
+    let duck = s.kind == DUCK
+    match s.state {
+        1 => {
+            // It jumps out of the water.
+            let u = rk.min(1.0, s.t / 0.62)
+            s.z = -80.0 * (1.0 - u) * (1.0 - u) + 4.0 * 52.0 * u * (1.0 - u)
+            if u >= 1.0 { s.z = 0.0; s.state = S_SAIL; s.t = 0.0; s.mode = 0; s.mode_t = 0.0; s.flat.v -= 8.0 }
+            w.ships[i] = s
+        }
+        0 => {
+            if s.z > 0.0 || s.vz > 0.0 {
+                // In the air, after a jet.
+                s.vz -= 980.0 * dt
+                s.z += s.vz * dt
+                if s.z <= 0.0 {
+                    s.z = 0.0
+                    s.vz = 0.0
+                    s.flat.v -= 13.0
+                    w.tell(E_FALL, s.x, s.y, 0.7, i)
+                    w.waves.push(Wave { x: s.x, y: s.y, r: 40.0, speed: 330.0, hard: 180.0, long: 0.7 })
+                    if !duck { s.foam = rk.min(0.96, s.foam + 1.0 / s.hp) }
+                }
+            }
+            // A little foam goes away by itself.
+            if i < 2 || w.duel { s.foam = rk.max(0.0, s.foam - 0.012 * dt) }
+            w.ships[i] = s
+            if duck {
+                let h = if w.duel && i >= w.people { w.drive(i, dt) } else { hand }
+                s = w.ships[i]
+                s.aim = w.target(i, 600.0)
+                if h.b && s.dash_wait <= 0.0 && s.dash <= 0.0 && w.done < 0.0 {
+                    let l = hyp(h.x, h.y)
+                    let a = if l > 0.3 { angle_of(h.x, h.y) } else { s.yaw }
+                    s.dash = 0.27
+                    s.dash_wait = 1.25
+                    s.vx = cos(a) * 700.0
+                    s.vy = sin(a) * 700.0
+                    s.yaw += rk.turn_to(s.yaw, a) * 0.7
+                    s.flat.v += 9.0
+                    s.foam = rk.max(0.0, s.foam - 0.05)
+                    w.tell(E_DASH, s.x, s.y, 1.0, i)
+                }
+                w.ships[i] = s
+                w.sail(i, h.x, h.y, dt)
+                if h.a && s.wait <= 0.0 && w.done < 0.0 { w.fire(i) }
+            } else {
+                if s.kind == FROG && s.mode == 2 { w.frog_flies(i, dt) } else {
+                    if w.done < 0.0 && s.z <= 0.0 { w.think(i, dt) }
+                    s = w.ships[i]
+                    if s.state == S_SAIL { w.sail(i, s.ax, s.ay, dt) }
+                    if s.kind == SUB && s.state == S_SAIL { let q = w.ships[i]; q.yaw = s.yaw; w.ships[i] = q }
+                }
+                if s.kind == BOAT && s.t > 17.0 { let q = w.ships[i]; q.state = S_DIVE; q.t = 0.0; w.ships[i] = q; w.tell(E_POP, q.x, q.y, 0.8, 99) }
+            }
+            // The middle of the plughole takes everything.
+            let p = w.plug
+            let q = w.ships[i]
+            if p.on && p.open > 0.55 && q.z < 10.0 && q.kind != BOSS && q.state == S_SAIL && q.dash <= 0.0 && hyp(q.x - p.x, q.y - p.y) < 44.0 {
+                q.state = S_DOWN
+                q.t = 0.0
+                w.ships[i] = q
+                w.tell(E_DOWN, p.x, p.y, 1.0, i)
+            }
+        }
+        2 => {
+            // The heap of foam slides away, giggles, and bursts.
+            let e = std.f32.exp(-1.3 * dt)
+            s.vx *= e
+            s.vy *= e
+            s.x += s.vx * dt
+            s.y += s.vy * dt
+            s.z = rk.max(0.0, s.z - 300.0 * dt)
+            s.yaw += dt * 3.0
+            w.ships[i] = s
+            w.walls(i)
+            s = w.ships[i]
+            if s.t > 1.55 {
+                w.tell(E_BURST, s.x, s.y, KIND[s.kind].size * 1.3, i)
+                if duck {
+                    // It costs only a moment.
+                    s.state = S_SAIL
+                    s.t = 0.0
+                    s.foam = 0.0
+                    s.safe = 2.6
+                    s.flat.v += 10.0
+                    if w.duel { let (x, y) = w.place(90.0, 200.0); s.x = x; s.y = y; s.state = S_IN; s.z = -80.0 }
+                    w.ships[i] = s
+                } else { w.lost(i, 0) }
+            }
+        }
+        3 => {
+            // Around and around, and down.
+            let u = rk.min(1.0, s.t / 0.9)
+            let a = s.t * 11.0
+            s.x = w.plug.x + cos(a) * 40.0 * (1.0 - u)
+            s.y = w.plug.y + sin(a) * 40.0 * (1.0 - u)
+            s.yaw = a + 1.6
+            s.z = -60.0 * u * u
+            w.ships[i] = s
+            if u >= 1.0 {
+                if duck {
+                    if w.duel && s.by < 4 && s.by != i && s.foam > 0.25 { w.ships[s.by].score += 1 }
+                    let (x, y) = w.place(120.0, 220.0)
+                    s = w.ships[i]
+                    s.x = x
+                    s.y = y
+                    s.z = 460.0
+                    s.vz = 0.0
+                    s.vx = 0.0
+                    s.vy = 0.0
+                    s.state = S_FALL
+                    s.t = 0.0
+                    s.foam = rk.min(0.9, s.foam + (if w.duel { 0.2 } else { 0.08 }))
+                    w.ships[i] = s
+                } else { w.lost(i, 3) }
+            }
+        }
+        4 => {
+            s.vz -= 900.0 * dt
+            s.z += s.vz * dt
+            s.yaw += dt * 5.0
+            if s.z <= 0.0 { s.z = 0.0; s.vz = 0.0; s.state = S_SAIL; s.t = 0.0; s.safe = 1.6; s.flat.v -= 16.0; w.tell(E_FALL, s.x, s.y, 1.0, i) }
+            w.ships[i] = s
+        }
+        5 => {
+            // In a bubble it can only look.
+            s.z = 22.0 * rk.min(1.0, s.t * 4.0) + 5.0 * sin(s.t * 4.0)
+            let e = std.f32.exp(-2.0 * dt)
+            s.vx *= e
+            s.vy *= e
+            s.x += s.vx * dt
+            s.y += s.vy * dt
+            if s.t > 2.3 { s.state = S_SAIL; s.t = 0.0; s.z = 1.0; s.vz = 0.0; s.mode = 0; w.tell(E_POP, s.x, s.y, 1.0, i) }
+            w.ships[i] = s
+            w.walls(i)
+        }
+        6 => {
+            s.z = -70.0 * rk.min(1.0, s.t * 3.0)
+            w.ships[i] = s
+            if s.kind == BOAT { if s.t > 0.5 { s.state = S_GONE; w.ships[i] = s } }
+            else if s.t > (if s.kind == SUB { 1.9 } else { 1.5 }) {
+                let (x, y) = if s.kind == SUB {
+                    // It comes up near a person, but never under one.
+                    let o = w.ships[w.person(s.x, s.y)]
+                    let a = w.dice.range(0.0, 2.0 * PI)
+                    let (px, py) = (o.x + cos(a) * 310.0, o.y + sin(a) * 290.0)
+                    if w.tub.depth(px, py) > 70.0 && hyp(px - w.plug.x, py - w.plug.y) > (if w.plug.on { 240.0 } else { 0.0 }) { (px, py) } else { w.place(90.0, 240.0) }
+                } else { w.place(100.0, 260.0) }
+                s.x = x
+                s.y = y
+                s.vx = 0.0
+                s.vy = 0.0
+                s.state = S_IN
+                s.t = 0.0
+                s.z = -80.0
+                s.wait = 1.2
+                w.ships[i] = s
+                w.tell(E_COME, x, y, 0.8, i)
+            }
+        }
+        _ => {}
+    }
+}
+/// A foe is out of the fight: its pearls fly into the water. `more` are extra pearls for a clever way.
+fn World.lost(mut w: World, i: u64, more: u32) {
+    let s = w.ships[i]
+    s.state = S_GONE
+    w.ships[i] = s
+    let (x, y) = if more > 0 { (w.plug.x, w.plug.y) } else { (s.x, s.y) }
+    w.spill(x, y, KIND[s.kind].pearls + more, if more > 0 { 160.0 } else { 0.0 })
+    if s.chick { w.free_chick(x, y) }
+}
+
+fn World.call(mut w: World, wave: str) {
+    for name in wave.split(" ") {
+        let kind: u64 = match name { "punk" => PUNK, "gunner" => GUNNER, "fish" => FISH, "knight" => KNIGHT, "squid" => SQUID, "sub" => SUB, "frog" => FROG, "swan" => SWAN, "boat" => BOAT, "fizz" => FIZZ, "buoy" => BUOY, _ => 99 }
+        if kind == 99 { continue }
+        let (x, y) = w.place(80.0, 290.0)
+        if kind == FROG { let i = w.ships.len(); let (fx, fy) = w.frog_start(); let _ = w.new_foe(kind, fx, fy); if fx == 0.0 && fy == 0.0 { w.ships[i].x = x; w.ships[i].y = y } } else { let _ = w.new_foe(kind, x, y) }
+    }
+    if w.plan.lost == IN_BOAT && !w.found {
+        let has = false
+        for s in w.ships { if s.chick && s.here() { has = true } }
+        if !has { for j in 2..w.ships.len() { if w.ships[j].kind == BOAT && w.ships[j].state == S_IN && !has { w.ships[j].chick = true; has = true } } }
+    }
+}
+fn World.frog_start(mut w: World) -> (f32, f32) {
+    for _ in 0..12u32 {
+        let t = w.things[w.dice.below(w.things.len())]
+        if t.kind != T_FLOAT || t.k > 0 { continue }
+        let free = true
+        for s in w.ships { if s.here() && hyp(s.x - t.x, s.y - t.y) < 150.0 { free = false } }
+        if free { return (t.x, t.y) }
+    }
+    (0.0, 0.0)
+}
+fn World.step_plan(mut w: World, dt: f32) {
+    if w.boss.kind > 0 { return }
+    if w.pause > 0.0 {
+        w.pause -= dt
+        if w.pause <= 0.0 {
+            if w.part < w.plan.waves.len() { let next = w.plan.waves[w.part].clone(); w.call(next); w.part += 1; w.part_t = 0.0; if w.part > 1 { w.tell(E_NEXT, 0.0, 0.0, 1.0, 99) } }
+            else { w.win() }
+        }
+        return
+    }
+    let left = w.foes()
+    if left == 0 { w.pause = if w.part < w.plan.waves.len() { 1.3 } else { 0.8 } }
+    else if left == 1 && w.part_t > 26.0 && w.part < w.plan.waves.len() { w.pause = 0.5 }
+}
+fn World.win(mut w: World) {
+    if w.done >= 0.0 { return }
+    w.done = 0.0
+    w.tell(E_WIN, 0.0, 0.0, 1.0, 99)
+    // The rest gives up.
+    for j in 2..w.ships.len() { if !w.duel && w.ships[j].kind != BOSS && (w.ships[j].state == S_SAIL || w.ships[j].state == S_IN || w.ships[j].state == S_TRAP || w.ships[j].state == S_DIVE) { w.ships[j].state = S_SAIL; w.heap(j, 99) } }
+    for b in mut w.balls { b.dead = true }
+    for i in 0..2u64 { if w.ships[i].here() { w.ships[i].joy = 9.0 } }
+}
+fn World.stars(w: World) -> u32 { 1 + (if w.heaps == 0 { 1 } else { 0 }) + (if w.found { 1 } else { 0 }) }
+
+fn World.step_lesson(mut w: World, dt: f32) {
+    w.lesson.t += dt
+    match w.lesson.step {
+        0 => {
+            for n in 0..w.things.len() {
+                let t = w.things[n]
+                if t.kind != T_GATE || t.state != 0 { continue }
+                for i in 0..w.people {
+                    let s = w.ships[i]
+                    if s.state == S_SAIL && hyp(s.x - t.x, s.y - t.y) < 66.0 && w.things[n].state == 0 {
+                        w.things[n].state = 1
+                        w.things[n].t = 0.0
+                        w.tell(E_PEARL, t.x, t.y, 2.0, i)
+                        w.lesson.n += 1
+                    }
+                }
+            }
+            let any = false
+            for t in w.things { if t.kind == T_GATE && t.state == 0 { any = true } }
+            for t in mut w.things { if t.kind == T_GATE && t.state == 1 && t.t > 0.5 { t.state = 2 } }
+            if !any {
+                if w.lesson.n < 3 { w.gate() } else {
+                    w.lesson.step = 1
+                    w.lesson.t = 0.0
+                    for (x, y) in [(-260.0f32, -170.0f32), (90.0, -270.0)] { let _ = w.new_foe(BUOY, x, y) }
+                }
+            }
+        }
+        1 => { if w.foes() == 0 && w.lesson.t > 1.0 { w.lesson.step = 2; w.lesson.t = 0.0 } }
+        2 => {
+            // The foam with the duckling is still there: a dash breaks it.
+            let any = false
+            for q in w.islands { if q.chick { any = true } }
+            if !any { w.lesson.step = 3; w.lesson.t = 0.0 }
+        }
+        _ => { if w.lesson.t > 1.6 { w.lesson.on = false; w.pause = 0.2 } }
+    }
+}
+
+fn World.step_duel(mut w: World) {
+    let (best, who): (u32, u64) = (0, 0)
+    for i in 0..4u64 { if w.ships[i].score > best { best = w.ships[i].score; who = i } }
+    if best >= w.goal || (w.time > 150.0 && best > 0) { w.winner = who; w.win() }
+}

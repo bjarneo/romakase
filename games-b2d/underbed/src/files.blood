@@ -1,0 +1,111 @@
+/// The files of the game: models and tracks. art/kit.py and art/track.py write them.
+///
+/// A file with models is a picture whose colours are the bytes: this keeps it small, and the engine can read it.
+namespace game
+
+/// Reads numbers from the bytes, one after the other.
+struct Reader { bytes: Vec<u8>, at: u64 }
+
+/// The three colours of each pixel are the bytes. The first four bytes say how many of them count.
+fn Reader.open(path: str) -> Reader needs { b2d.Host } fails { b2d.Error } {
+    let p = b2d.read_pixels(path)?
+    let n = (p.bytes.len() / 4 * 3)
+    let to: Vec<u8> = Vec.with_capacity(n)
+    let i: u64 = 0
+    while i + 3 < p.bytes.len() {
+        to.push(p.bytes[i])
+        to.push(p.bytes[i + 1])
+        to.push(p.bytes[i + 2])
+        i += 4
+    }
+    Reader { bytes: move to, at: 4 }
+}
+fn Reader.u8(mut r: Reader) -> u32 {
+    r.at += 1
+    r.bytes[r.at - 1].to_u32()
+}
+fn Reader.u16(mut r: Reader) -> u32 {
+    let low = r.u8()
+    low + r.u8() * 256
+}
+fn Reader.name(mut r: Reader) -> str {
+    let n = r.u8().to_u64()
+    let b: Vec<u8> = []
+    for _ in 0..n { b.push(r.u8().to_u8()) }
+    std.text.from_utf8(b) ?? ""
+}
+
+/// One mesh. `scale` is how many steps one unit has.
+fn Reader.shape(mut r: Reader, scale: f32) -> b2d.Shape3 {
+    let n = r.u16().to_u64()
+    let faces = r.u16().to_u64()
+    let normals = r.u8() != 0
+    let a = r.at
+    // The numbers lie in rows: all low bytes, then all high bytes, for x, y and z. Each one is the step from the one before it.
+    let s = b2d.Shape3 { points: Vec.with_capacity(n), order: Vec.with_capacity(faces * 3) }
+    let at: [i32; 3] = [0, 0, 0]
+    let c: [u32; 3] = [0, 0, 0]
+    for i in 0..n {
+        for k in 0..3u64 {
+            let q = r.bytes[a + k * 2 * n + i].to_i32() + r.bytes[a + (k * 2 + 1) * n + i].to_i32() * 256
+            let v = at[k] + q
+            if v > 32767 { v -= 65536 }
+            at[k] = v
+            c[k] = (c[k] + r.bytes[a + (6 + k) * n + i].to_u32()) & 255
+        }
+        let p = b2d.Vertex { x: at[0].to_f32() / scale, y: at[1].to_f32() / scale, z: at[2].to_f32() / scale, color: c[0] | (c[1] << 8) | (c[2] << 16) | 0xFF000000 }
+        if normals {
+            p.nx = side_of(r.bytes[a + 9 * n + i])
+            p.ny = side_of(r.bytes[a + 10 * n + i])
+            p.nz = side_of(r.bytes[a + 11 * n + i])
+            // How much this corner shines by itself.
+            p.u = r.bytes[a + 12 * n + i].to_f32() / 255.0
+        }
+        s.points.push(p)
+    }
+    r.at = a + (if normals { 13 } else { 9 }) * n
+    let b = r.at
+    let new: u32 = 0
+    for i in 0..faces * 3 {
+        let k = new - (r.bytes[b + i].to_u32() + r.bytes[b + faces * 3 + i].to_u32() * 256)
+        s.order.push(k)
+        if k == new { new += 1 }
+    }
+    r.at = b + faces * 6
+    s
+}
+fn side_of(b: u8) -> f32 {
+    let v = b.to_f32()
+    (if v > 127.0 { v - 256.0 } else { v }) / 127.0
+}
+
+/// All models of a file, by name.
+struct Models { names: Vec<str>, shapes: Vec<b2d.Shape3> }
+fn Models.load(file: str) -> Models needs { b2d.Host } fails { b2d.Error } {
+    let r = Reader.open(file)?
+    let n = r.u16()
+    let scale = r.u16().to_f32()
+    let m = Models { names: [], shapes: [] }
+    for _ in 0..n {
+        m.names.push(r.name())
+        m.shapes.push(r.shape(scale))
+    }
+    m
+}
+fn Models.has(m: Models, name: str) -> bool {
+    for i in 0..m.names.len() { if m.names[i] == name { return true } }
+    false
+}
+fn Models.mesh(m: Models, mut g: b2d.Game, name: str, look: b2d.Look) -> b2d.Mesh needs { b2d.Host } fails { b2d.Error } {
+    for i in 0..m.names.len() { if m.names[i] == name { return g.make_mesh(m.shapes[i], look) } }
+    fail .NoFile { path: "there is no model ${name}" }
+}
+
+/// The lines of a text file, each one as words.
+fn words_of(path: str) -> Vec<Vec<str>> needs { b2d.Host } fails { b2d.Error } {
+    let to: Vec<Vec<str>> = []
+    let text = std.text.from_utf8(b2d.read_file(path)?) ?? ""
+    for line in text.lines() { if line.len() > 0 { to.push(line.split(" ")) } }
+    to
+}
+fn number(s: str) -> f32 { rk.clamp((std.num.parse_f64(s) catch { Malformed { .. } => 0.0 }).to_f32(), -9.0e6, 9.0e6) }

@@ -1,0 +1,89 @@
+/// The computer plays: it plays behind the title, against one player, and in the tests.
+namespace game
+
+struct Bot {
+    field: Field
+    /// The job: 0 is none, 1 is a thing, 2 is a bridge.
+    job: u32
+    n: u64
+    think: f32
+    idle: f32
+    /// Seconds between two decisions. A child needs longer.
+    slow: f32
+    pressed: f32
+    walks: f32
+}
+fn Bot.new(w: World, slow: f32) -> Bot { Bot { field: Field.new(w.land, false), job: 0, n: 0, think: 0.4, idle: 0.0, slow, pressed: 0.0, walks: 0.0 } }
+
+fn Bot.pick(mut b: Bot, w: World, i: u64) {
+    let s = w.scouts[i]
+    let have = s.crowd
+    let best: f32 = 0.0
+    b.job = 0
+    let rest = 0u32
+    for t in w.things { if t.state <= MOVES && !t.last && t.to == HOME && t.kind != SUGAR { rest += 1 } }
+    for n in 0..w.things.len() {
+        let t = w.things[n]
+        if t.state != REST { continue }
+        if t.hidden && (rest > 2 || t.kind != SUGAR) { continue }
+        let lacks = if t.coming < t.need { t.need - t.coming } else { 0 }
+        if lacks == 0 && !(t.hidden) { continue }
+        if t.last && rest > 0 && !w.race { continue }
+        if have < lacks && !(t.last && rest == 0) || have == 0 { continue }
+        if !w.near[i].reaches(w.land, t.x, t.y) { continue }
+        let far = hyp(t.x - s.x, t.y - s.y)
+        let worth = if t.to != HOME { 14.0 } else { t.need.to_f32() + 4.0 }
+        // In a pair, each one takes the things on its own side.
+        let mine = if w.people == 2 && ((n % 2 == 0) != (i == 0)) { 0.55 } else { 1.0 }
+        let score = worth * mine / (far / 200.0 + 2.5)
+        if score > best { best = score; b.job = 1; b.n = n }
+    }
+    for n in 0..w.spans.len() {
+        let p = w.spans[n]
+        if p.done || p.coming >= p.need || have < p.need - p.coming { continue }
+        let side = if hyp(p.x0 - s.x, p.y0 - s.y) < hyp(p.x1 - s.x, p.y1 - s.y) { (p.x0, p.y0) } else { (p.x1, p.y1) }
+        if !w.near[i].reaches(w.land, side.0, side.1) { continue }
+        let score = 60.0 / (hyp(side.0 - s.x, side.1 - s.y) / 200.0 + 2.5)
+        if score > best { best = score; b.job = 2; b.n = n }
+    }
+    if b.job == 1 { b.field.now(w.land, w.things[b.n].x, w.things[b.n].y) }
+    if b.job == 2 {
+        let p = w.spans[b.n]
+        let (x, y) = if hyp(p.x0 - s.x, p.y0 - s.y) < hyp(p.x1 - s.x, p.y1 - s.y) { (p.x0, p.y0) } else { (p.x1, p.y1) }
+        b.field.now(w.land, x, y)
+    }
+}
+fn Bot.hand(mut b: Bot, w: World, i: u64, dt: f32) -> rk.Hand {
+    let h = rk.Hand {}
+    b.think -= dt
+    b.pressed -= dt
+    let s = w.scouts[i]
+    let valid = match b.job { 1 => w.things[b.n].state == REST && (w.things[b.n].coming < w.things[b.n].need || w.things[b.n].hidden), 2 => !w.spans[b.n].done && w.spans[b.n].coming < w.spans[b.n].need, _ => false }
+    if !valid && b.think > b.slow { b.think = b.slow }
+    if b.think <= 0.0 && (!valid || b.walks > 14.0) { b.pick(w, i); b.think = b.slow; b.walks = 0.0 }
+    if b.job == 0 || !valid {
+        b.idle += dt
+        // Nothing to do: go home, where new ants come out. After some time, call those who wait for more.
+        if b.idle > 9.0 { b.idle = 0.0; h.b_hit = true }
+        let e = w.nests[if w.race { i } else { 0 }]
+        if hyp(e.x - s.x, e.y + 90.0 - s.y) > 160.0 && b.idle > 1.2 {
+            let (x, y) = w.home[if w.race { i } else { 0 }].way(w.land, s.x, s.y)
+            h.x = x
+            h.y = y
+        }
+        return h
+    }
+    b.idle = 0.0
+    b.walks += dt
+    let near = if b.job == 1 { s.thing == (b.n + 1).to_u32() && edge(w.things[b.n], s.x, s.y) < 70.0 } else { s.span == (b.n + 1).to_u32() }
+    if near {
+        if b.pressed <= 0.0 && b.think <= 0.0 { h.a_hit = true; b.pressed = 0.7; b.think = b.slow }
+        return h
+    }
+    let (x, y) = b.field.way(w.land, s.x, s.y)
+    // Wait at the edge of the rain.
+    if w.wet(w.land.zone[w.land.cell(s.x + x * 60.0, s.y + y * 60.0)]) && w.land.zone[w.land.cell(s.x, s.y)] == 0 { return h }
+    h.x = x
+    h.y = y
+    h
+}

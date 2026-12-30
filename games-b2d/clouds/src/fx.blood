@@ -1,0 +1,164 @@
+/// Small things that fly: drops, snow, petals, sparks, butterflies and birds. All of them go to the card in one list.
+namespace game
+
+@derive(Copy)
+struct Bit {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    /// How fast it falls faster.
+    fall: f32
+    /// How much the air holds it.
+    air: f32
+    age: f32
+    life: f32
+    size: f32
+    /// It is so much larger or smaller at its end.
+    ends: f32
+    angle: f32
+    spin: f32
+    cell: u32
+    tint: b2d.Color
+    /// It stops on the ground here.
+    floor: f32
+}
+struct Fx { bits: Vec<Bit>, spots: Vec<b2d.Spot>, dice: b2d.Random, drip: f32 }
+fn Fx.new() -> Fx { Fx { bits: [], spots: [], dice: b2d.Random.new(4), drip: 0.0 } }
+fn Fx.add(mut f: Fx, b: Bit) { if f.bits.len() < 420 { f.bits.push(b) } }
+fn blank_bit() -> Bit { Bit { x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, fall: 0.0, air: 1.0, age: 0.0, life: 1.0, size: 0.4, ends: 1.0, angle: 0.0, spin: 0.0, cell: 53, tint: paper(), floor: NEVER } }
+
+/// Many bits that fly apart from one place.
+fn Fx.burst(mut f: Fx, x: f32, y: f32, n: u32, cells: [u32], hard: f32, size: f32, life: f32, fall: f32, floor: f32, tints: [u32]) {
+    for i in 0..n {
+        let a = f.dice.range(0.0, 6.2832)
+        let v = hard * f.dice.range(0.35, 1.0)
+        let c = cells[f.dice.below(cells.len())]
+        let t = b2d.hex(tints[f.dice.below(tints.len())])
+        f.add(Bit { x, y, vx: cos(a) * v, vy: sin(a) * v * 0.8 - (if fall > 0.0 { hard * 0.5 } else { 0.0 }), fall, air: 1.4, age: i.to_f32() * -0.006, life: life * f.dice.range(0.7, 1.2), size: size * f.dice.range(0.7, 1.25), ends: 0.4, angle: f.dice.range(-3.0, 3.0), spin: f.dice.range(-5.0, 5.0), cell: c, tint: t, floor })
+    }
+}
+const PARTY: [u32; 6] = [0xFF6F8A, 0xFFD23C, 0x5CC26A, 0x5AB4F0, 0xB48CFF, 0xFF9A3C]
+const WHITE: [u32; 1] = [0xFFFFFF]
+
+/// What happened in the world becomes something to see.
+fn Fx.take(mut f: Fx, w: World) {
+    for s in w.sparks {
+        let up = s.y - FLY
+        match s.kind {
+            S_BURP => f.burst(s.x, up + 20.0, s.n + 4, [48u32, 64], 150.0, 0.34, 0.9, 320.0, s.y + 6.0, WHITE)
+            S_ICE => f.burst(s.x, up, s.n + 4, [49u32, 51], 130.0, 0.34, 1.2, 40.0, s.y, WHITE)
+            S_JOIN => f.burst(s.x, up, s.n, [53u32, 53, 62], 210.0, 0.46, 0.6, 0.0, NEVER, WHITE)
+            S_WISH => {
+                f.burst(s.x, s.y - 70.0, 26, [69u32, 69, 62, 52], 330.0, 0.42, 1.7, 420.0, s.y + 26.0, PARTY)
+                f.burst(s.x, s.y - 90.0, 7, [61u32], 90.0, 0.5, 1.8, -60.0, NEVER, WHITE)
+                f.add(Bit { x: s.x, y: s.y, size: 0.8, ends: 7.0, life: 0.6, cell: 50, ..blank_bit() })
+            }
+            S_STAGE => f.burst(s.x, s.y - 70.0, s.n, [62u32, 51], 220.0, 0.4, 0.9, 300.0, s.y + 10.0, WHITE)
+            _ => f.burst(s.x, s.y - 60.0, s.n, [62u32, 69], 260.0, 0.4, 1.4, 300.0, NEVER, PARTY)
+        }
+    }
+}
+
+fn Fx.step(mut f: Fx, w: World, land: Land, dt: f32) {
+    f.drip -= dt
+    let drip = f.drip <= 0.0
+    if drip { f.drip = 0.045 }
+    let kind = land.kind
+    for i in 0..w.people {
+        let q = w.winds[i]
+        if q.blow > 0.3 && drip {
+            // Leaves, sand or snow fly with the wind.
+            let o = f.dice.range(-70.0, 70.0)
+            let far = f.dice.range(20.0, 120.0)
+            let green = w.soil.age(q.x + q.fx * far, q.y + q.fy * far, w.time) > 0.5
+            let cell: u32 = if green { if f.dice.chance(0.5) { 47 } else { 52 } } else if kind == 4 { 49 } else { 53 }
+            let tint = if green || kind == 4 { paper() } else { b2d.hex(land.dry[2]) }
+            f.add(Bit { x: q.x + q.fx * far - q.fy * o, y: q.y - FLY * f.dice.range(0.2, 1.1) + q.fy * far + q.fx * o * 0.7, vx: q.fx * f.dice.range(420.0, 640.0), vy: q.fy * f.dice.range(360.0, 500.0), air: 0.6, life: 0.75, size: f.dice.range(0.22, 0.42), ends: 0.6, angle: f.dice.range(-3.0, 3.0), spin: f.dice.range(-9.0, 9.0), cell, tint, ..blank_bit() })
+        }
+    }
+    for c in w.clouds {
+        if c.rain > 0.3 && drip {
+            // Rings and splashes where the drops come down.
+            let r = c.reach()
+            let (x, y) = (c.x + f.dice.range(-0.8, 0.8) * r, c.y + f.dice.range(-0.32, 0.4) * r)
+            if c.cold > 0.5 { f.add(Bit { x, y, vy: -8.0, life: 0.6, size: 0.18, cell: 53, ..blank_bit() }) } else {
+                f.add(Bit { x, y, life: 0.42, size: 0.10, ends: 3.4, cell: 50, tint: b2d.hex(0xBFE8FF), ..blank_bit() })
+                f.add(Bit { x, y: y - 3.0, vx: f.dice.range(-60.0, 60.0), vy: f.dice.range(-130.0, -60.0), fall: 520.0, life: 0.4, size: 0.16, cell: 48, floor: y, ..blank_bit() })
+            }
+        }
+        if c.drinks > 0.4 && drip && !c.is_full() { f.add(Bit { x: c.x + f.dice.range(-46.0, 46.0), y: c.y + f.dice.range(-12.0, 14.0), vx: 0.0, vy: -210.0, life: 0.42, size: f.dice.range(0.2, 0.34), ends: 0.7, cell: 48, ..blank_bit() }) }
+    }
+    // Sand that is blown away.
+    let keep: Vec<Bit> = Vec.with_capacity(f.bits.len())
+    for b in f.bits {
+        let q = b
+        q.age += dt
+        if q.age < 0.0 { keep.push(q); continue }
+        if q.age > q.life { continue }
+        q.vy += q.fall * dt
+        let k = std.f32.exp(-q.air * dt)
+        q.vx *= k
+        q.vy *= k
+        q.x += q.vx * dt
+        q.y += q.vy * dt
+        q.angle += q.spin * dt
+        if q.y > q.floor { q.y = q.floor; q.vx *= 0.8; q.vy = 0.0; q.spin = 0.0 }
+        keep.push(q)
+    }
+    f.bits = keep
+}
+/// A pseudo random number from 0 to 1 for a thing with this number.
+fn hash(n: u32) -> f32 { let q = (n * 7919 + 13) % 6133; q.to_f32() / 6133.0 }
+
+/// Rain and snow under the clouds. Each drop is a small picture, so the screen is not covered many times.
+fn Fx.rain(mut f: Fx, w: World, t: f32) {
+    for c in w.clouds {
+        if c.rain < 0.04 { continue }
+        let cold = c.cold > 0.5
+        let n = ((26 + 16 * c.units).to_f32() * c.rain).to_u32()
+        for i in 0..n {
+            let q = (t * (if cold { 0.62 } else { 1.9 }) + hash(i * 3 + 1) * 5.0) % 1.0
+            let x = c.x + (hash(i * 5 + 2) * 2.0 - 1.0) * c.reach() * 0.82 + (if cold { sin(t * 2.4 + i.to_f32()) * 9.0 } else { 0.0 })
+            let y0 = c.y - FLY + 34.0
+            let y1 = c.y + (hash(i * 11 + 3) - 0.45) * c.reach() * 0.66
+            f.spots.push(b2d.Spot { x, y: rk.mix(y0, y1, if cold { q } else { q * (0.6 + 0.4 * q) }), size: if cold { 0.15 + hash(i) * 0.09 } else { 0.18 + hash(i) * 0.09 }, angle: if cold { t + i.to_f32() } else { 0.0 }, cell: if cold { 49 } else { 48 } })
+        }
+    }
+}
+/// Butterflies, bees and birds. More of them come while the land wakes.
+fn Fx.life(mut f: Fx, w: World, x0: f32, x1: f32, t: f32) {
+    let kind = w.land.kind
+    let n = (w.awake * (if kind == 7 { 10.0 } else { 26.0 })).to_u32()
+    for i in 0..n {
+        let hx = hash(i * 17 + 5) * (WIDE - 200.0) + 100.0
+        let hy = HOR + 60.0 + hash(i * 23 + 9) * (HIGH - HOR - 120.0)
+        if w.soil.age(hx, hy, w.time) < 2.0 { continue }
+        let (sp, id) = (0.5 + hash(i) * 0.5, i.to_f32())
+        let x = hx + sin(t * sp + id) * 74.0 + sin(t * sp * 2.3 + id * 2.0) * 20.0
+        let y = hy - 42.0 + sin(t * sp * 1.4 + id * 3.0) * 26.0 - abs(sin(t * 5.0 + id)) * 6.0
+        if x < x0 || x > x1 { continue }
+        if kind == 7 { f.spots.push(b2d.Spot { x, y, size: 0.2 + 0.06 * sin(t * 3.0 + id), cell: 51 }); continue }
+        let bee = i % 5 == 4
+        let open = (t * (if bee { 17.0 } else { 7.0 }) + id * 0.4) % 1.0 < 0.5
+        f.spots.push(b2d.Spot { x, y, size: if bee { 0.34 } else { 0.40 }, angle: sin(t * sp + id) * 0.4, cell: if bee { 58 } else if open { 56 } else { 57 }, tint: if bee { 0xFFFFFFFF } else { b2d.hex(PARTY[(i % 6).to_u64()]).mix(paper(), 0.35).bits() } })
+    }
+    // Birds cross the sky.
+    if kind != 7 { for i in 0..(2 + (w.awake * 5.0).to_u32()) {
+        let id = i.to_f32()
+        let x = (t * (46.0 + id * 9.0) + hash(i + 40) * 3000.0) % 2400.0 - 300.0
+        let y = HOR - 60.0 - hash(i + 9) * 90.0 + sin(t + id) * 12.0
+        f.spots.push(b2d.Spot { x, y, size: 0.34, cell: if (t * 3.4 + id * 0.3) % 1.0 < 0.5 { 59 } else { 60 } })
+    } }
+}
+fn Fx.draw(mut f: Fx, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    for b in f.bits {
+        if b.age < 0.0 { continue }
+        let k = b.age / b.life
+        let fade = rk.min(1.0, (1.0 - k) * 3.0)
+        f.spots.push(b2d.Spot { x: b.x, y: b.y, angle: b.angle, size: b.size * rk.mix(1.0, b.ends, k), cell: b.cell, tint: b.tint.with_alpha(fade).bits() })
+    }
+    g.color(paper())
+    g.many(a.crowd, SPOT, SPOT, f.spots)
+    f.spots.clear()
+}

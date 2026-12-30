@@ -1,0 +1,45 @@
+/// Picnic Heist: a scout leads up to 1,000 ants to a picnic, and they carry all of it home.
+///
+/// Scenes for tests, in the variable RK_SCENE. N is the number of a picnic, from 1 to 10, S are seconds of play before the first picture:
+///   check                 every thing stands on free ground, and there is a way to it. Writes text to RK_OUT.
+///   measure TIMES N SLOW  the computer plays each picnic so many times, N 0 is all. SLOW is its rest between two jobs. Writes text to RK_OUT.
+///   both TIMES            two computers play each picnic together, and race in each place. Writes text to RK_OUT.
+///   demo N S              the computer plays a picnic.
+///   look N S              the same, with the whole place in the picture.
+///   two N S               two computers play one picnic together.
+///   race N S              two computers race in the place N, from 1 to 4.
+///   sneeze N S            the computer plays until the puppy sneezes, and S seconds more.
+///   last N S              the computer plays until the last thing moves, and S seconds more.
+///   pause N S             the pause screen over a picnic.
+///   won N                 the card with the stars after a picnic.
+///   rival N               a slow player against the kind computer, and the card after that race.
+///   raced N               the card after a race.
+///   title, who, join, map, places, nest, party
+///   tour                  presses the buttons of all menus, and writes which screen comes to RK_OUT.
+///   long N S              the computer plays for S seconds with pictures, and writes the slowest and the middle work of a frame to RK_OUT.
+namespace game
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let start = rk.scene()
+        let out = rk.env("RK_OUT")
+        let text = ""
+        if start.starts_with("measure") { text = measure(word_of(start, 1, 5.0).to_u64(), word_of(start, 2, 0.0).to_i32() - 1, word_of(start, 3, 0.3)) }
+        if start.starts_with("both") { text = measure_two(word_of(start, 1, 2.0).to_u64()) }
+        if start == "check" { text = check_levels() }
+        if text != "" { b2d.write_file(out, std.bytes.of_str(text))?; return }
+        let g = b2d.open(b2d.Setup { title: "Picnic Heist", background: b2d.hex(0x3A1622) })?
+        defer g.close()
+        let o = App.new(mut g, start != "")?
+        if start != "" { o.stage(mut g, start) }
+        let long = start.starts_with("long")
+        let r = Report {}
+        if long { g.frame_rate(60.0) }
+        while g.next() {
+            o.frame(mut g)
+            if start == "tour" && o.tour.at >= TOUR.len() { b2d.write_file(out, std.bytes.of_str("${o.tour.text}wrong: ${o.tour.bad}\n"))?; return }
+            if start.starts_with("look") { o.whole(mut g) }
+            if long && r.add(mut g, mut o, word_of(start, 2, 300.0)) { b2d.write_file(out, std.bytes.of_str(r.text(o)))?; return }
+        }
+    }
+}

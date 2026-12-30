@@ -1,0 +1,35 @@
+/// A race: new food falls from the sky all the time, the same for both sides.
+namespace game
+
+/// A race ends with its clock.
+fn World.finished(w: World) -> bool { w.clock <= 0.0 }
+/// When little food is left, two equal things fall down: one is the mirror of the other.
+fn World.refill(mut w: World, dt: f32) {
+    w.fresh_food -= dt
+    if w.fresh_food > 0.0 || w.clock < 9.0 || w.won >= 0.0 { return }
+    w.fresh_food = 3.0
+    let rest = 0u32
+    let free: Vec<u64> = []
+    for n in 0..w.things.len() { let t = w.things[n]; if t.state == GONE { free.push(n) } else if t.state == REST { rest += 1 } }
+    if free.len() < 2 || rest >= 8 { return }
+    // Larger things come later, when the crowds are large.
+    let late = 1.0 - w.clock / w.level.clock
+    let kinds: [u8; 12] = [CRUMB, RASPBERRY, MALLOW, GRAPE, CHERRY, STRAWBERRY, CHEESE, BISCUIT, EGG, PRETZEL, DOUGHNUT, CUPCAKE]
+    let kind = kinds[rk.clamp(late * 7.0 + w.dice.range(0.0, 5.0), 0.0, 11.0).to_u64()]
+    let k = kind_of(kind)
+    for _ in 0..12u32 {
+        let x = w.dice.range(w.level.w * 0.2, w.level.w * 0.5 - k.rx - 24.0)
+        let y = w.dice.range(210.0, w.level.h - 110.0)
+        let good = true
+        for (px, i) in [(x, 0u64), (w.level.w - x, 1)] {
+            if !w.land.open(px, y) || !w.land.open(px - k.rx, y) || !w.land.open(px + k.rx, y) || !w.home[0].reaches(w.land, px, y) || !w.home[1].reaches(w.land, px, y) { good = false }
+            if hyp(px - w.nests[i].x, y - w.nests[i].y) < 170.0 { good = false }
+            for t in w.things { if t.state < GONE && hyp(t.x - px, (t.y - y) * 1.3) < k.rx + kind_of(t.kind).rx + 26.0 { good = false } }
+        }
+        if !good { continue }
+        for (px, i) in [(x, 0u64), (w.level.w - x, 1)] {
+            w.things[free[i]] = Thing { x: px, y, sx: px, sy: y, kind, need: k.need, worth: worth_of(k.need), lift: Spring { at: 900.0 + i.to_f32() * 60.0, v: 0.0 } }
+        }
+        return
+    }
+}

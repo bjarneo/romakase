@@ -1,0 +1,51 @@
+/// Small paper animals on the wall. They look at the hero, and some of them do not like the dark.
+namespace game
+
+fn World.animals(w: World, mut g: b2d.Game, a: Art, x0: f32, x1: f32, time: f32) needs { b2d.Host } {
+    for i in 0..w.plan.life.len() {
+        let l = w.plan.life[i]
+        if l.x < x0 - 90.0 || l.x > x1 + 90.0 { continue }
+        let dark = w.dark(l.x, l.y - 14.0)
+        let to = w.h.x - l.x
+        let near = abs(to) < 90.0 && abs(w.h.y - l.y) < 90.0
+        let t = time + i.to_f32() * 1.7
+        let face = sign(to)
+        g.color(white())
+        match l.kind {
+            0 => {
+                // A mouse looks out, and hides when somebody comes.
+                let k: f32 = if near { 0.0 } else { rk.smooth(wave(t, 5.0) * 1.8) }
+                a.put(mut g, "mouse", l.x + sin(t * 0.5) * 20.0, l.y + 3.0, 0.0, face * 0.9, 0.9 * (0.75 + 0.25 * k))
+            }
+            1 => {
+                // Moths dance around the light.
+                let m = w.lamps[w.my_lamp()]
+                let (hx, hy) = (l.x + (m.x - l.x) * 0.45 + sin(t * 1.3) * 60.0, l.y + (m.y - l.y) * 0.45 + sin(t * 1.9) * 34.0)
+                let flap = 0.35 + 0.65 * abs(sin(t * 13.0))
+                a.put(mut g, "moth", hx, hy, 0.15, flap * 0.7, 0.7)
+                a.put(mut g, "moth", hx, hy, -0.15, -flap * 0.7, 0.7)
+                a.put(mut g, "moth_body", hx, hy, 0.0, 0.7, 0.7)
+            }
+            2 => { a.put(mut g, "bird", l.x, l.y - (if near { abs(sin(t * 9.0)) * 10.0 } else { 0.0 }), (if floor(t * 1.3) % 3.0 == 0.0 { 0.28 } else { 0.0 }) * face, face, 1.0 + 0.03 * sin(t * 5.0)) }
+            3 => { let k = 1.0 + 0.07 * sin(t * 2.4); a.put(mut g, "snail", l.x + sin(t * 0.13) * 46.0, l.y + 3.0, 0.0, (if cos(t * 0.13) > 0.0 { 1.0 } else { -1.0 }) * k, if dark { 0.82 } else { 1.0 }) }
+            4 => { let hop = rk.max(0.0, sin(t * 2.6) - 0.86) * 210.0; a.put(mut g, "frog", l.x, l.y + 3.0 - hop, 0.0, face * (1.0 - hop * 0.004), 1.0 + 0.04 * sin(t * 4.0) + hop * 0.008) }
+            5 => { a.put(mut g, "bug", l.x + sin(t * 0.35) * 60.0, l.y + 3.0 - abs(sin(t * 8.0)) * 1.5, 0.0, if cos(t * 0.35) > 0.0 { 1.0 } else { -1.0 }, 1.0) }
+            6 => {
+                let x = l.x + sin(t * 0.7) * 34.0
+                let up = if near { 0.9 } else { 0.25 * sin(t * 4.0) }
+                a.put(mut g, "claw", x - 27.0, l.y - 10.0, -0.5 - up * 0.5, 1.0, 1.0)
+                a.put(mut g, "claw", x + 27.0, l.y - 10.0, 0.5 + up * 0.5, -1.0, 1.0)
+                a.put(mut g, "crab", x, l.y + 3.0 - abs(sin(t * 6.0)) * 2.0, 0.0, 1.0, 1.0)
+            }
+            7 => { let k = sin(t * 1.8); a.put(mut g, "jelly", l.x + sin(t * 0.6) * 20.0, l.y + k * 14.0, sin(t * 0.6) * 0.12, 1.0 - k * 0.08, 1.0 + k * 0.10) }
+            8 => {
+                let (x, y) = (l.x + sin(t * 0.7) * 70.0, l.y + sin(t * 1.6) * 22.0)
+                let flap = sin(t * 11.0) * 0.5
+                a.put(mut g, "bat", x, y, flap, 0.9, 0.9)
+                a.put(mut g, "bat", x, y, -flap, -0.9, 0.9)
+                a.put(mut g, "bat_body", x, y, 0.0, 0.9, 0.9)
+            }
+            _ => { a.put(mut g, "cat_tail", l.x + 16.0, l.y - 2.0, sin(t * 1.6) * 0.25, 1.0, 1.0); a.put(mut g, "cat", l.x, l.y + 3.0, 0.0, face, 1.0 + 0.015 * sin(t * 2.0)) }
+        }
+    }
+}

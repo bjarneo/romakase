@@ -1,0 +1,45 @@
+/// From buttons to the game, and hands for tests.
+namespace game
+
+/// One player walks, and moves the lamp while B is down. With two players, the second one has the lamp.
+fn drive_of(hands: rk.Hands, people: u64, special: u32) -> Drive {
+    if people == 2 {
+        let (a, b) = (hands.one, hands.two)
+        let d = Drive { x: a.x, jump: a.a, jump_hit: a.a_hit, down: a.y > 0.6, l: b.a, r: b.b, swap: a.b && special == 3, grab: rk.max(abs(b.x), abs(b.y)) > 0.2, lx: b.x, ly: b.y }
+        // The first player can help with the lamp.
+        if a.b && special != 3 && !d.grab { d.grab = true; d.x = 0.0; d.down = false; d.lx = a.x; d.ly = a.y }
+        return d
+    }
+    let h = hands.all
+    let d = Drive { x: h.x, jump: h.a, jump_hit: h.a_hit, down: h.y > 0.6, l: h.l, r: h.r || h.c }
+    if h.b { d.grab = true; d.x = 0.0; d.down = false; d.lx = h.x; d.ly = h.y }
+    d
+}
+
+/// Any buttons, for the test "monkey".
+fn any_hand(mut luck: b2d.Random, was: rk.Hand) -> rk.Hand {
+    let h = was
+    if luck.range(0.0, 1.0) > 0.10 { h.next(was); return h }
+    let (x, y) = (floor(luck.range(0.0, 2.999)) - 1.0, floor(luck.range(0.0, 2.999)) - 1.0)
+    h.next(rk.Hand { x, y, a: luck.range(0.0, 1.0) < 0.4, b: luck.range(0.0, 1.0) < 0.25, c: luck.range(0.0, 1.0) < 0.1, l: luck.range(0.0, 1.0) < 0.15, r: luck.range(0.0, 1.0) < 0.15 })
+    h
+}
+/// A direction button knows only on and off. So the computer player taps it for a slow step, as a child does.
+fn tap(v: f32, time: f32) -> f32 { if abs(v) < 0.05 { 0.0 } else if abs(v) > 0.93 || std.f32.fract(time * 7.5) < abs(v) { sign(v) } else { 0.0 } }
+fn Drive.tapped(d: Drive, time: f32) -> Drive { Drive { x: tap(d.x, time), lx: tap(d.lx, time), ly: tap(d.ly, time), ..d } }
+
+/// The computer player presses real buttons: for the test "tour".
+fn press(mut hands: rk.Hands, d: Drive, people: u64, time: f32) {
+    let t = d.tapped(time)
+    if people == 2 {
+        let (a, b) = (hands.one, hands.two)
+        a.next(rk.Hand { x: t.x, y: if d.down { 1.0 } else { 0.0 }, a: d.jump, b: d.swap })
+        b.next(rk.Hand { x: if d.grab { t.lx } else { 0.0 }, y: if d.grab { t.ly } else { 0.0 }, a: d.l, b: d.r })
+        hands.one = a
+        hands.two = b
+        return
+    }
+    let h = hands.all
+    h.next(rk.Hand { x: if d.grab { t.lx } else { t.x }, y: if d.grab { t.ly } else if d.down { 1.0 } else { 0.0 }, a: d.jump, b: d.grab, l: d.l, r: d.r, c: d.swap })
+    hands.all = h
+}

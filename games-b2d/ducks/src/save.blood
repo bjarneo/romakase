@@ -1,0 +1,81 @@
+/// What the game keeps: stars, pearls, ducklings, and what the two captains wear.
+namespace game
+
+const HAT_COST: [u32; 9] = [0, 0, 20, 15, 20, 40, 30, 15, 35]
+const SAIL_COST: [u32; 8] = [0, 0, 12, 12, 15, 30, 18, 20]
+const SOAP_COST: [u32; 5] = [0, 40, 60, 80, 100]
+const HAT_NAMES: [str; 9] = ["Pirate Hat", "Bandana", "Captain's Cap", "Shower Cap", "Straw Hat", "Crown", "Viking Helmet", "Towel", "Knight Helmet"]
+const SAIL_NAMES: [str; 8] = ["Red Stripes", "Skull", "Star", "Heart", "Fish", "Rainbow", "Checkers", "Sun"]
+const SOAP_NAMES: [str; 5] = ["Soap Ball", "Big Ball", "Triple", "Boomerang", "Bubble Trap"]
+
+struct Saved {
+    stars: [u32; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    pearls: u32 = 0
+    /// One bit for each hat, sail and soap: first those that everybody has.
+    hats: u32 = 3
+    sails: u32 = 3
+    soaps: u32 = 1
+    hat: [u64; 2] = [0, 1]
+    sail: [u64; 2] = [0, 1]
+    soap: [u64; 2] = [0, 0]
+    /// One bit for each duckling that is found.
+    chicks: u32 = 0
+    /// How many duels a person won, and how often the end was seen.
+    duels: u32 = 0
+    ended: u32 = 0
+}
+fn least(x: u64, most: u32) -> u32 { if x > most.to_u64() { most } else { x.to_u32() } }
+fn has(bits: u32, n: u64) -> bool { (bits >> n.to_u32()) & 1 == 1 }
+
+fn Saved.read(g: b2d.Game) -> Saved needs { b2d.Host } {
+    let s = Saved {}
+    let found = g.load("ducks.txt") catch { _ => .None }
+    let text = found ?? ""
+    let f = text.trim().split(" ")
+    if f.len() != 30 || f[0] != "ducks1" { return s }
+    let n: Vec<u64> = []
+    for i in 1..30u64 { n.push(std.num.parse_u64(f[i]) catch { _ => 0 }) }
+    // A file with wrong numbers must not stop the game.
+    for i in 0..16u64 { s.stars[i] = least(n[i], 3) }
+    s.pearls = least(n[16], 99999)
+    s.hats = least(n[17], 511) | 3
+    s.sails = least(n[18], 255) | 3
+    s.soaps = least(n[19], 31) | 1
+    for i in 0..2u64 {
+        s.hat[i] = if n[20 + i] < 9 && has(s.hats, n[20 + i]) { n[20 + i] } else { i }
+        s.sail[i] = if n[22 + i] < 8 && has(s.sails, n[22 + i]) { n[22 + i] } else { i }
+        s.soap[i] = if n[24 + i] < 5 && has(s.soaps, n[24 + i]) { n[24 + i] } else { 0 }
+    }
+    s.chicks = least(n[26], 65535)
+    s.duels = least(n[27], 9999)
+    s.ended = least(n[28], 1)
+    s
+}
+fn Saved.write(s: Saved, mut g: b2d.Game) needs { b2d.Host } {
+    let out = "ducks1"
+    for q in s.stars { out.push(" ${q}") }
+    out.push(" ${s.pearls} ${s.hats} ${s.sails} ${s.soaps} ${s.hat[0]} ${s.hat[1]} ${s.sail[0]} ${s.sail[1]} ${s.soap[0]} ${s.soap[1]} ${s.chicks} ${s.duels} ${s.ended}")
+    g.save("ducks.txt", out) catch { _ => {} }
+}
+/// A fight is open when the one before it has a star.
+fn Saved.open(s: Saved, n: u64) -> bool { n == 0 || n < FIGHTS && s.stars[n - 1] > 0 }
+/// The fight where the player goes on.
+fn Saved.now(s: Saved) -> u64 {
+    for i in 0..FIGHTS { if s.stars[i] == 0 { return i } }
+    15
+}
+fn Saved.all_stars(s: Saved) -> u32 { let n: u32 = 0; for q in s.stars { n += q }; n }
+fn Saved.found(s: Saved) -> u32 { let n: u32 = 0; for i in 0..16u64 { if has(s.chicks, i) { n += 1 } }; n }
+fn Saved.crew(s: Saved) -> Crew { Crew { hats: s.hat, sails: s.sail, soaps: s.soap, ducklings: s.found() } }
+
+/// The end of a fight: keep the stars, the pearls and the duckling. Returns the pearls that new stars give.
+fn Saved.count(mut s: Saved, w: World) -> u32 {
+    let n = w.plan.n
+    if n >= FIGHTS { return 0 }
+    let stars = w.stars()
+    let more: u32 = if stars > s.stars[n] { (stars - s.stars[n]) * 5 } else { 0 }
+    if stars > s.stars[n] { s.stars[n] = stars }
+    if w.found { s.chicks = s.chicks | (1u32 << n.to_u32()) }
+    s.pearls = least((s.pearls + w.got + more).to_u64(), 99999)
+    more
+}

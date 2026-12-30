@@ -1,0 +1,365 @@
+/// One toy car: how it drives, slides, jumps and bumps into soft walls.
+namespace game
+
+/// What a driver wants in this moment. `x` is above 0 for the left side.
+@derive(Copy)
+struct Steer { x: f32 = 0.0, go: bool = false, brake: bool = false, drift: bool = false, use_: bool = false }
+
+/// The things that a car can get from a surprise box.
+@derive(Copy, Eq)
+enum Item { Nothing, Marble, Spring, Sweet, Balloon, Torch }
+
+/// What happened to a car in this moment, as bits. The race turns them into sounds, sparks and points.
+const SAID_JUMP: u32 = 1
+const SAID_LAND: u32 = 2
+const SAID_WALL: u32 = 4
+const SAID_BOOST: u32 = 8
+const SAID_LEVEL: u32 = 16
+const SAID_FALL: u32 = 32
+const SAID_HOP: u32 = 64
+const SAID_BACK: u32 = 128
+
+/// How fast a normal car goes, in units for each second.
+const TOP: f32 = 30.0
+const PULL: f32 = 25.0
+
+struct Car {
+    who: u32
+    /// Which of the eight cars it is, and how good that one is: speed, turns, start, weight.
+    kind: u32
+    good: (f32, f32, f32, f32)
+    at: b2d.V3
+    foot: Foot
+    /// The direction of the front, and the direction in which it moves.
+    yaw: f32
+    go: f32
+    speed: f32 = 0.0
+    vy: f32 = 0.0
+    /// A push from a bump. It gets weak quickly.
+    push: b2d.V3 = b2d.V3 { x: 0.0, y: 0.0, z: 0.0 }
+    air: bool = false
+    air_t: f32 = 0.0
+    steer: f32 = 0.0
+    /// The side of a drift: -1, 0 or 1, and how long it lasts.
+    drift: f32 = 0.0
+    charge: f32 = 0.0
+    boost: f32 = 0.0
+    /// It turns around itself, and cannot steer.
+    spin: f32 = 0.0
+    slow: f32 = 0.0
+    balloon: f32 = 0.0
+    torch: f32 = 0.0
+    /// A fall: the car hangs on a balloon until the road is under it again.
+    lift: f32 = 0.0
+    lift_from: b2d.V3 = b2d.V3 { x: 0.0, y: 0.0, z: 0.0 }
+    item: Item = .Nothing
+    /// The box shows pictures for a moment before it gives the thing.
+    roll: f32 = 0.0
+    /// The car drives alone, and the player only steers.
+    helped: bool = false
+    /// The skill of a computer player. 0 is a person.
+    skill: f32 = 0.0
+    pace: f32 = 1.0
+    mind: Mind = Mind {}
+    // The race.
+    lap: i32 = 0
+    /// The most laps that it had: a car that rolls back over the line does not count twice.
+    best: i32 = 0
+    far: f32 = 0.0
+    way_far: f32 = 0.0
+    place: u32 = 1
+    done: bool = false
+    time: f32 = 0.0
+    stars: u32 = 0
+    said: u32 = 0
+    hard: f32 = 0.0
+    // How it looks.
+    lean: f32 = 0.0
+    nod: f32 = 0.0
+    squash: f32 = 0.0
+    squash_v: f32 = 0.0
+    wheel: f32 = 0.0
+    slide: f32 = 0.0
+    up: b2d.V3 = b2d.V3 { x: 0.0, y: 1.0, z: 0.0 }
+    light: b2d.Color = b2d.hex(0xFFFFFF)
+    /// How far the top leans, on its spring: to the side, and to the front.
+    head: b2d.V3 = b2d.V3 { x: 0.0, y: 0.0, z: 0.0 }
+    head_v: b2d.V3 = b2d.V3 { x: 0.0, y: 0.0, z: 0.0 }
+    clock: f32 = 0.0
+    bumps: u32 = 0
+    falls: u32 = 0
+    wall_t: f32 = 9.0
+}
+
+/// How long one must drift for each of the three boosts.
+const LEVELS: [f32; 3] = [0.7, 1.5, 2.5]
+fn Car.level(c: Car) -> u32 {
+    let n: u32 = 0
+    for l in LEVELS { if c.charge >= l { n += 1 } }
+    n
+}
+/// Its real speed with everything that changes it.
+fn Car.top(c: Car) -> f32 {
+    let v = TOP * c.good.0 * c.pace
+    if c.helped { v *= 0.93 }
+    if c.torch > 0.0 { v *= 1.06 }
+    if c.slow > 0.0 { v *= 0.5 }
+    if c.boost > 0.0 { v *= 1.34 }
+    if c.balloon > 0.0 { v *= 1.12 }
+    v
+}
+fn Car.can_steer(c: Car) -> bool { c.spin <= 0.0 && c.lift <= 0.0 }
+
+fn Car.jolt(mut c: Car, hard: f32) { c.squash_v += hard }
+
+/// Give it a boost for some seconds.
+fn Car.give_boost(mut c: Car, t: f32) {
+    c.boost = rk.max(c.boost, t)
+    c.speed = rk.max(c.speed, c.top() * 0.92)
+    c.said |= SAID_BOOST
+    c.jolt(-2.5)
+}
+/// Something hit it: it turns around itself for a moment. A car that spins or flies is safe.
+fn Car.hit(mut c: Car, t: f32) -> bool {
+    if c.spin > -1.2 && c.spin <= 0.0 && c.clock > 1.0 && c.spin != 0.0 { return false }
+    if c.spin > 0.0 || c.lift > 0.0 || c.balloon > 0.0 { return false }
+    c.spin = t
+    c.drift = 0.0
+    c.charge = 0.0
+    c.boost = 0.0
+    c.bumps += 1
+    if !c.air { c.vy = 6.0; c.air = true; c.air_t = 0.0 }
+    true
+}
+
+/// Move the car for a short time.
+fn Car.step(mut c: Car, t: Track, h: Steer, dt: f32) {
+    c.clock += dt
+    c.wall_t += dt
+    c.boost = rk.max(0.0, c.boost - dt)
+    c.slow = rk.max(0.0, c.slow - dt)
+    c.torch = rk.max(0.0, c.torch - dt)
+    c.balloon = rk.max(0.0, c.balloon - dt)
+    // After a spin, the car is safe for a moment: the number stays below 0 for that time.
+    if c.spin > 0.0 { c.spin -= dt; if c.spin <= 0.0 { c.spin = -1.2 } } else if c.spin < 0.0 { c.spin = rk.min(0.0, c.spin + dt) }
+    if c.lift > 0.0 { c.lift_step(t, dt); return }
+
+    let want = if c.can_steer() { rk.clamp(h.x, -1.0, 1.0) } else { 0.0 }
+    c.steer += (want - c.steer) * rk.ease(if std.f32.abs(want) > 0.1 { 9.0 } else { 13.0 }, dt)
+    c.drifting(h, dt)
+
+    // The front of the car.
+    let hold = rk.clamp(c.speed / 11.0, 0.0, 1.0)
+    let rate = if c.drift != 0.0 { c.drift * 1.35 + c.steer * 1.15 } else { c.steer * 1.95 } * c.good.1 * hold
+    if c.air { rate *= 0.55 }
+    let road = c.ahead(t, 3.0 + c.speed * 0.16)
+    let off = rk.turn_to(c.yaw, road)
+    if c.helped && c.drift == 0.0 {
+        // The car follows the road alone. The player moves it to the sides.
+        let free = c.foot.wide - 1.7
+        let to = road + c.steer * 0.5 - rk.clamp(c.foot.side / free, -1.0, 1.0) * (if std.f32.abs(want) < 0.1 { 0.10 } else { 0.0 })
+        c.yaw += rk.turn_to(c.yaw, to) * rk.ease(6.5, dt)
+    } else {
+        c.yaw += rate * dt
+        // Nobody drives the wrong way: far from the direction of the road, the front comes back.
+        let much = std.f32.abs(off)
+        if std.f32.abs(want) < 0.15 && c.drift == 0.0 { c.yaw += off * rk.ease(1.5, dt) }
+        if much > 0.75 { c.yaw += off * rk.ease((much - 0.75) * 7.0, dt) }
+    }
+    // The way that it moves follows the front: slowly in a drift, and not at all in the air.
+    let grip: f32 = if c.air { 0.9 } else if c.drift != 0.0 { 3.4 } else if c.spin > 0.0 { 1.5 } else { 11.0 }
+    let turn = rk.turn_to(c.go, c.yaw)
+    c.go += turn * rk.ease(grip, dt)
+
+    // How fast.
+    let top = c.top()
+    if !c.air {
+        let rise = t.normal(c.foot).dot(way(c.go))
+        top *= 1.0 + 0.35 * rise
+        if c.spin > 0.0 { c.speed *= std.f32.exp(-1.5 * dt) }
+        else if h.brake { c.speed = rk.max(0.0, c.speed - 34.0 * dt) }
+        else if h.go {
+            let more = (if c.boost > 0.0 { 3.4 } else { 1.25 }) * c.good.2
+            c.speed += (top - c.speed) * rk.ease(if c.speed > top { 1.6 } else { more }, dt) + (if c.speed < top { 5.0 * dt } else { 0.0 })
+        } else { c.speed *= std.f32.exp(-0.8 * dt) }
+        if c.drift != 0.0 { c.speed -= c.speed * 0.05 * dt }
+    }
+    let v = way(c.go).mul(c.speed).add(c.push)
+    c.push = c.push.mul(std.f32.exp(-4.5 * dt))
+    let old = c.at.y
+    c.at.x += v.x * dt
+    c.at.z += v.z * dt
+    c.foot = t.follow(c.foot, c.at)
+    c.stay_inside(t, dt)
+    c.upright(t, old, dt)
+    c.far = t.far(c.foot)
+    c.looks(t, h, dt)
+}
+
+/// The direction of the road, some units in front of the car.
+fn Car.ahead(c: Car, t: Track, far: f32) -> f32 {
+    let n = (far / STEP).to_i32()
+    t.lanes[c.foot.lane.to_u64()].node(c.foot.node, n).yaw
+}
+
+fn Car.drifting(mut c: Car, h: Steer, dt: f32) {
+    if c.drift == 0.0 {
+        if h.drift && !c.air && c.speed > 13.0 && std.f32.abs(h.x) > 0.3 && c.can_steer() {
+            c.drift = if h.x > 0.0 { 1.0 } else { -1.0 }
+            c.charge = 0.0
+            c.vy = 3.6
+            c.air = true
+            c.air_t = 0.0
+            c.said |= SAID_HOP
+        }
+        return
+    }
+    let was = c.level()
+    // A tight drift loads faster.
+    if !c.air { c.charge += dt * (0.85 + 0.45 * rk.max(0.0, c.steer * c.drift)) }
+    if c.level() > was { c.said |= SAID_LEVEL }
+    if !h.drift || c.speed < 9.0 || !c.can_steer() {
+        let n = c.level()
+        c.drift = 0.0
+        c.charge = 0.0
+        if n > 0 && c.can_steer() { c.give_boost([0.0f32, 0.65, 1.15, 1.8][n.to_u64()]) }
+    }
+}
+
+/// The soft walls: they give way a little, and push the car back.
+fn Car.stay_inside(mut c: Car, t: Track, dt: f32) {
+    let free = c.foot.wide - 1.05
+    let over = std.f32.abs(c.foot.side) - free
+    if over <= 0.0 { return }
+    let s = if c.foot.side > 0.0 { 1.0f32 } else { -1.0f32 }
+    let l = left_of(c.foot.yaw)
+    let back = if over > 0.55 { over - 0.55 + 0.55 * rk.ease(16.0, dt) } else { over * rk.ease(16.0, dt) }
+    c.at = c.at.plus(l, -s * back)
+    // How hard it drove into the wall.
+    let off = rk.turn_to(c.foot.yaw, c.go)
+    let into = std.f32.sin(off) * s
+    if into > 0.0 {
+        if into > 0.22 && c.wall_t > 0.35 {
+            c.said |= SAID_WALL
+            c.hard = into
+            c.jolt(-3.0 * into)
+            c.speed *= 1.0 - 0.38 * into
+            c.push = c.push.plus(l, -s * (2.0 + 9.0 * into))
+            c.wall_t = 0.0
+        }
+        c.speed *= 1.0 - rk.min(1.0, into * 1.6 * dt)
+        c.go -= off * rk.ease(9.0, dt)
+        c.yaw += rk.turn_to(c.yaw, c.foot.yaw) * rk.ease(4.0, dt)
+    }
+    c.foot = t.follow(c.foot, c.at)
+}
+
+/// Up and down: hills, jumps, holes and the landing.
+fn Car.upright(mut c: Car, t: Track, old: f32, dt: f32) {
+    let floor = c.foot.y
+    if c.balloon > 0.0 {
+        // It hangs on a balloon above everything.
+        let up = floor + 5.0 * rk.smooth(rk.min(1.0, c.balloon * 1.2)) + 0.3 * std.f32.sin(c.clock * 3.0)
+        if c.foot.roof > 0.0 { up = rk.min(up, floor + c.foot.roof - 3.4) }
+        c.at.y += (up - c.at.y) * rk.ease(3.5, dt)
+        c.vy = 0.0
+        c.air = true
+        c.air_t = 0.0
+        return
+    }
+    let gravity = PULL
+    let next = c.at.y + c.vy * dt - 0.5 * gravity * dt * dt
+    if !c.air {
+        if c.foot.hole || floor < next - 0.16 {
+            c.air = true
+            c.air_t = 0.0
+            if c.vy > 2.0 { c.said |= SAID_JUMP }
+        } else {
+            let v = (floor - old) / dt
+            c.vy += (rk.clamp(v, -24.0, 13.0) - c.vy) * rk.ease(30.0, dt)
+            c.at.y = floor
+            return
+        }
+    }
+    c.air_t += dt
+    c.vy -= gravity * dt
+    c.at.y = next
+    if c.foot.hole {
+        if c.at.y < floor - 5.0 { c.said |= SAID_FALL; c.falls += 1; c.lift = 1.7; c.lift_from = c.at; c.spin = 0.0; c.drift = 0.0; c.charge = 0.0 }
+        return
+    }
+    if c.at.y <= floor {
+        // A car that comes just below the edge still gets onto the road.
+        c.at.y = floor
+        c.air = false
+        // On a slope it goes down with the road, or it would hop all the way.
+        let n = t.normal(c.foot)
+        let slope = rk.clamp(-n.dot(way(c.go)) / rk.max(n.y, 0.4) * c.speed, -24.0, 0.0)
+        c.hard = rk.clamp((slope - c.vy) / 18.0, 0.0, 1.0)
+        if c.air_t > 0.32 { c.said |= SAID_LAND; c.jolt(-7.0 * c.hard) }
+        c.vy = slope
+    }
+}
+
+/// A balloon brings the car back to the road after a fall.
+fn Car.lift_step(mut c: Car, t: Track, dt: f32) {
+    c.lift -= dt
+    let l = c.foot.lane.to_u64()
+    let i = c.foot.node
+    // The first place behind the hole.
+    for _ in 0..40u32 { if t.lanes[l].nodes[i.to_u64()].hole { i = t.lanes[l].next(i, 1) } else { break } }
+    i = t.lanes[l].next(i, 3)
+    let q = t.lanes[l].nodes[i.to_u64()]
+    let k = rk.smooth(1.0 - c.lift / 1.7)
+    let to = q.at.add(b2d.v3(0.0, 1.2, 0.0))
+    c.at = c.lift_from.mix(to, k)
+    c.at.y += std.f32.sin(k * PI) * 5.0
+    c.yaw += rk.turn_to(c.yaw, q.yaw) * rk.ease(6.0, dt)
+    c.go = c.yaw
+    c.speed = 14.0
+    c.vy = 0.0
+    c.push = b2d.V3 {}
+    if c.lift <= 0.0 {
+        c.lift = 0.0
+        c.air = true
+        c.air_t = 0.0
+        c.foot = t.lanes[l].foot(l.to_u32(), c.at, i)
+        c.far = t.far(c.foot)
+        c.said |= SAID_BACK
+    }
+}
+
+/// The springs of the picture: the car leans, nods and gets flat for a moment.
+fn Car.looks(mut c: Car, t: Track, h: Steer, dt: f32) {
+    let slip = rk.turn_to(c.go, c.yaw)
+    c.slide += (slip - c.slide) * rk.ease(12.0, dt)
+    let lean = -c.steer * rk.min(1.0, c.speed / 20.0) * (if c.drift != 0.0 { 0.22 } else { 0.13 })
+    c.lean += (lean - c.lean) * rk.ease(9.0, dt)
+    let nod: f32 = if c.air { -c.vy * 0.022 } else if h.brake && c.speed > 3.0 { 0.08 } else if c.boost > 0.0 { -0.1 } else if h.go && c.speed < 14.0 { -0.07 } else { 0.0 }
+    c.nod += (rk.clamp(nod, -0.4, 0.4) - c.nod) * rk.ease(8.0, dt)
+    c.squash_v += (-c.squash * 260.0 - c.squash_v * 13.0) * dt
+    c.squash = rk.clamp(c.squash + c.squash_v * dt, -0.4, 0.4)
+    c.wheel += c.speed * dt / 0.42
+    // The top swings after the body.
+    let to = b2d.v3(rk.clamp(c.steer * 0.22 + c.drift * 0.2, -0.4, 0.4), rk.clamp(-c.nod * 1.6 + (if c.boost > 0.0 { -0.25 } else { 0.0 }), -0.4, 0.4), 0.0)
+    c.head_v.x += ((to.x - c.head.x) * 170.0 - c.head_v.x * 9.0) * dt
+    c.head_v.y += ((to.y - c.head.y) * 170.0 - c.head_v.y * 9.0) * dt
+    c.head.x += c.head_v.x * dt
+    c.head.y += c.head_v.y * dt
+    let n = if c.air || c.foot.hole { b2d.v3(0.0, 1.0, 0.0) } else { t.normal(c.foot) }
+    c.up = c.up.mix(n, rk.ease(if c.air { 2.5 } else { 14.0 }, dt)).unit()
+    let l = t.lanes[c.foot.lane.to_u64()].nodes[c.foot.node.to_u64()].light
+    c.light = c.light.mix(l, rk.ease(10.0, dt))
+}
+
+/// Where the car is in the picture.
+fn Car.place(c: Car) -> b2d.Place3 {
+    let f = way(c.yaw + (if c.drift != 0.0 { c.drift * 0.16 } else { 0.0 }))
+    let front = f.plus(c.up, -f.dot(c.up)).unit()
+    let turn = b2d.Turn.facing(front, c.up)
+    let spin = if c.spin > 0.0 { c.spin * 9.5 } else { 0.0 }
+    let swing = if c.balloon > 0.0 || c.lift > 0.0 { 0.12 * std.f32.sin(c.clock * 3.7) } else { 0.0 }
+    let own = b2d.Turn.angles(spin, c.nod + (if c.balloon > 0.0 { -0.12 } else { 0.0 }), c.lean + swing)
+    let s = c.squash
+    b2d.Place3 { at: c.at, turn: own.then(turn), stretch: b2d.v3(1.0 - s * 0.55, 1.0 + s, 1.0 - s * 0.55) }
+}

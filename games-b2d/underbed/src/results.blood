@@ -1,0 +1,164 @@
+/// What comes after a race: the place, the points of the cup, the podium, and the morning at the end.
+namespace game
+
+/// The place and the stars. The race goes on behind it.
+fn App.result_page(mut a: App, mut g: b2d.Game, v: rk.View, h: rk.Hand) needs { b2d.Host } fails { b2d.Error } {
+    let l = a.look
+    let r = a.w.race
+    let c = r.cars[0]
+    let k = rk.pop(rk.clamp((a.age - 0.5) * 2.5, 0.0, 1.0))
+    if a.age < 0.5 { return }
+    let mid = v.w * 0.5
+    let clock = r.mode == .Clock
+    if clock {
+        pic(mut g, a.art.watch, mid, 92.0, 0.06 * std.f32.sin(a.time * 4.0), 1.0 * k, 1.0 * k)
+        jump_words(mut g, l, clock_text(c.time), mid, 196.0, 94.0, a.age - 0.5, l.paper, .Middle)
+        rk.words(mut g, l, if a.record { "New best time!" } else { "Best ${clock_text(a.save.times[(a.map - 1).to_u64()])}" }, mid, 262.0, 38.0, b2d.hex(0xFFE27A), .Middle)
+    } else {
+        g.color(b2d.hex(0xFFFFFF))
+        if c.place <= 3 { pic(mut g, a.art.medals[(c.place - 1).to_u64()], mid - 190.0, 120.0, 0.08 * std.f32.sin(a.time * 3.0), 1.5 * k, 1.5 * k) }
+        jump_words(mut g, l, place_text(c.place), if c.place <= 3 { mid + 60.0 } else { mid }, 112.0, 152.0, a.age - 0.5, place_color(c.place), .Middle)
+        jump_words(mut g, l, match c.place { 1 => "You win!", 2 | 3 => "Very good!", _ => "Well driven!" }, mid, 226.0, 52.0, a.age - 0.7, l.paper, .Middle)
+    }
+    // The stars of this track.
+    if a.map <= 8 {
+        for i in 0..5u32 {
+            let old = a.before & (1 << i) != 0
+            let new = r.stars & (1 << i) != 0 && !old
+            let q = rk.clamp((a.age - 1.0 - i.to_f32() * 0.16) * 3.0, 0.0, 1.0)
+            let s = 1.05 * (if new { 1.6 - 0.6 * rk.pop(q) } else { 1.0 })
+            g.color(b2d.hex(0xFFFFFF))
+            pic(mut g, if old || new && q > 0.0 { a.art.star } else { a.art.star0 }, mid + (i.to_f32() - 2.0) * 72.0, 304.0, if new { 0.1 * std.f32.sin(a.time * 5.0 + i.to_f32()) } else { 0.0 }, s, s)
+        }
+    }
+    if a.opened < 8 && a.age > 1.8 {
+        jelly(mut g, mid, 402.0, a.age - 1.8)
+        rk.panel(mut g, l, -260.0, -52.0, 520.0, 104.0, b2d.hex(0x2E9E62))
+        g.color(b2d.hex(0xFFFFFF))
+        pic(mut g, a.art.cars[a.opened.to_u64()], -188.0, -6.0, 0.06 * std.f32.sin(a.time * 5.0), 0.95, 0.95)
+        rk.words(mut g, l, "New: ${CAR_NAMES[a.opened.to_u64()]}!", 52.0, -4.0, 38.0, l.paper, .Middle)
+        g.pop()
+    }
+    if a.age < 1.6 { a.menu = rk.Menu.new(); return }
+    if r.mode == .Cup {
+        rk.help(mut g, l, v, ["A", "Go on"])
+        if h.a_hit { a.pick(mut g); a.count(); a.go(.Table) }
+        return
+    }
+    let y = v.h - 206.0
+    a.menu.draw(mut g, l, ["Again", "Other track", "Main menu"], mid, y)
+    let was = a.menu.at
+    let hit = a.menu.update(g, h, 3)
+    if a.menu.at != was { a.ears.say(mut g, "move", 0.6, 1.0) }
+    if hit is .Some(n) {
+        a.pick(mut g)
+        match n {
+            0 => { a.close(.Start) }
+            1 => { a.kept[3] = 1; a.close(.Home) }
+            _ => { a.close(.Home) }
+        }
+    }
+}
+
+/// The points of the cup, from the first to the last.
+fn App.table_page(mut a: App, mut g: b2d.Game, v: rk.View, h: rk.Hand) needs { b2d.Host } {
+    v.hud(mut g)
+    let l = a.look
+    shade(mut g, v, l, 0.5)
+    title_words(mut g, v, l, "${CUP_NAMES[a.cup.to_u64()]}: race ${a.leg + 1} of 4", a.age)
+    let order = a.ranks()
+    let k = rk.smooth(rk.clamp((a.age - 0.9) * 1.1, 0.0, 1.0))
+    if a.age > 0.9 && a.age < 1.8 && (a.age * 14.0).to_u32() != ((a.age - g.dt()) * 14.0).to_u32() { a.ears.say(mut g, "move", 0.35, 0.9 + k * 0.7) }
+    for i in 0..8u32 {
+        let car = order[i.to_u64()]
+        let q = rk.pop(rk.clamp((a.age - i.to_f32() * 0.05) * 4.0, 0.0, 1.0))
+        let mine = car == a.save.car
+        let y = 140.0 + i.to_f32() * 66.0
+        g.push()
+        g.move_by(v.w * 0.5 - (1.0 - q) * (v.w * 0.5 + 360.0), y)
+        rk.panel(mut g, l, -330.0, -26.0, 660.0, 50.0, if mine { l.main } else { l.box })
+        rk.words(mut g, l, "${i + 1}", -300.0, -2.0, 36.0, place_color(i + 1), .Middle)
+        g.color(b2d.hex(0xFFFFFF))
+        pic(mut g, a.art.cars[car.to_u64()], -232.0, -5.0, if mine { 0.08 * std.f32.sin(a.time * 6.0) } else { 0.0 }, 0.52, 0.52)
+        rk.words(mut g, l, CAR_NAMES[car.to_u64()], -184.0, -2.0, 32.0, l.paper, .Left)
+        let gain = a.gain[car.to_u64()]
+        let now = a.points[car.to_u64()] - (gain.to_f32() * (1.0 - k) + 0.5).to_u32()
+        if k < 1.0 { rk.words(mut g, l, "+${gain}", 214.0, -2.0, 30.0, b2d.hex(0x9CFFA8), .Right) }
+        rk.words(mut g, l, "${now}", 308.0, -2.0, 36.0, l.paper, .Right)
+        g.pop()
+    }
+    rk.help(mut g, l, v, ["A", if a.leg < 3 { "Next race" } else { "To the cup" }])
+    if a.age < 1.2 || !h.a_hit { return }
+    a.pick(mut g)
+    if a.leg < 3 { a.leg += 1; a.close(.Start) } else { a.close(.Podium) }
+}
+
+fn App.set_podium(mut a: App, mut g: b2d.Game) needs { b2d.Host } fails { b2d.Error } {
+    let mine = a.my_rank(a.ranks())
+    let i = a.cup.to_u64()
+    a.kept[4] = if a.save.cups[0] == 0 && a.cup == 0 { 1 } else { 0 }
+    if a.save.cups[i] == 0 || mine < a.save.cups[i] { a.save.cups[i] = mine }
+    a.save.keep(mut g)
+    a.w.race.marbles.clear()
+    a.w.race.sweets.clear()
+    a.ears.music("morning")
+    a.ears.say(mut g, "win", 1.0, 1.0)
+}
+fn App.podium_step(mut a: App, dt: f32) {
+    a.w.race.movers.step(a.w.t, a.time, dt)
+    let (mid, yaw) = a.w.t.spot(6.0, 0.0, 0.0)
+    let come = rk.smooth(rk.clamp(a.age / 2.4, 0.0, 1.0))
+    let around = 0.30 * std.f32.sin(a.time * 0.45)
+    let from = mid.plus(way(yaw + around * 0.8), rk.mix(19.0, 12.6, come)).add(b2d.v3(0.0, rk.mix(8.0, 4.0, come), 0.0))
+    a.w.eye.at = from
+    a.w.eye.look = mid.add(b2d.v3(0.0, 2.9, 0.0))
+    a.w.eye.yaw = yaw + PI
+    a.w.eye.roll = 0.0
+    a.w.eye.fov = 0.92
+    if a.age < 14.0 && a.fx.dice.chance(dt * 5.0) { a.fx.confetti(mid.add(b2d.v3(0.0, 7.5, 0.0)), 14, 6.0) }
+}
+fn App.podium_page(mut a: App, mut g: b2d.Game, v: rk.View, h: rk.Hand) needs { b2d.Host } {
+    v.hud(mut g)
+    let l = a.look
+    let mine = a.my_rank(a.ranks())
+    jump_words(mut g, l, match mine { 1 => "You win the ${CUP_NAMES[a.cup.to_u64()]}!", 2 => "Second place!", 3 => "Third place!", _ => "You did all four races!" }, v.w * 0.5, 66.0, 64.0, a.age - 0.8, place_color(mine), .Middle)
+    if a.kept[4] == 1 && a.age > 2.6 {
+        jelly(mut g, v.w * 0.5, v.h - 126.0, a.age - 2.6)
+        rk.panel(mut g, l, -300.0, -56.0, 600.0, 108.0, b2d.hex(0x2E9E62))
+        g.color(b2d.hex(0xFFFFFF))
+        pic(mut g, a.art.cups[1], -226.0, -4.0, 0.06 * std.f32.sin(a.time * 4.0), 0.55, 0.55)
+        rk.words(mut g, l, "The Moon Cup is open!", 44.0, -4.0, 40.0, l.paper, .Middle)
+        g.pop()
+    }
+    if a.age < 2.4 { return }
+    rk.help(mut g, l, v, ["A", "Go on"])
+    if !h.a_hit { return }
+    a.pick(mut g)
+    a.close(if a.cup == 1 && !a.save.ended { .Morning } else { .Home })
+}
+
+/// The end of the game: the sun comes up, and the toys drive one last round.
+fn App.morning_page(mut a: App, mut g: b2d.Game, v: rk.View, h: rk.Hand) needs { b2d.Host } {
+    v.hud(mut g)
+    let l = a.look
+    if !a.save.ended { a.save.ended = true; a.save.keep(mut g) }
+    if a.age < 24.0 && a.fx.dice.chance(g.dt() * 2.0) { a.fx.confetti(a.w.race.cars[0].at.add(b2d.v3(0.0, 6.0, 0.0)), 12, 7.0) }
+    let n = a.save.total()
+    let lines = ["Good morning!", "What a night that was.", "The toys go to sleep now.", "Thank you for the ride!"]
+    let i = rk.min(3.0, a.age / 4.6).to_u64()
+    let t = if i < 3 { a.age - i.to_f32() * 4.6 } else { a.age - 13.8 }
+    let fade = if i < 3 { rk.clamp((4.6 - t) * 3.0, 0.0, 1.0) } else { 1.0 }
+    jump_words(mut g, l, lines[i], v.w * 0.5, 92.0, if i == 0 { 88.0 } else { 62.0 }, t, b2d.hex(0xFFE27A).with_alpha(fade), .Middle)
+    if i == 3 && t > 0.7 {
+        jelly(mut g, v.w * 0.5, v.h - 142.0, t - 0.7)
+        rk.panel(mut g, l, -310.0, -74.0, 620.0, 142.0, b2d.hex(0x2E9E62))
+        rk.words(mut g, l, "New track: Sunny Rug", 0.0, -34.0, 42.0, l.paper, .Middle)
+        g.color(b2d.hex(0xFFFFFF))
+        pic(mut g, a.art.star, -128.0, 28.0, 0.1 * std.f32.sin(a.time * 4.0), 0.9, 0.9)
+        rk.words(mut g, l, if n == ALL_STARS { "All ${ALL_STARS} stars!" } else { "${n} of ${ALL_STARS} stars" }, 24.0, 28.0, 36.0, b2d.hex(0xFFE27A), .Middle)
+        g.pop()
+    }
+    if a.age < 3.0 { return }
+    rk.help(mut g, l, v, ["A", "Main menu"])
+    if h.a_hit { a.pick(mut g); a.close(.Home) }
+}

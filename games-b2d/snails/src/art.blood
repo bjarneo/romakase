@@ -1,0 +1,110 @@
+/// All pictures, ready before the game starts. A part of a garden has a grey pencil twin.
+namespace game
+
+/// A picture in colours, and its twin in pencil.
+@derive(Copy)
+struct Two { real: rk.Part, grey: rk.Part }
+
+struct Art {
+    sheet: rk.Sheet
+    yard: rk.Sheet
+    white: b2d.Image
+    glow: b2d.Image
+    none: rk.Part
+    shell_low: rk.Part
+    shell: rk.Part
+    shine: rk.Part
+    pat: [rk.Part; 8]
+    eye: rk.Part
+    pupil: rk.Part
+    shut: rk.Part
+    glad: rk.Part
+    dizzy: rk.Part
+    brow: rk.Part
+    smile: rk.Part
+    grin: rk.Part
+    oh: rk.Part
+    wave: rk.Part
+    cheek: rk.Part
+    drop: rk.Part
+    crown: rk.Part
+    star: rk.Part
+    star_grey: rk.Part
+    glint: rk.Part
+    puff: rk.Part
+    zed: rk.Part
+    balloon: rk.Part
+    berry: rk.Part
+    brush: rk.Part
+    brush_wet: rk.Part
+    salt: rk.Part
+    grain: rk.Part
+    shaker: rk.Part
+    frog: [rk.Part; 5]
+    cloud: rk.Part
+    wing: rk.Part
+    moth: rk.Part
+    bug: rk.Part
+    bee: rk.Part
+    stem: [Two; 2]
+    bud: Two
+    head: [Two; 3]
+    gnome: [Two; 6]
+    lily: Two
+    pad_leaf: Two
+    tulip: [Two; 3]
+    piece: [Two; 3]
+    engine: Two
+    wagon: Two
+    load: Two
+    vent: Two
+    blades: Two
+    grate: Two
+    ball: Two
+    spots: Two
+    ball_shine: rk.Part
+    alien: Two
+    jelly: Two
+    jelly_top: Two
+}
+fn Art.get(a: Art, name: str) -> rk.Part {
+    if a.sheet.parts.lookup(name) is .Some(p) { return p }
+    if a.yard.parts.lookup(name) is .Some(p) { return p }
+    a.none
+}
+fn Art.two(a: Art, name: str) -> Two { Two { real: a.get(name), grey: a.get("p_${name}") } }
+fn twin(s: rk.Sheet, name: str) -> Two fails { b2d.Error } { Two { real: s.part(name)?, grey: s.part("p_${name}")? } }
+
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.open(mut g, "art")?
+    let y = rk.Sheet.open(mut g, "yard")?
+    let white = rk.white(mut g)
+    Art {
+        white, glow: rk.glow(mut g), none: rk.Part { image: white, w: 2.0, h: 2.0, k: 1.0 }
+        shell_low: s.part("shell_low")?, shell: s.part("shell")?, shine: s.part("shell_shine")?
+        pat: [s.part("pat0")?, s.part("pat1")?, s.part("pat2")?, s.part("pat3")?, s.part("pat4")?, s.part("pat5")?, s.part("pat6")?, s.part("pat7")?]
+        eye: s.part("eye")?, pupil: s.part("pupil")?, shut: s.part("eye_shut")?, glad: s.part("eye_glad")?, dizzy: s.part("eye_dizzy")?, brow: s.part("brow")?
+        smile: s.part("m_smile")?, grin: s.part("m_grin")?, oh: s.part("m_oh")?, wave: s.part("m_wave")?, cheek: s.part("cheek")?, drop: s.part("drop")?
+        crown: s.part("crown")?, star: s.part("star")?, star_grey: s.part("star_grey")?, glint: s.part("glint")?, puff: s.part("puff")?, zed: s.part("zed")?
+        balloon: s.part("balloon")?, berry: s.part("berry")?, brush: s.part("brush")?, brush_wet: s.part("brush_wet")?, salt: s.part("salt")?, grain: s.part("grain")?, shaker: s.part("shaker")?
+        frog: [s.part("frog_sit")?, s.part("frog_jump")?, s.part("frog_shut")?, s.part("frog_belly")?, s.part("tongue")?]
+        cloud: s.part("cloud")?, wing: s.part("wing")?, moth: s.part("moth")?, bug: s.part("bug")?, bee: s.part("bee")?
+        stem: [twin(y, "stem0")?, twin(y, "stem1")?], bud: twin(y, "bud")?, head: [twin(y, "head0")?, twin(y, "head1")?, twin(y, "head2")?]
+        gnome: [twin(y, "gnome_boots")?, twin(y, "gnome_coat")?, twin(y, "gnome_sad")?, twin(y, "gnome_glad")?, twin(y, "gnome_hat")?, twin(y, "gnome_arm")?]
+        lily: twin(y, "lily")?, pad_leaf: twin(y, "pad_leaf")?, tulip: [twin(y, "tulip_pot")?, twin(y, "tulip_leaf")?, twin(y, "tulip_head")?]
+        piece: [twin(y, "knight")?, twin(y, "rook")?, twin(y, "queen")?], engine: twin(y, "engine")?, wagon: twin(y, "wagon")?, load: twin(y, "load")?
+        vent: twin(y, "vent")?, blades: twin(y, "blades")?, grate: twin(y, "grate")?, ball: twin(y, "ball")?, spots: twin(y, "ball_spots")?, ball_shine: y.part("ball_shine")?
+        alien: twin(y, "alien")?, jelly: twin(y, "jelly")?, jelly_top: twin(y, "jelly_top")?
+        sheet: move s, yard: move y
+    }
+}
+
+fn ink() -> b2d.Color { b2d.hex(rk.INK) }
+fn paper() -> b2d.Color { b2d.hex(0xFFFFFF) }
+
+/// Draw a part in one colour. The colour goes back to white after it.
+fn tinted(mut g: b2d.Game, p: rk.Part, x: f32, y: f32, angle: f32, sx: f32, sy: f32, c: b2d.Color) needs { b2d.Host } {
+    g.color(c)
+    rk.put_with(mut g, p, x, y, angle, sx, sy)
+    g.color(paper())
+}

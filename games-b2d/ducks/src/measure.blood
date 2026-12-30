@@ -1,0 +1,132 @@
+/// Numbers instead of pictures: the computer plays each fight many times.
+namespace game
+
+struct Run { won: bool, time: f32, stars: u32, heaps: u32, got: u32, odd: str }
+
+fn play(n: u64, people: u64, skill: f32, seed: u64, crew: Crew, most: f32) -> Run {
+    let w = World.new(fight(n), people, false, crew, seed)
+    for i in 0..2u64 { w.ships[i].skill = skill }
+    let odd = ""
+    let steps: u32 = 0
+    while w.done < 2.5 && w.time < most && steps < 60000 {
+        steps += 1
+        let hands: [rk.Hand; 2] = [w.drive(0, 1.0 / 60.0), w.drive(1, 1.0 / 60.0)]
+        w.step(1.0 / 60.0, hands)
+        w.events.clear()
+        for s in w.ships { if s.here() && s.state != S_DOWN && (w.tub.depth(s.x, s.y) < -8.0 || s.x != s.x) { odd = "ship ${s.kind} state ${s.state} at ${digit(s.x)} ${digit(s.y)}" } }
+        if w.balls.len() > 90 { odd = "too many balls" }
+    }
+    if w.done < 0.0 { odd = "no end: part ${w.part}, foes ${w.foes()}, lesson ${w.lesson.step}"; for s in w.ships { if s.team == 9 && s.here() { odd.push(" [${s.kind} state ${s.state} foam ${digit(s.foam)} at ${digit(s.x)} ${digit(s.y)}]") } } }
+    Run { won: w.done >= 0.0, time: w.time, stars: if w.done >= 0.0 { w.stars() } else { 0 }, heaps: w.heaps, got: w.got, odd }
+}
+fn measure(from: u64, to: u64, people: u64, skill: f32, times: u64) -> str {
+    let out = "fight | won | seconds | stars | heaps | pearls (people ${people}, skill ${digit(skill)})\n"
+    for n in from..to {
+        let (won, stars, heaps, got): (u32, u32, u32, u32) = (0, 0, 0, 0)
+        let time: f32 = 0.0
+        let odd = ""
+        for k in 0..times {
+            let r = play(n, people, skill, k * 13 + 5, Crew { hats: [0, 0], sails: [0, 0], soaps: [0, 0], ducklings: 6 }, 400.0)
+            if r.won { won += 1 }
+            stars += r.stars
+            heaps += r.heaps
+            got += r.got
+            time += r.time
+            if r.odd != "" { odd = r.odd.clone() }
+        }
+        let q = times.to_f32()
+        out.push("${n + 1} ${TITLES[n]} | ${won}/${times} | ${digit(time / q)} | ${digit(stars.to_f32() / q)} | ${digit(heaps.to_f32() / q)} | ${digit(got.to_f32() / q)} ${odd}\n")
+    }
+    out
+}
+/// How the drift feels, in numbers.
+fn feel() -> str {
+    let w = World.new(fight(1), 1, false, Crew { hats: [0, 0], sails: [0, 0], soaps: [0, 0], ducklings: 0 }, 1)
+    w.islands.clear()
+    w.things.clear()
+    w.pause = 999.0
+    let dt: f32 = 1.0 / 60.0
+    let none = rk.Hand {}
+    let out = ""
+    for _ in 0..60u32 { w.step(dt, [none, none]) }
+    w.ships[0].x = -500.0
+    w.ships[0].y = 0.0
+    w.ships[0].yaw = 0.0
+    let t: f32 = 0.0
+    while w.ships[0].vx < KIND[0].top * 0.9 && t < 5.0 { w.step(dt, [rk.Hand { x: 1.0 }, none]); t += dt }
+    out.push("90 percent of the speed after ${digit(t * 1000.0)} ms\n")
+    let x0 = w.ships[0].x
+    t = 0.0
+    while w.ships[0].vx > 20.0 && t < 6.0 { w.step(dt, [none, none]); t += dt }
+    out.push("it slides ${digit(w.ships[0].x - x0)} units in ${digit(t)} s\n")
+    w.ships[0].x = -300.0
+    for _ in 0..90u32 { w.step(dt, [rk.Hand { x: 1.0 }, none]) }
+    let (x1, y1) = (w.ships[0].x, w.ships[0].y)
+    t = 0.0
+    while w.ships[0].vy < KIND[0].top * 0.8 && t < 5.0 { w.step(dt, [rk.Hand { y: 1.0 }, none]); t += dt }
+    out.push("a corner: ${digit(w.ships[0].x - x1)} units too far, ${digit(w.ships[0].y - y1)} down, after ${digit(t)} s\n")
+    w.ships[0].x = -300.0
+    w.ships[0].y = 0.0
+    for _ in 0..90u32 { w.step(dt, [rk.Hand { x: 1.0 }, none]) }
+    let x2 = w.ships[0].x
+    t = 0.0
+    while w.ships[0].vx > 0.0 && t < 5.0 { w.step(dt, [rk.Hand { x: -1.0 }, none]); t += dt }
+    out.push("back: it stops after ${digit(w.ships[0].x - x2)} units and ${digit(t)} s\n")
+    w.ships[0].x = -300.0
+    w.ships[0].vx = 0.0
+    let x3 = w.ships[0].x
+    w.step(dt, [rk.Hand { x: 1.0, b: true }, none])
+    for _ in 0..30u32 { w.step(dt, [rk.Hand { x: 1.0 }, none]) }
+    out.push("a dash: ${digit(w.ships[0].x - x3)} units in half a second\n")
+    out
+}
+/// The tests that need no picture. Returns true when `start` was one of them.
+fn numbers(start: str) -> bool needs { std.sys.Env, b2d.Host } fails { b2d.Error } {
+    let out = if start.starts_with("measure") { measure(word_of(start, 1, 0.0).to_u64(), word_of(start, 2, 16.0).to_u64(), word_of(start, 3, 1.0).to_u64(), word_of(start, 4, 0.7), word_of(start, 5, 5.0).to_u64()) }
+        else if start == "feel" { feel() } else if start.starts_with("duels-measure") { duel_numbers(word_of(start, 1, 1.0).to_u64(), word_of(start, 2, 0.5), word_of(start, 3, 5.0).to_u64()) }
+        else if start.starts_with("long") { long(word_of(start, 1, 5.0).to_u64()) } else { return false }
+    b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(out))?
+    true
+}
+/// Duels of the computer against itself: who wins, and how long it takes.
+fn duel_numbers(people: u64, skill: f32, times: u64) -> str {
+    let out = "tub | wins of 1, 2, 3, 4 | seconds | points\n"
+    for n in 0..4u64 {
+        let wins: [u32; 4] = [0, 0, 0, 0]
+        let (time, points): (f32, u32) = (0.0, 0)
+        let odd = ""
+        for k in 0..times {
+            let w = World.new(duel_tub(n), people, true, Crew { hats: [0, 0], sails: [0, 0], soaps: [0, 0], ducklings: 0 }, k * 17 + 3)
+            for i in 0..people { w.ships[i].skill = skill }
+            while w.done < 0.5 && w.time < 200.0 { let h: [rk.Hand; 2] = [w.drive(0, 1.0 / 60.0), w.drive(1, 1.0 / 60.0)]; w.step(1.0 / 60.0, h); w.events.clear(); for s in w.ships { if s.here() && s.state != S_DOWN && w.tub.depth(s.x, s.y) < -8.0 { odd = "outside" } } }
+            if w.done < 0.0 { odd = "no end" } else { wins[w.winner] += 1 }
+            time += w.time
+            for s in w.ships { points += s.score }
+        }
+        out.push("${DUELS[n]} | ${wins[0]} ${wins[1]} ${wins[2]} ${wins[3]} | ${digit(time / times.to_f32())} | ${digit(points.to_f32() / times.to_f32())} ${odd}\n")
+    }
+    out
+}
+/// Five minutes in one bath: the fight starts again and again, and nothing may go outside or stop.
+fn long(n: u64) -> str {
+    let (time, wins, most, balls): (f32, u32, u64, u64) = (0.0, 0, 0, 0)
+    let odd = ""
+    let seed: u64 = 1
+    while time < 300.0 {
+        seed += 1
+        let w = World.new(fight(n), 1 + seed % 2, false, Crew { hats: [0, 0], sails: [0, 0], soaps: [seed % 5, (seed + 2) % 5], ducklings: 12 }, seed)
+        while w.done < 2.5 && w.time < 300.0 {
+            let h: [rk.Hand; 2] = [w.drive(0, 1.0 / 60.0), w.drive(1, 1.0 / 60.0)]
+            w.step(1.0 / 60.0, h)
+            w.events.clear()
+            if w.ships.len() > most { most = w.ships.len() }
+            if w.balls.len() > balls { balls = w.balls.len() }
+            for s in w.ships { if s.here() && s.state != S_DOWN && (w.tub.depth(s.x, s.y) < -8.0 || s.x != s.x) { odd = "a ship is outside: ${s.kind}" } }
+            for p in w.pearls { if w.tub.depth(p.x, p.y) < -30.0 { odd = "a pearl is outside" } }
+            for c in w.chicks { if w.tub.depth(c.x, c.y) < -30.0 { odd = "a duckling is outside" } }
+        }
+        if w.done < 0.0 { odd = "no end" } else { wins += 1 }
+        time += w.time
+    }
+    "${TITLES[n]}: ${digit(time)} s, ${wins} wins, at most ${most} ships and ${balls} balls. ${if odd == "" { "Nothing odd" } else { odd }}\n"
+}

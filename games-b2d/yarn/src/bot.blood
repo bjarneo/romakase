@@ -1,0 +1,222 @@
+/// The computer that plays: it follows the orders of a level file. It uses only the buttons that a child has.
+namespace game
+
+struct Bot {
+    on: bool
+    /// It also gets the bells that are not on the way.
+    all: bool = false
+    i: u64 = 0
+    s: u32 = 0
+    t: f32 = 0.0
+    wait: f32 = 0.0
+    /// Where it goes on after a fall.
+    safe_i: u64 = 0
+    safe_at: u32 = 0
+    lost: bool = false
+    still: f32 = 0.0
+    last_x: f32 = 0.0
+    off: f32 = 0.0
+    jump: f32 = 0.0
+    /// The order that did not work, or -1.
+    stuck: i32 = -1
+    /// How often the pin that glowed was not the one that the order wants.
+    bad: u32 = 0
+    dice: b2d.Random
+}
+fn Bot.new(seed: u64) -> Bot { Bot { on: false, dice: b2d.Random.new(seed + 5) } }
+fn Bot.next(mut b: Bot) {
+    b.i += 1
+    b.s = 0
+    b.t = 0.0
+    b.still = 0.0
+    b.wait = b.dice.range(0.04, 0.30)
+    b.off = b.dice.range(-9.0, 9.0)
+}
+fn step_key(x: f32) -> f32 { if x > 6.0 { 1.0 } else if x < -6.0 { -1.0 } else { 0.0 } }
+
+/// Hold the direction to `x`. It jumps over crabs and small walls.
+fn World.walk_to(mut w: World, x: f32, dt: f32) -> rk.Hand {
+    let c = w.c
+    let d = x - c.x
+    let k = rk.Hand {}
+    let brake = c.vx * abs(c.vx) / 6000.0
+    if abs(d) > 6.0 { k.x = if (d - brake) * d > 0.0 { sign(d) } else { 0.0 } }
+    let b_jump = false
+    // The thread holds him, but he only wants to walk: let go.
+    if c.hang { w.bot.still += dt; if w.bot.still > 0.7 { b_jump = true; w.bot.still = 0.0 } }
+    if c.grounded() {
+        if abs(c.x - w.bot.last_x) < 0.6 && abs(d) > 16.0 && k.x != 0.0 { w.bot.still += dt } else { w.bot.still = 0.0 }
+        if w.bot.still > 0.25 { b_jump = true; w.bot.still = 0.0 }
+        for q in w.crabs { if q.state != 2 && (q.x - c.x) * sign(d) > 30.0 && (q.x - c.x) * sign(d) < 112.0 && abs(d) > 60.0 && abs(q.y - c.y) < 50.0 { b_jump = true } }
+    }
+    w.bot.last_x = c.x
+    if b_jump && w.bot.jump <= 0.0 { w.bot.jump = 0.4; k.a_hit = true }
+    w.bot.jump = rk.max(0.0, w.bot.jump - dt)
+    if w.bot.jump > 0.0 { k.a = true }
+    k
+}
+
+/// Look at a pin, and press B when it glows. When another one glows, it tries other directions, like a child does.
+fn World.aim_at(mut w: World, pin: i32) -> rk.Hand {
+    let k = rk.Hand {}
+    let p = w.pins[pin.to_u64()]
+    let c = w.c
+    let dx = p.x - c.x
+    let t = w.bot.t
+    if t < 0.05 && c.face * dx < 0.0 { k.x = sign(dx); return k }
+    if t > 0.35 && t < 0.40 { w.bot.bad += 1 }
+    if t > 0.35 && t < 0.60 { k.y = -1.0 } else if t > 0.60 && t < 0.75 { k.x = sign(dx); k.y = -1.0 } else if t > 0.95 && t < 1.10 { k.x = sign(dx) }
+    if t > 1.5 { w.bot.t = 0.0 }
+    // Short taps: a long press winds the thread back.
+    if w.y.aim == pin && t > 0.12 && (t * 14.0).to_u32() % 2 == 0 && (w.y.ball == .Home || w.y.ball == .Hook) { k.b = true; k.b_hit = true }
+    k
+}
+
+fn World.think(mut w: World, dt: f32) -> rk.Hand {
+    let k = rk.Hand {}
+    let c = w.c
+    if c.life == .Down || c.life == .Carried { w.bot.lost = true; return k }
+    if c.life == .Won { return k }
+    if w.bot.lost { w.bot.lost = false; w.bot.i = w.bot.safe_i; w.bot.s = 0; w.bot.t = 0.0; w.bot.wait = 0.2 }
+    if w.safe_at != w.bot.safe_at && c.on == .Land { w.bot.safe_at = w.safe_at; w.bot.safe_i = w.bot.i }
+    w.bot.t += dt
+    if w.bot.wait > 0.0 && c.grounded() { w.bot.wait -= dt; w.bot.t = 0.0; return k }
+    while w.bot.i < w.l.orders.len() && w.l.orders[w.bot.i].side == (if w.bot.all { 2 } else { 1 }) { w.bot.i += 1 }
+    if w.bot.i >= w.l.orders.len() { let to = w.l.gx; return w.walk_to(to, dt) }
+    let o = w.l.orders[w.bot.i].what.clone()
+    let (a, b, z) = (w.l.orders[w.bot.i].a, w.l.orders[w.bot.i].b, w.l.orders[w.bot.i].c)
+    let s = w.bot.s
+    if w.bot.t > 40.0 && w.bot.stuck < 0 { w.bot.stuck = w.bot.i.to_i32() }
+    let ground = c.grounded()
+    match o {
+        "go" => {
+            k = w.walk_to(a, dt)
+            if abs(a - c.x) < 14.0 && ground { w.bot.next() }
+        }
+        // jump X: from here to X.
+        "jump" => {
+            if s == 0 { k.a = true; k.a_hit = true; w.bot.s = 1; k.x = step_key(a - c.x) } else {
+                k.a = true
+                k.x = step_key(a - c.x - c.vx * 0.05)
+                if ground && w.bot.t > 0.1 { w.bot.next() }
+            }
+        }
+        // leap FROM TO: run and jump at FROM.
+        "leap" => {
+            let q = sign(b - a)
+            if s == 0 { k.x = q; if (c.x - a - w.bot.off) * q >= 0.0 && ground { k.a = true; k.a_hit = true; w.bot.s = 1; w.bot.t = 0.0 } } else {
+                k.a = true
+                k.x = step_key(b - c.x - c.vx * 0.05)
+                if ground && w.bot.t > 0.1 { w.bot.next() }
+            }
+        }
+        "throw" => {
+            if s == 0 { k = w.aim_at(a.to_i32()); if w.y.ball == .Fly && w.y.to == a.to_i32() { w.bot.s = 1 } } else if w.y.ball == .Hook && w.y.spans.len() > 0 && w.y.spans[w.y.spans.len() - 1].tight >= 1.0 { w.bot.next() } else if w.y.ball == .Home || w.y.ball == .Back { w.bot.s = 0; w.bot.t = 0.0 }
+        }
+        "wind" => { if w.y.ball == .Home { w.bot.next() } else if w.y.ball == .Hook { k.b = true; k.b_hit = s == 0; w.bot.s = 1 } }
+        "pull" => {
+            if s == 0 { k = w.aim_at(a.to_i32()); if w.y.ball == .Fly && w.y.to == a.to_i32() { w.bot.s = 1 } } else if !w.pins[a.to_u64()].on { if w.y.ball == .Home { w.bot.next() } } else if w.y.ball == .Hook { k.b = true; k.b_hit = s == 1; w.bot.s = 2 } else if w.y.ball == .Home { w.bot.s = 0; w.bot.t = 0.0 }
+        }
+        "loom" => { let l = w.loom(); let up = c.on == .Land && w.lands[c.at.to_u64()].how == .Loom; if l < 0 { if up && w.bot.t > 0.3 || w.bot.t > 12.0 { w.bot.next() } } else { k.b = true; k.b_hit = w.bot.t < 0.05 } }
+        // swing RING X JUMP: hang on it, and let go to X.
+        "swing" => {
+            // JUMP: 0 throws from the ground, 1 jumps first, and 2 flies on from the ring before.
+            if s == 0 {
+                if z > 1.5 && !ground { k.x = step_key(w.pins[a.to_u64()].x - c.x); k.a = true; if w.y.aim == a.to_i32() && w.y.ball != .Fly { k.b = true; k.b_hit = true } } else if z > 0.5 && ground { k.a = true; k.a_hit = true; k.x = step_key(w.pins[a.to_u64()].x - c.x); w.bot.s = 4; w.bot.t = 0.0 } else { k = w.aim_at(a.to_i32()) }
+                if w.y.ball == .Fly && w.y.to == a.to_i32() { w.bot.s = 1; w.bot.t = 0.0 }
+            } else if s == 4 {
+                k.a = true
+                k.x = step_key(w.pins[a.to_u64()].x - c.x)
+                if w.bot.t > 0.16 { k.y = -1.0; if w.y.aim == a.to_i32() && w.y.ball == .Home { k.b = true; k.b_hit = true } }
+                if w.y.ball == .Fly { w.bot.s = 1; w.bot.t = 0.0 }
+                if ground && w.bot.t > 0.2 { w.bot.s = 0; w.bot.t = 0.0 }
+            } else if s == 1 {
+                if c.hang {
+                    let q = sign(b - c.x)
+                    let p = w.pins[a.to_u64()]
+                    let angle = std.f32.atan2(c.x - p.x, rk.max(1.0, c.y - 46.0 - p.y)) * q
+                    k.x = q
+                    if w.y.hang_t > 0.5 && angle > 0.42 && c.vx * q > 60.0 { k.a = true; k.a_hit = true; w.bot.s = 2; w.bot.t = 0.0 }
+                } else if w.y.ball == .Home && ground && w.bot.t > 0.5 { w.bot.s = 0; w.bot.t = 0.0 }
+            } else {
+                k.a = true
+                k.x = step_key(b - c.x - c.vx * 0.05)
+                let on = w.bot.i + 1 < w.l.orders.len() && w.l.orders[w.bot.i + 1].what == "swing" && w.l.orders[w.bot.i + 1].c > 1.5
+                if on { w.bot.next(); w.bot.wait = 0.0 } else if ground && w.bot.t > 0.1 { if abs(b - c.x) < 190.0 { w.bot.next() } else { w.bot.s = 0; w.bot.t = 0.0 } }
+            }
+        }
+        // climb PIN: up the thread to a high pin.
+        "climb" => {
+            if s == 0 { k = w.aim_at(a.to_i32()); if w.y.ball == .Fly && w.y.to == a.to_i32() { w.bot.s = 1; w.bot.t = 0.0 } } else {
+                if c.hang { k.b = true; k.b_hit = false }
+                if c.on == .Pin && c.at == a.to_i32() { w.bot.next() } else if ground && w.bot.t > 1.0 && w.y.ball == .Home { w.bot.s = 0; w.bot.t = 0.0 }
+            }
+        }
+        // bounce SHEEP X: over the sheep to X.
+        "bounce" => {
+            let q = w.sheep[a.to_u64()]
+            if s == 0 {
+                let from = q.x - sign(q.x - c.x) * 112.0
+                k = w.walk_to(from, dt)
+                if abs(c.x - from) < 16.0 && ground { w.bot.s = 1; w.bot.t = 0.0; k = rk.Hand { a: true, a_hit: true, x: step_key(q.x - c.x) } }
+            } else if s == 1 {
+                k.a = c.vy < 0.0
+                k.x = step_key(q.x - c.x - c.vx * 0.06)
+                if c.vy < -1000.0 { w.bot.s = 2; w.bot.t = 0.0 } else if ground && w.bot.t > 0.15 { w.bot.s = 0; w.bot.t = 0.0 }
+            } else {
+                k.a = true
+                // Go up first, when there is a wall in the way.
+                k.x = if z > 0.0 && c.y > q.y - z && c.vy < 0.0 { 0.0 } else { step_key(b - c.x - c.vx * 0.05) }
+                if ground && w.bot.t > 0.1 { if abs(b - c.x) < 150.0 { w.bot.next() } else { w.bot.s = 0; w.bot.t = 0.0 } }
+            }
+        }
+        // mouse N or crab N: wait until it glows.
+        "mouse" | "crab" => {
+            let pin = if o == "mouse" { w.mice[a.to_u64()].pin } else { w.crabs[a.to_u64()].pin }
+            if s == 0 {
+                if !w.pins[pin.to_u64()].on { w.bot.next() } else {
+                    let far = w.pins[pin.to_u64()].x - c.x
+                    if w.y.aim == pin && w.y.ball == .Home { k.b = true; k.b_hit = true; w.bot.s = 1; w.bot.t = 0.0 } else if c.face * far < 0.0 { k.x = sign(far) } else if abs(far) > 420.0 && b < 0.5 { k = w.walk_to(w.pins[pin.to_u64()].x, dt) }
+                }
+            } else if w.y.ball == .Home { if w.pins[pin.to_u64()].on { w.bot.s = 0; w.bot.t = 0.0 } else { w.bot.next() } }
+        }
+        "wait" => { if w.bot.t > a { w.bot.next() } }
+        // board LAND DX FROM: wait until the land is near, and jump on it. DX is a place on it.
+        "board" => {
+            let l = w.lands[a.to_u64()]
+            let to = l.x0() + b
+            if s == 0 {
+                let reach: f32 = if z > 0.0 { z } else { 205.0 }
+                let calm = if l.how == .Loop { l.dx * (to - c.x) <= 0.4 || abs(to - c.x) < reach * 0.7 } else { true }
+                if abs(to - c.x) < reach && calm && l.top(to) > c.y - 128.0 { w.bot.s = 1; w.bot.t = 0.0; k = rk.Hand { a: true, a_hit: true, x: step_key(to - c.x) } }
+            } else {
+                k.a = true
+                k.x = step_key(to - c.x - c.vx * 0.05)
+                if ground && w.bot.t > 0.1 { if c.on == .Land && c.at == a.to_i32() { w.bot.next() } else { w.bot.s = 0; w.bot.t = 0.0 } }
+            }
+        }
+        // ride LAND K: stay in its middle until it is K on its way. K below 0: until it is less than -K.
+        "ride" => {
+            let l = w.lands[a.to_u64()]
+            let m = (l.x0() + l.x1()) * 0.5 + z
+            if abs(m - c.x) > 10.0 { k.x = step_key(m - c.x) }
+            if (b >= 0.0 && l.k >= b) || (b < 0.0 && l.k <= -b) { w.bot.next() }
+        }
+        // near PIN DIST: wait until a pin that moves is near.
+        "near" => { let p = w.pins[a.to_u64()]; if hyp(p.x - c.x, p.y - c.y) < b { w.bot.next() } }
+        // dry LAND: wait until the whale comes up again.
+        "dry" => { let l = w.lands[a.to_u64()]; if l.oy < 12.0 { w.bot.next() } }
+        // hold PIN SECONDS: hang on a pin for a time, then drop.
+        "hang" => {
+            if s == 0 {
+                if ground && w.y.ball == .Home { k = w.aim_at(a.to_i32()) }
+                if w.y.ball == .Fly { w.bot.s = 1; w.bot.t = 0.0 }
+            } else {
+                if c.hang && w.bot.t > b { k.a = true; k.a_hit = true; w.bot.s = 2 }
+                if ground && w.bot.t > 0.6 { w.bot.next() }
+            }
+        }
+        _ => { w.bot.next() }
+    }
+    k
+}

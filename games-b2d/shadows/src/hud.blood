@@ -1,0 +1,82 @@
+/// Small signs over the scene: the star, what L and R do, and the first lessons with pictures of the buttons.
+namespace game
+
+/// The first lessons. Each one goes away when the child does it.
+@derive(Copy)
+struct Lesson { walk: f32 = 0.0, jump: f32 = 0.0, jumps: u32 = 0, still: f32 = 0.0 }
+fn Lesson.update(mut l: Lesson, w: World, dt: f32) {
+    let first = w.plan.n == 0 && w.at == 0 && w.won < 0.0
+    l.walk = toward(l.walk, if first && w.h.x < 230.0 && w.time > 0.8 { 1.0 } else { 0.0 }, dt * 3.0)
+    l.jump = toward(l.jump, if first && w.h.x > 560.0 && w.h.y > 440.0 && w.h.on != 0 { 1.0 } else { 0.0 }, dt * 4.0)
+}
+
+/// Draw a card on two strings, with its middle at (x, y).
+fn Art.tag(a: Art, mut g: b2d.Game, x: f32, y: f32, w: f32, h: f32) needs { b2d.Host } {
+    g.color(b2d.hex(0xFFE9B8).with_alpha(0.9))
+    g.line_width(2.5)
+    g.line(x - w * 0.36, y - 200.0, x - w * 0.36, y - h * 0.5)
+    g.line(x + w * 0.36, y - 200.0, x + w * 0.36, y - h * 0.5)
+    g.color(b2d.hex(0x2A1222).with_alpha(0.3))
+    g.round_rect(x - w * 0.5 + 3.0, y - h * 0.5 + 6.0, w, h, 16.0)
+    g.color(b2d.hex(0xFFFAF0))
+    g.round_rect(x - w * 0.5, y - h * 0.5, w, h, 16.0)
+    g.color(b2d.hex(0x7A3048))
+    g.round_rect(x - w * 0.5 + 5.0, y - h * 0.5 + 5.0, w - 10.0, h - 10.0, 12.0)
+}
+
+/// The signs in the corners of the stage. `swing` is the time since this set began.
+fn World.signs(w: World, mut g: b2d.Game, a: Art, s: Show, v: rk.View, keys: Keys, time: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let y = paper_y(v) + 74.0
+    // The star of this scene hangs on the right side.
+    let x = v.w - s.right - 58.0
+    let jump: f32 = if s.star_age < 1.0 { sin(s.star_age * 3.14159) * 0.6 } else { 0.0 }
+    g.color(b2d.hex(0xFFE9B8).with_alpha(0.9))
+    g.line_width(2.5)
+    g.line(x, y - 110.0, x, y - 20.0)
+    g.color(white())
+    a.put(mut g, if w.got { "star" } else { "star_none" }, x, y - 13.0, sin(time * 1.4) * 0.08, 0.95 + jump, 0.95 + jump)
+    let what = w.special()
+    if what == 0 || w.won >= 0.0 || s.tag_up > 0.98 { return }
+    let y = y - 150.0 * s.tag_up
+    // What L and R do in this set.
+    let cx = s.left + 128.0
+    a.tag(mut g, cx, y + 4.0, 218.0, 84.0)
+    button(mut g, a.look, keys.l, cx - 70.0, y + 2.0, 0.78, 1.0, what != 3 && s.age < 5.0, time)
+    button(mut g, a.look, keys.r, cx + 70.0, y + 2.0, 0.78, 1.0, s.age < 5.0, time + 0.45)
+    g.color(white())
+    match what {
+        1 => {
+            // The same shadow small and large.
+            let k = 0.5 + 0.5 * sin(time * 2.4)
+            g.color(b2d.hex(0xFFE9B8).with_alpha(0.55))
+            g.round_rect(cx - 12.0 - 15.0 * k, y + 4.0 - 10.0 - 12.0 * k, 24.0 + 30.0 * k, 20.0 + 24.0 * k, 6.0)
+            g.color(b2d.hex(0xFFD23B))
+            g.round_rect(cx - 10.0, y - 4.0, 20.0, 16.0, 5.0)
+        }
+        2 => {
+            // An arrow that goes round.
+            let b = time * 1.6
+            g.color(b2d.hex(0xFFE9B8))
+            g.line_width(6.0)
+            g.arc(cx, y + 4.0, 19.0, b, b + 4.4)
+            let e = b + 4.6
+            let (ex, ey) = (cx + cos(e) * 19.0, y + 4.0 + sin(e) * 19.0)
+            g.triangle(ex - sin(e) * 13.0, ey + cos(e) * 13.0, ex + cos(e) * 11.0, ey + sin(e) * 11.0, ex - cos(e) * 11.0, ey - sin(e) * 11.0)
+        }
+        _ => {
+            // The two coats. The one that he wears is large.
+            for i in 0..2u32 {
+                let k: f32 = if w.h.color == i.to_u64() { 0.68 } else { 0.42 }
+                g.color(if w.h.color == i.to_u64() { white() } else { gray(0.72) })
+                a.put(mut g, if i == 0 { "body_a" } else { "body_b" }, cx - 17.0 + 34.0 * i.to_f32(), y + 6.0 + 14.0 * k, 0.0, k * 1.3, k * 1.3)
+            }
+        }
+    }
+}
+/// The lessons over the head of the hero. The camera is already set.
+fn Lesson.draw(l: Lesson, mut g: b2d.Game, a: Art, w: World, keys: Keys, time: f32) needs { b2d.Host } {
+    let y = w.h.y - 138.0
+    if l.walk > 0.0 { cross(mut g, a.look, w.h.x, y, 1.25 * rk.pop(l.walk), rk.min(1.0, l.walk), [0], false, time) }
+    if l.jump > 0.0 { button(mut g, a.look, keys.jump, w.h.x, y, 1.25 * rk.pop(l.jump), rk.min(1.0, l.jump), true, time) }
+}

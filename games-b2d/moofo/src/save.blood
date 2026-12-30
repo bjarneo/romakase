@@ -1,0 +1,39 @@
+/// What the game remembers: the stars of each night, the ships, the album, and whether the last night is done.
+namespace game
+
+struct Saved { stars: Vec<u32>, looks: [u64; 2], met: u64, ended: bool, quiet: bool }
+
+/// The stars that each look of the ship costs. The golden one is the gift of the last night.
+const PRICE: [u32; 8] = [0, 3, 6, 10, 15, 20, 26, 99]
+const SHIPS: [str; 8] = ["Star Hopper", "Moo Machine", "Sweet Ring", "Pumpkin", "Big Burger", "Ladybird", "Tea Cup", "Disco Gold"]
+
+fn Saved.fresh() -> Saved { Saved { stars: Vec.filled<u32>(13, 0), looks: [0, 0], met: 0, ended: false, quiet: false } }
+fn number(s: str) -> u64 { std.num.parse_u64(s) catch { _ => 0 } }
+
+fn Saved.load(g: b2d.Game) -> Saved needs { b2d.Host, std.sys.Env } {
+    let s = Saved.fresh()
+    s.quiet = rk.scene() != ""
+    if s.quiet { return s }
+    let found = g.load("moofo.txt") catch { _ => .None }
+    let text = found ?? ""
+    for row in text.lines() {
+        let f = row.split(" ")
+        if f.len() < 2 { continue }
+        if f[0] == "stars" { for i in 0..std.num.min(13u64, f.len() - 1) { s.stars[i] = std.num.min(3u32, number(f[i + 1]).to_u32()) } }
+        if f[0] == "looks" && f.len() > 2 { s.looks = [number(f[1]) % 8, number(f[2]) % 8] }
+        if f[0] == "met" { s.met = number(f[1]) }
+        if f[0] == "ended" { s.ended = f[1] == "1" }
+    }
+    s
+}
+fn Saved.keep(s: Saved, mut g: b2d.Game) needs { b2d.Host } {
+    if s.quiet { return }
+    let row = "stars"
+    for n in s.stars { row = "${row} ${n}" }
+    g.save("moofo.txt", "${row}\nlooks ${s.looks[0]} ${s.looks[1]}\nmet ${s.met}\nended ${if s.ended { 1u32 } else { 0 }}\n") catch { _ => {} }
+}
+fn Saved.total(s: Saved) -> u32 { let n: u32 = 0; for q in s.stars { n += q }; n }
+fn Saved.has(s: Saved, look: u64) -> bool { if look == 7 { s.ended } else { s.total() >= PRICE[look] } }
+/// A night is open when the one before it is done.
+fn Saved.open(s: Saved, n: u64) -> bool { n == 0 || s.stars[n - 1] > 0 }
+fn Saved.next(s: Saved) -> u64 { for i in 0..NIGHTS { if s.stars[i] == 0 { return i } }; NIGHTS - 1 }

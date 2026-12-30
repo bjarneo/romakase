@@ -1,0 +1,284 @@
+/// Yarn Cat: a kitten and its ball of yarn in a world where all is knitted.
+///
+/// RK_SCENE starts the game at a place for a test. A test never saves.
+///   title, map, shop, join, end      this screen. The book has bells and clothes in it
+///   play-N, play-N-all               the computer plays level N, counted from 0. With `all` it also gets the bells
+///   level-N                          level N for a player
+///   pause-N                          the pause screen over level N
+///   win-N                            level N shortly before its end, so that the card comes
+///   two-N                            level N with the robin of a second player, which flies in circles
+///   long-N                           the computer plays level N, and then the next ones, for 5 minutes. RK_OUT gets its numbers
+///   pair-N                           like long, and the robin of a second player flies in circles and takes the kitten away
+///   flow, flow-N                     a pilot plays the whole game as a new player and opens each screen. With N the first N levels are done. RK_OUT gets each press
+///   speed-N                          the computer plays level N for 30 seconds. RK_OUT gets the work of each frame
+///   measure                          the computer plays without a picture. RK_FROM, RK_TO, RK_RUNS and RK_OUT say what and where. RK_TRACE shows its orders
+///   plain-N                          level N as plain shapes, and `cats`: how the kitten stands
+namespace game
+
+@derive(Copy, Eq)
+enum Place { Title, Join, Map, Play, Shop, End }
+
+/// A test book: the first ten levels are done.
+fn some_book() -> Book {
+    let b = Book { own: 0x0F29, hat: 0, scarf: 0, at: 5 }
+    for i in 0..10u64 { b.done[i] = 1; b.found[i] = if i % 3 == 2 { 5 } else { 7 }; if i % 2 == 0 { b.bows |= 1 << i.to_u32() } }
+    b
+}
+
+/// A book where only the first levels are done.
+fn done_book(n: u64) -> Book { let b = Book { at: n }; for i in 0..n { b.done[i] = 1 }; b }
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Yarn Cat", background: b2d.hex(0xF3E3C8) })?
+        defer g.close()
+        g.music_volume(0.5)
+        let l = rk.Look { font: g.load_font("font.ttf", 40.0)? }
+        let words = rk.scene().split("-")
+        let what = words[0].clone()
+        let n = if words.len() > 1 { num(words[1]).to_u64() % LEVELS } else { 0 }
+        let v = rk.View.of(g)
+        if what == "measure" { measure(v)?; return }
+        let a = Art.load(mut g)?
+        if what == "cats" { let t: f32 = 0.0; while g.next() { t += g.dt(); cats(mut g, a, rk.View.of(g), t) }; return }
+        run(mut g, a, l, what, n, words.len() > 2)?
+    }
+}
+
+fn run(mut g: b2d.Game, a: Art, l: rk.Look, what: str, first: u64, all: bool) needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let v = rk.View.of(g)
+    let trial = what != ""
+    let book = if what == "flow" { done_book(first) } else if trial { some_book() } else { Book.read(g) }
+    let band = Band.load(mut g)?
+    let scene = Scene.new(mut g, v)
+    let finale = Finale.new(mut g)
+    let hands = rk.Hands.new()
+    let (wipe, pause, join, menu, shake) = (rk.Wipe.new(), rk.Pause.new(), rk.Join.new(), rk.Menu.new(), rk.Shake.new())
+    let hud = Hud.new()
+    let shop = Shop.new()
+    let blanket = Blanket.new(book.at, 99)
+    let place: Place = match what { "map" => .Map, "shop" => .Shop, "join" => .Join, "end" => .End, "" | "title" | "flow" => .Title, _ => .Play }
+    let next = place
+    let pair = what == "pair"
+    let long = what == "long" || pair
+    let pilot = Pilot.new(what == "flow")
+    let robot = what == "play" || what == "win" || long || pilot.on || what == "speed" || what == "pause"
+    let level = if place == .Play { first } else { book.at }
+    let two = what == "two" || pair
+    let seed: u64 = 3
+    let w = World.new(level, seed, v)?
+    let menus: Vec<Did> = []
+    let (age, frames, worst, sum): (f32, u32, f32, f32) = (0.0, 0, 0.0, 0.0)
+    let report = ""
+    // The first screen.
+    if place == .Title { w.bot.on = true; w.bot.all = true }
+    if place == .Play { w.bot.on = robot; w.bot.all = all || what == "win" || pilot.on; w.two = two }
+    if what == "win" { w.skip_to_end() }
+    scene.enter(mut g, a, if place == .Shop || place == .End || place == .Map { 1 } else { w.l.place })
+    if place == .End { finale.enter(mut g, a, book) }
+    if what == "speed" { g.frame_rate(60.0) }
+    if long || pilot.on { g.frame_rate(600.0) }
+
+    while g.next() {
+        // The long test runs faster than a clock, with steps of one frame.
+        if pilot.seen_end { g.frame_rate(60.0) }
+        let dt = if long || pilot.on && !pilot.seen_end { 1.0 / 60.0 } else { rk.min(g.dt(), 0.05) }
+        v = rk.View.of(g)
+        age += dt
+        frames += 1
+        hands.read(g)
+        let keys = Keys.of(g, hands, w.two && place == .Play)
+        let ready = !wipe.busy()
+        if pilot.on {
+            let (press, stop) = pilot.press(place, ready, place == .Play && w.c.life == .Won && w.over > 3.5, level, book, dt)
+            hands.all = press
+            if press.a_hit || press.b_hit || press.step_x != 0 || press.step_y != 0 || stop { b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(pilot.log))? }
+            if stop { pause.on = true; pause.menu = rk.Menu.new() }
+        }
+        // Escape goes one screen back. In a level it is the pause, and on the title it ends the game.
+        let carded = place == .Play && w.c.life == .Won
+        let back = g.pressed(.Escape) && (carded || place == .Map || place == .Shop || place == .Join || place == .End)
+        let wish: rk.Wish = if back { .Nothing } else { pause.update(mut g, hands, place == .Play && w.c.life != .Won) }
+        let hand = if ready { hands.all } else { rk.Hand {} }
+        w.vw = v.w
+        w.vh = v.h
+
+        match place {
+            .Title => {
+                w.go(dt, rk.Hand {}, rk.Hand {})
+                w.evs.clear()
+                // Another level after a time.
+                if ready && (w.c.life == .Won && w.over > 1.5 || w.t > 40.0 || w.bot.stuck >= 0) { next = .Title; wipe.close() }
+                if age > 0.6 && ready {
+                    let was = menu.at
+                    let chosen = menu.update(g, hand, 4)
+                    let (x, y) = title_place(v)
+                    if menu.tap(g, v, 4, x, y) is .Some(q) { chosen = .Some(q) }
+                    if menu.at != was { menus.push(.Tick) }
+                    if chosen is .Some(q) {
+                        menus.push(.Hook)
+                        if q == 3 { g.quit() } else {
+                            next = if q == 1 { .Join } else if q == 2 { .Shop } else if book.done[0] == 0 { .Play } else { .Map }
+                            if q == 0 { two = false; level = book.at }
+                            wipe.close()
+                        }
+                    }
+                }
+            }
+            .Join => {
+                w.go(dt, rk.Hand {}, rk.Hand {})
+                w.evs.clear()
+                let go = join.update(g, mut hands)
+                if ready && go { menus.push(.Hook); two = true; level = book.at; next = if book.done[0] == 0 { .Play } else { .Map }; wipe.close() } else if ready && (back || hand.b_hit) { next = .Title; wipe.close() }
+            }
+            .Map => {
+                if ready {
+                    if blanket.update(g, book, v, hand, dt, mut menus) is .Some(q) { level = q; next = .Play; wipe.close() } else if back || hand.b_hit && blanket.t > 0.3 { next = .Title; wipe.close() }
+                    if book.at != blanket.at { book.at = blanket.at }
+                } else { blanket.t += dt }
+            }
+            .Shop => {
+                if ready { if shop.update(mut g, mut book, v, hand, dt, mut menus) || back { next = .Title; wipe.close() } } else { shop.t += dt }
+            }
+            .End => {
+                let done = finale.update(v, hand, dt, mut menus)
+                if ready && (done || back) { book.end += 1; book.keep(mut g); next = .Title; wipe.close() }
+            }
+            .Play => {
+                if wish == .Again { next = .Play; wipe.close() } else if wish == .Home { next = .Title; wipe.close() }
+                if !pause.on {
+                    let wing = if what == "two" || pair { rk.Hand { x: cos(age * 1.3), y: sin(age * 1.3), a: std.f32.fract(age * 0.2) > 0.5 } } else { hands.two }
+                    let was = w.c.life
+                    w.go(dt, if !ready { rk.Hand {} } else if w.two { hands.one } else { hands.all }, wing)
+                    w.jolt(mut shake)
+                    hud.update(w, dt)
+                    if w.c.life == .Won && was != .Won { book.note(w, !w.bot.on || pilot.on); book.keep(mut g) }
+                    band.world(mut g, w, 1.0)
+                    w.evs.clear()
+                    if w.c.life == .Won && ready {
+                        let at = hud.menu.at
+                        let chosen = hud.card(g, w, v, hand, dt, mut menus)
+                        if hud.menu.at != at { menus.push(.Tick) }
+                        if long && w.over > 4.0 { chosen = .Some(0) }
+                        if w.over > 2.2 && (back || hand.b_hit) { chosen = .Some(2) }
+                        if chosen is .Some(q) {
+                            menus.push(.Hook)
+                            blanket = Blanket.new(level, 99)
+                            if q == 1 { next = .Play } else if q == 2 { next = .Map } else if level + 1 == LEVELS { next = if long { .Play } else { .End } } else {
+                                // After the last level of a world he sees the blanket with its new patch.
+                                let world_done = level % 4 == 3 && book.done[level] <= 1 && !long
+                                level += 1
+                                next = if world_done { .Map } else { .Play }
+                                if world_done { blanket = Blanket.new(level, level) }
+                            }
+                            wipe.close()
+                        }
+                    }
+                }
+            }
+        }
+
+        // The picture is closed: change the screen.
+        if wipe.update(dt) {
+            place = next
+            pause = rk.Pause.new()
+            seed += 1
+            age = 0.0
+            match place {
+                .Title => {
+                    menu = rk.Menu.new()
+                    // The title shows the levels that he knows, in turn.
+                    let far = book.newest() + 1
+                    w = World.new((w.l.n + 1) % far, seed, v)?
+                    w.bot.on = true
+                    w.bot.all = true
+                    scene.enter(mut g, a, w.l.place)
+                }
+                .Join => { join = rk.Join.new() }
+                .Map => { scene.enter(mut g, a, 1); if !book.open(book.at) { book.at = book.newest() }; if blanket.t > 0.0 || !book.open(blanket.at) { blanket = Blanket.new(book.at, 99) } }
+                .Shop => { shop = Shop.new(); scene.enter(mut g, a, 1) }
+                .End => { scene.enter(mut g, a, 1); finale.enter(mut g, a, book) }
+                .Play => {
+                    book.at = level
+                    w = World.new(level, seed, v)?
+                    w.two = two
+                    w.bot.on = robot
+                    w.bot.all = all || pilot.on
+                    hud = Hud.new()
+                    scene.enter(mut g, a, w.l.place)
+                }
+            }
+        }
+        band.tune(match place { .Title | .Join | .Map | .Shop => "title", .End => "end", .Play => song_of(w.l.place) })
+        band.music(mut g)
+        band.hush(mut g, place == .Play && w.c.life == .Won && w.over < 3.6, dt)
+        band.menu(mut g, mut menus)
+        band.rumble(mut g, w, place == .Play && !pause.on)
+        shake.update(g)
+        if what == "pause" && frames == 200 { pause.on = true }
+
+        // The picture.
+        let still = if pause.on { 0.0 } else { dt }
+        match place {
+            .Title | .Join | .Play => {
+                if what == "plain" { plain_view(mut g, w, v, l) } else { scene.draw(mut g, a, l, keys, w, v, shake, still, book.hat, book.scarf) }
+                if place == .Title { draw_title(mut g, a, l, v, menu, age, book) }
+                if place == .Join { draw_join(mut g, a, l, v, join, hands, book, keys) }
+                if place == .Play {
+                    hud.draw(mut g, a, l, v, w)
+                    if w.c.life == .Won { hud.draw_card(mut g, a, l, v, w, level + 1 == LEVELS) }
+                    if pause.on { paused(mut g, a, l, v, pause) }
+                }
+            }
+            .Map => { room(mut g, a, scene, v, v.h - 80.0, age); blanket.draw(mut g, a, l, v, book, keys) }
+            .Shop => shop.draw(mut g, a, l, scene, v, book, keys)
+            .End => finale.draw(mut g, a, l, scene, v, book, keys)
+        }
+        wipe.draw(mut g, v, b2d.hex(0x5B2A66))
+
+        // Numbers for a test.
+        if what == "speed" || long {
+            let s = g.stats()
+            if frames > 30 { worst = rk.max(worst, s.work); sum += s.work }
+            if s.work > 3.0 && frames > 30 { report.push("frame ${frames} level ${level + 1}: ${s.work} ms, ${s.quads} quads, ${s.draws} draws\n") }
+            let out = w.c.x < w.l.x0 - 10.0 || w.c.x > w.l.x1 + 10.0 || w.c.y < w.l.top - 1500.0 || w.c.y > w.l.deep + 900.0
+            if out && frames % 60 == 0 { report.push("outside in level ${level + 1}: ${w.c.x}\n") }
+            if w.bot.stuck >= 0 && frames % 600 == 0 { report.push("stuck in level ${level + 1} at order ${w.bot.stuck}\n") }
+            if frames == (if what == "speed" { 1800 } else { 18000 }) {
+                report.push("${what} from level ${first + 1} to ${level + 1}: ${frames} frames, work ${sum / (frames - 30).to_f32()} ms, at most ${worst} ms, quads ${s.quads}, draws ${s.draws}\n")
+                b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(report))?
+                g.quit()
+            }
+        }
+    }
+}
+
+/// Keep what he did in a level.
+fn Book.note(mut b: Book, w: World, real: bool) {
+    let n = w.l.n
+    if !real { return }
+    b.done[n] += 1
+    b.found[n] |= w.bell_bits()
+    if w.got > b.beads[n] { b.beads[n] = w.got }
+    if w.has_bow() { b.bows |= 1 << n.to_u32() }
+}
+/// What shakes the picture.
+fn World.jolt(w: World, mut s: rk.Shake) {
+    for e in w.evs {
+        match e.what { .Land => { if e.k > 0.7 { s.add(2.5) } }, .Snap => s.add(5.0), .Bump => s.add(4.0), .Open => s.add(5.0), .Sheep => s.add(3.0), .Splash | .Fall => s.add(4.0), .Flip => s.add(4.0), _ => {} }
+    }
+}
+/// For a test: the end of the level, with some things found.
+fn World.skip_to_end(mut w: World) {
+    w.c.x = w.l.gx - 260.0
+    w.c.y = w.l.gy - 60.0
+    w.cx = w.c.x
+    w.cy = w.c.y
+    w.eye_x = w.c.x
+    w.eye_y = w.c.y
+    w.ground_y = w.l.gy
+    w.bot.i = w.l.orders.len()
+    for i in 0..w.beads.len() { if i % 12 != 5 { w.beads[i].got = true; w.got += 1 } }
+    w.bells[0].got = true
+    w.bells[2].got = true
+}

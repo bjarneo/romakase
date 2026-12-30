@@ -1,0 +1,356 @@
+/// The ten picnics: three in the garden, three at the beach, two in the cabin and two at the party.
+namespace game
+
+const PICNICS: u64 = 10
+
+/// The same food at more than one place.
+fn Level.foods(mut l: Level, kind: u8, at: [(f32, f32)]) { for (x, y) in at { l.food(kind, x, y) } }
+/// A stream from the top to the bottom, or from left to right, with soft curves.
+fn Level.stream(mut l: Level, x: f32, wild: f32, r: f32) {
+    let y: f32 = -60.0
+    while y < l.h + 160.0 { l.puddle(x + sin(y * 0.0052) * wild, y, r + sin(y * 0.013) * 6.0, 74.0); y += 52.0 }
+}
+fn Level.brook(mut l: Level, x: f32, x1: f32, y: f32, wild: f32, r: f32) {
+    let at = x
+    while at < x1 { l.puddle(at, y + sin(at * 0.006) * wild, 78.0, r); at += 52.0 }
+}
+/// The same thing that only stands there.
+fn Level.stand(mut l: Level, art: u8, size: f32, at: [(f32, f32)]) { for (x, y) in at { l.prop(art, x, y, size) } }
+
+fn level(n: u64) -> Level {
+    match n {
+        0 => first_crumbs(n), 1 => the_stream(n), 2 => the_sprinkler(n), 3 => the_waves(n), 4 => the_lady(n)
+        5 => the_box(n), 6 => the_floor(n), 7 => the_puppy(n), 8 => the_lamps(n), _ => the_cake(n)
+    }
+}
+fn blank(n: u64, place: u8, move name: str, w: f32, h: f32, nx: f32, ny: f32, start: u32, par: f32) -> Level {
+    Level { n, place, name, w, h, nx, ny, start, par }
+}
+
+// ---------------------------------------------------------------------------------------------- the garden
+
+/// No danger at all: walk, send, and see how the crowd grows.
+fn first_crumbs(n: u64) -> Level {
+    let l = blank(n, GARDEN, "First crumbs", 1360.0, 960.0, 240.0, 600.0, 8, 90.0)
+    l.cloth(830.0, 430.0, 760.0, 470.0, GINGHAM_BLUE, 0.03)
+    l.foods(CRUMB, [(430.0, 640.0), (540.0, 560.0), (520.0, 740.0)])
+    l.foods(RASPBERRY, [(640.0, 660.0), (590.0, 450.0)])
+    l.foods(GRAPE, [(740.0, 560.0), (850.0, 640.0)])
+    l.foods(STRAWBERRY, [(930.0, 520.0)])
+    l.food(CHERRY, 700.0, 370.0)
+    l.final_(DOUGHNUT, 1030.0, 370.0)
+    l.napkin(1150.0, 640.0, 1240.0, 760.0)
+    l.gold(1150.0, 640.0)
+    l.prop(BOTTLE, 820.0, 290.0, 1.0)
+    l.prop(CUP, 620.0, 280.0, 0.9)
+    l.prop(GLASS, 1200.0, 420.0, 0.95)
+    l.stand(MUSH_RED, 0.8, [(330.0, 300.0), (1010.0, 850.0)])
+    l.stand(PEBBLE, 0.9, [(700.0, 840.0), (180.0, 830.0)])
+    l.sleeper(1010.0, 96.0, 0)
+    l
+}
+/// The first bridge: a stream from one side to the other.
+fn the_stream(n: u64) -> Level {
+    let l = blank(n, GARDEN, "The stream", 1760.0, 1160.0, 230.0, 640.0, 12, 140.0)
+    l.cloth(1330.0, 560.0, 680.0, 560.0, GINGHAM_YELLOW, -0.04)
+    l.stream(870.0, 26.0, 88.0)
+    l.span(735.0, 620.0, 1005.0, 620.0, 60.0)
+    l.foods(CRUMB, [(400.0, 760.0), (470.0, 560.0), (330.0, 460.0), (560.0, 840.0)])
+    l.foods(RASPBERRY, [(520.0, 690.0), (610.0, 480.0)])
+    l.foods(GRAPE, [(420.0, 330.0), (640.0, 930.0)])
+    l.foods(CHERRY, [(600.0, 260.0), (330.0, 950.0)])
+    l.food(STRAWBERRY, 480.0, 180.0)
+    l.foods(GRAPE, [(1090.0, 720.0), (1120.0, 480.0)])
+    l.foods(CHEESE, [(1240.0, 620.0), (1330.0, 760.0)])
+    l.food(BISCUIT, 1400.0, 520.0)
+    l.food(STRAWBERRY, 1180.0, 900.0)
+    l.final_(SANDWICH, 1500.0, 400.0)
+    l.napkin(1610.0, 860.0, 1500.0, 1010.0)
+    l.gold(1610.0, 860.0)
+    l.prop(JAR, 1210.0, 380.0, 0.95)
+    l.prop(BOTTLE, 1640.0, 560.0, 1.05)
+    l.stand(STONE, 0.9, [(200.0, 260.0), (1100.0, 1040.0)])
+    l.stand(MUSH_BROWN, 0.9, [(710.0, 380.0), (180.0, 880.0)])
+    l.stand(MUSH_RED, 1.0, [(1060.0, 230.0)])
+    l.stand(PEBBLE, 0.8, [(620.0, 1050.0), (1460.0, 960.0)])
+    l.sleeper(1420.0, 100.0, 1)
+    l
+}
+/// Water that comes in a rhythm, and syrup.
+fn the_sprinkler(n: u64) -> Level {
+    let l = blank(n, GARDEN, "The sprinkler", 1980.0, 1260.0, 250.0, 660.0, 16, 160.0)
+    l.cloth(1500.0, 620.0, 760.0, 640.0, GINGHAM_BLUE, 0.05)
+    l.sprinkler(880.0, 620.0, 270.0, 3.0, 5.2, 0.0)
+    l.sprinkler(1480.0, 980.0, 190.0, 2.6, 4.6, 2.0)
+    l.syrup(1290.0, 520.0, 120.0, 74.0)
+    l.foods(CRUMB, [(430.0, 560.0), (460.0, 760.0), (340.0, 880.0), (520.0, 400.0)])
+    l.foods(RASPBERRY, [(560.0, 890.0), (400.0, 380.0), (600.0, 520.0)])
+    l.foods(GRAPE, [(720.0, 700.0), (780.0, 480.0), (960.0, 760.0), (300.0, 230.0)])
+    l.foods(STRAWBERRY, [(1000.0, 520.0), (600.0, 1080.0)])
+    l.food(CHEESE, 760.0, 230.0)
+    l.food(BISCUIT, 1180.0, 720.0)
+    l.food(CHERRY, 1420.0, 1080.0)
+    l.food(EGG, 1500.0, 560.0)
+    l.food(BISCUIT, 1620.0, 800.0)
+    l.final_(BURGER, 1680.0, 440.0)
+    l.napkin(1540.0, 960.0, 1720.0, 1080.0)
+    l.gold(1540.0, 960.0)
+    l.prop(BOTTLE, 1360.0, 380.0, 1.05)
+    l.prop(SHAKER, 1780.0, 640.0, 1.0)
+    l.prop(GLASS, 1250.0, 860.0, 1.0)
+    l.stand(STONE, 1.0, [(1080.0, 250.0), (900.0, 1090.0)])
+    l.stand(MUSH_RED, 1.0, [(160.0, 420.0), (1150.0, 1150.0)])
+    l.stand(MUSH_BROWN, 0.8, [(700.0, 1180.0), (240.0, 1080.0)])
+    l.stand(PEBBLE, 0.8, [(620.0, 300.0), (1880.0, 980.0)])
+    l.sleeper(1500.0, 104.0, 2)
+    l
+}
+
+// ---------------------------------------------------------------------------------------------- the beach
+
+/// The sea takes the sand at the right side, and gives it back.
+fn the_waves(n: u64) -> Level {
+    let l = blank(n, BEACH, "The waves", 1980.0, 1240.0, 240.0, 620.0, 20, 150.0)
+    l.sea = true
+    l.cloth(780.0, 420.0, 560.0, 330.0, TOWEL_MINT, 0.08)
+    l.cloth(860.0, 930.0, 520.0, 300.0, TOWEL_BLUE, -0.07)
+    l.wave(1590.0, 370.0, 360.0, 170.0, 3.6, 5.0, 0.0)
+    l.wave(1590.0, 900.0, 360.0, 180.0, 3.6, 5.0, 4.2)
+    l.foods(CRUMB, [(430.0, 700.0), (420.0, 500.0), (540.0, 620.0)])
+    l.foods(MALLOW, [(600.0, 460.0), (700.0, 760.0), (380.0, 880.0)])
+    l.foods(CHERRY, [(820.0, 420.0), (760.0, 950.0), (380.0, 280.0)])
+    l.foods(STRAWBERRY, [(990.0, 640.0), (960.0, 900.0)])
+    l.foods(CHEESE, [(1140.0, 420.0), (620.0, 1090.0)])
+    l.foods(BISCUIT, [(1420.0, 400.0), (1380.0, 860.0)])
+    l.food(EGG, 1130.0, 1080.0)
+    l.final_(CONE, 1640.0, 640.0)
+    l.napkin(1700.0, 980.0, 1240.0, 760.0)
+    l.gold(1700.0, 980.0)
+    l.prop(PARASOL, 640.0, 250.0, 1.1)
+    l.prop(BUCKET, 1060.0, 250.0, 1.0)
+    l.prop(SPADE, 1150.0, 270.0, 0.95)
+    l.prop(TOWER, 1300.0, 640.0, 0.95)
+    l.prop(CREAM, 1040.0, 760.0, 1.0)
+    l.stand(STARFISH, 0.9, [(520.0, 170.0), (1240.0, 1130.0)])
+    l.stand(SHELL, 0.8, [(200.0, 960.0), (1470.0, 620.0)])
+    l.stand(WEED, 1.0, [(1800.0, 640.0), (150.0, 350.0)])
+    l.sleeper(900.0, 100.0, 0)
+    l
+}
+/// A pool, and a ladybird that sits in the only way.
+fn the_lady(n: u64) -> Level {
+    let l = blank(n, BEACH, "The hungry ladybird", 2060.0, 1300.0, 240.0, 700.0, 25, 170.0)
+    l.cloth(620.0, 420.0, 540.0, 320.0, TOWEL_BLUE, 0.06)
+    l.cloth(1640.0, 720.0, 620.0, 480.0, TOWEL_MINT, -0.05)
+    // A wall of sand towers with one door.
+    l.stand(TOWER, 1.0, [(1120.0, 200.0), (1110.0, 470.0), (1125.0, 1000.0), (1110.0, 1250.0)])
+    l.stand(STONE, 1.15, [(1110.0, 80.0), (1130.0, 285.0), (1100.0, 375.0), (1120.0, 770.0), (1105.0, 870.0), (1100.0, 1105.0)])
+    l.bar(0, 1115.0, 20.0, 1115.0, 510.0)
+    l.bar(0, 1115.0, 720.0, 1115.0, 1290.0)
+    l.beetle(1115.0, 615.0)
+    l.puddle(660.0, 960.0, 230.0, 130.0)
+    l.span(660.0, 1125.0, 660.0, 795.0, 60.0)
+    l.tool(SWEET, 820.0, 400.0, TO_LADY, 1040.0, 625.0)
+    l.foods(CRUMB, [(420.0, 640.0), (470.0, 800.0), (340.0, 520.0)])
+    l.foods(MALLOW, [(560.0, 660.0), (520.0, 420.0), (360.0, 900.0)])
+    l.foods(GRAPE, [(700.0, 620.0), (300.0, 330.0), (930.0, 760.0)])
+    l.foods(STRAWBERRY, [(680.0, 300.0), (960.0, 230.0)])
+    l.foods(CHEESE, [(920.0, 1010.0), (480.0, 1190.0)])
+    l.food(BISCUIT, 900.0, 1180.0)
+    l.food(CHERRY, 200.0, 1130.0)
+    l.food(SAUSAGE, 1330.0, 420.0)
+    l.food(PRETZEL, 1500.0, 700.0)
+    l.food(BISCUIT, 1360.0, 940.0)
+    l.food(EGG, 1720.0, 1040.0)
+    l.final_(PIZZA, 1790.0, 640.0)
+    l.napkin(1840.0, 260.0, 1640.0, 330.0)
+    l.gold(1840.0, 260.0)
+    l.prop(PARASOL, 420.0, 230.0, 1.1)
+    l.prop(BALL, 1430.0, 230.0, 1.1)
+    l.prop(BUCKET, 1290.0, 1140.0, 1.0)
+    l.prop(SNAIL_HOUSE, 180.0, 460.0, 1.0)
+    l.stand(STARFISH, 0.9, [(1900.0, 1150.0), (740.0, 160.0)])
+    l.stand(WEED, 1.0, [(420.0, 990.0), (900.0, 880.0)])
+    l.prop(CREAM, 1960.0, 480.0, 1.05)
+    l
+}
+/// The melon stands on a cool box. A fork makes a ramp.
+fn the_box(n: u64) -> Level {
+    let l = blank(n, BEACH, "The cool box", 2160.0, 1360.0, 240.0, 720.0, 30, 190.0)
+    l.sea = true
+    l.cloth(700.0, 520.0, 600.0, 360.0, TOWEL_MINT, -0.06)
+    l.ledge(0, 1420.0, 420.0, 560.0, 330.0)
+    l.wave(1800.0, 960.0, 330.0, 190.0, 3.6, 5.0, 1.0)
+    l.puddle(1080.0, 1080.0, 150.0, 260.0)
+    l.span(895.0, 1080.0, 1265.0, 1080.0, 60.0)
+    l.tool(FORK, 860.0, 760.0, TO_PLACE, 1126.0, 440.0)
+    l.foods(CRUMB, [(430.0, 660.0), (440.0, 840.0), (560.0, 760.0)])
+    l.foods(MALLOW, [(580.0, 560.0), (340.0, 520.0), (400.0, 1000.0)])
+    l.foods(GRAPE, [(760.0, 440.0), (620.0, 920.0), (240.0, 340.0)])
+    l.foods(STRAWBERRY, [(880.0, 560.0), (560.0, 1140.0)])
+    l.foods(CHEESE, [(960.0, 330.0), (760.0, 1220.0)])
+    l.foods(BISCUIT, [(1080.0, 680.0), (600.0, 260.0)])
+    l.food(EGG, 1360.0, 760.0)
+    l.food(DOUGHNUT, 1430.0, 1080.0)
+    l.food(SAUSAGE, 1650.0, 900.0)
+    l.food(PRETZEL, 1330.0, 1240.0)
+    l.final_(MELON, 1460.0, 420.0)
+    l.napkin(1760.0, 1010.0, 1560.0, 1230.0)
+    l.gold(1760.0, 1010.0)
+    l.prop(PARASOL, 480.0, 300.0, 1.15)
+    l.prop(BALL, 1880.0, 520.0, 1.15)
+    l.prop(BUCKET, 1780.0, 260.0, 1.05)
+    l.prop(SPADE, 1680.0, 700.0, 1.0)
+    l.prop(TOWER, 200.0, 1180.0, 1.0)
+    l.stand(SHELL, 0.8, [(960.0, 180.0), (1240.0, 900.0)])
+    l.stand(STARFISH, 0.9, [(180.0, 560.0), (1980.0, 740.0)])
+    l.stand(WEED, 1.0, [(900.0, 1300.0), (1260.0, 1300.0)])
+    l.sleeper(820.0, 104.0, 1)
+    l
+}
+
+// ---------------------------------------------------------------------------------------------- the cabin
+
+/// Boards are gone from the floor. Two bridges, and the crowd gets smaller with each one.
+fn the_floor(n: u64) -> Level {
+    let l = blank(n, CABIN, "The old floor", 2100.0, 1320.0, 230.0, 660.0, 40, 190.0)
+    l.cloth(1640.0, 660.0, 640.0, 560.0, RUG, 0.0)
+    l.gap(800.0, 330.0, 62.0, 340.0)
+    l.gap(800.0, 1230.0, 62.0, 370.0)
+    l.stand(WOOD, 1.0, [(800.0, 800.0)])
+    l.span(700.0, 480.0, 900.0, 480.0, 60.0)
+    l.gap(1220.0, 260.0, 56.0, 270.0)
+    l.gap(1220.0, 1130.0, 56.0, 480.0)
+    l.stand(BOOT, 1.0, [(1220.0, 610.0)])
+    l.span(1125.0, 900.0, 1315.0, 900.0, 60.0)
+    l.foods(CRUMB, [(420.0, 620.0), (420.0, 780.0), (540.0, 520.0)])
+    l.foods(CHERRY, [(560.0, 700.0), (360.0, 400.0), (600.0, 960.0)])
+    l.foods(STRAWBERRY, [(560.0, 330.0), (380.0, 980.0)])
+    l.foods(CHEESE, [(420.0, 200.0), (560.0, 1160.0), (230.0, 1130.0)])
+    l.foods(BISCUIT, [(1000.0, 320.0), (980.0, 700.0)])
+    l.food(EGG, 1040.0, 1080.0)
+    l.food(SAUSAGE, 960.0, 960.0)
+    l.food(PRETZEL, 1040.0, 180.0)
+    l.food(CUPCAKE, 1480.0, 860.0)
+    l.food(LOLLY, 1540.0, 460.0)
+    l.food(BISCUIT, 1420.0, 640.0)
+    l.food(CHEESE, 1420.0, 1120.0)
+    l.final_(WHEEL, 1760.0, 620.0)
+    l.napkin(1900.0, 1080.0, 1740.0, 1180.0)
+    l.gold(1900.0, 1080.0)
+    l.prop(MUG, 1900.0, 380.0, 1.05)
+    l.prop(OIL, 1360.0, 250.0, 1.0)
+    l.prop(BOOK, 1600.0, 240.0, 1.0)
+    l.prop(KETTLE, 200.0, 280.0, 0.95)
+    l.stand(PINE_CONE, 0.9, [(680.0, 1240.0), (1960.0, 860.0), (160.0, 900.0)])
+    l.sleeper(1840.0, 110.0, 2)
+    l
+}
+/// A curious puppy. It sneezes, or it gets a sausage and sleeps.
+fn the_puppy(n: u64) -> Level {
+    let l = blank(n, CABIN, "The curious puppy", 2240.0, 1420.0, 240.0, 860.0, 50, 230.0)
+    l.cloth(1160.0, 760.0, 760.0, 560.0, RUG, 0.0)
+    l.dog(1180.0, 420.0, 300.0)
+    l.ledge(1, 1860.0, 760.0, 420.0, 330.0)
+    l.tool(SAUSAGE, 560.0, 1240.0, TO_PUPPY, 1180.0, 490.0)
+    l.tool(FORK, 1480.0, 1270.0, TO_PLACE, 1636.0, 780.0)
+    l.gap(1480.0, 1130.0, 190.0, 46.0)
+    l.foods(MALLOW, [(420.0, 760.0), (470.0, 960.0), (360.0, 620.0)])
+    l.foods(CHERRY, [(580.0, 840.0), (330.0, 1120.0), (560.0, 600.0)])
+    l.foods(STRAWBERRY, [(700.0, 1000.0), (420.0, 420.0)])
+    l.foods(CHEESE, [(760.0, 1240.0), (240.0, 520.0)])
+    l.foods(BISCUIT, [(800.0, 800.0), (960.0, 1180.0)])
+    l.food(EGG, 1030.0, 560.0)
+    l.food(CHERRY, 1190.0, 560.0)
+    l.food(DOUGHNUT, 1180.0, 720.0)
+    l.food(PRETZEL, 1350.0, 570.0)
+    l.food(SANDWICH, 1180.0, 960.0)
+    l.food(CUPCAKE, 1780.0, 1180.0)
+    l.food(LOLLY, 1980.0, 420.0)
+    l.food(BANANA, 2020.0, 1140.0)
+    l.final_(PANCAKES, 1880.0, 780.0)
+    l.napkin(700.0, 440.0, 560.0, 340.0)
+    l.gold(700.0, 440.0)
+    l.prop(MUG, 200.0, 280.0, 1.05)
+    l.prop(BOOT, 1640.0, 420.0, 1.0)
+    l.prop(OIL, 2080.0, 240.0, 1.05)
+    l.prop(BOOK, 180.0, 1290.0, 1.0)
+    l.prop(KETTLE, 1240.0, 1330.0, 0.95)
+    l.stand(PINE_CONE, 0.9, [(860.0, 1340.0), (2140.0, 620.0), (460.0, 220.0)])
+    l
+}
+
+// ---------------------------------------------------------------------------------------------- the party at night
+
+/// Lemonade everywhere, and a whole basket.
+fn the_lamps(n: u64) -> Level {
+    let l = blank(n, PARTY, "The paper lamps", 2300.0, 1420.0, 240.0, 760.0, 60, 240.0)
+    l.cloth(1020.0, 620.0, 620.0, 480.0, DOTS, 0.05)
+    l.cloth(1900.0, 720.0, 620.0, 600.0, STARS, -0.04)
+    l.puddle(620.0, 300.0, 190.0, 110.0)
+    l.stream(1470.0, 28.0, 80.0)
+    l.span(1340.0, 640.0, 1600.0, 640.0, 76.0)
+    l.stand(GIFT_BLUE, 1.0, [(820.0, 1030.0), (820.0, 1340.0)])
+    l.stand(GIFT_PINK, 1.0, [(830.0, 1150.0)])
+    l.foods(POPCORN, [(420.0, 660.0), (440.0, 860.0), (560.0, 740.0), (360.0, 540.0)])
+    l.foods(CHERRY, [(620.0, 880.0), (360.0, 1040.0), (640.0, 560.0)])
+    l.foods(STRAWBERRY, [(500.0, 1180.0), (300.0, 330.0)])
+    l.foods(CHEESE, [(860.0, 460.0), (660.0, 1240.0)])
+    l.foods(BISCUIT, [(960.0, 620.0), (880.0, 820.0), (980.0, 260.0)])
+    l.food(EGG, 1120.0, 520.0)
+    l.food(CUPCAKE, 1080.0, 760.0)
+    l.food(DOUGHNUT, 1160.0, 1080.0)
+    l.food(LOLLY, 1220.0, 300.0)
+    l.food(SAUSAGE, 1000.0, 1240.0)
+    l.food(SANDWICH, 1760.0, 480.0)
+    l.food(CUPCAKE, 1720.0, 900.0)
+    l.food(DOUGHNUT, 1800.0, 1200.0)
+    l.final_(BASKET, 1980.0, 700.0)
+    l.napkin(2120.0, 1180.0, 1980.0, 1290.0)
+    l.gold(2120.0, 1180.0)
+    l.stand(LIGHT, 0.9, [(740.0, 640.0), (1300.0, 900.0), (2180.0, 900.0), (180.0, 1180.0)])
+    l.stand(HAT, 0.9, [(1240.0, 1260.0), (180.0, 460.0)])
+    l.prop(BOTTLE, 1640.0, 260.0, 1.1)
+    l.prop(CUP, 2160.0, 420.0, 1.0)
+    l.stand(CORK, 1.0, [(560.0, 1010.0), (2040.0, 1060.0)])
+    l.sleeper(1960.0, 108.0, 3)
+    l
+}
+/// All at once: the puppy, the ladybird, a ramp and lemonade. And the whole cake.
+fn the_cake(n: u64) -> Level {
+    let l = blank(n, PARTY, "The whole cake", 2440.0, 1540.0, 250.0, 900.0, 80, 300.0)
+    l.cloth(1220.0, 900.0, 760.0, 620.0, STARS, 0.0)
+    l.dog(900.0, 320.0, 240.0)
+    l.tool(SAUSAGE, 420.0, 1340.0, TO_PUPPY, 900.0, 390.0)
+    l.ledge(2, 2040.0, 420.0, 480.0, 330.0)
+    l.tool(FORK, 1500.0, 1160.0, TO_PLACE, 1786.0, 440.0)
+    l.brook(1650.0, 2640.0, 840.0, 18.0, 82.0)
+    l.span(1980.0, 965.0, 1980.0, 695.0, 60.0)
+    l.stand(GIFT_PINK, 1.0, [(1540.0, 800.0)])
+    l.foods(POPCORN, [(420.0, 820.0), (440.0, 1020.0), (560.0, 900.0), (340.0, 680.0)])
+    l.foods(MALLOW, [(600.0, 1080.0), (560.0, 720.0)])
+    l.foods(STRAWBERRY, [(420.0, 520.0), (640.0, 1240.0), (240.0, 1240.0)])
+    l.foods(BISCUIT, [(760.0, 960.0), (780.0, 760.0)])
+    l.food(EGG, 940.0, 700.0)
+    l.foods(CHERRY, [(820.0, 450.0), (980.0, 450.0)])
+    l.foods(DOUGHNUT, [(960.0, 960.0), (960.0, 1240.0)])
+    l.food(CUPCAKE, 1160.0, 700.0)
+    l.food(LOLLY, 1180.0, 1340.0)
+    l.food(SANDWICH, 1300.0, 1120.0)
+    l.food(SAUSAGE, 1420.0, 480.0)
+    l.food(CUPCAKE, 1980.0, 1240.0)
+    l.food(BURGER, 2200.0, 1160.0)
+    l.food(PRETZEL, 1760.0, 1320.0)
+    l.food(CUPCAKE, 2000.0, 420.0)
+    l.food(BISCUIT, 2160.0, 440.0)
+    l.final_(CAKE, 1260.0, 900.0)
+    l.napkin(1580.0, 260.0, 1460.0, 220.0)
+    l.gold(1580.0, 260.0)
+    l.stand(LIGHT, 0.95, [(760.0, 1380.0), (1560.0, 1000.0), (2320.0, 1340.0), (200.0, 420.0), (1640.0, 560.0)])
+    l.stand(HAT, 0.9, [(1400.0, 1420.0), (2320.0, 640.0)])
+    l.stand(GIFT_BLUE, 1.0, [(200.0, 1440.0), (2300.0, 200.0)])
+    l.prop(BOTTLE, 1000.0, 1430.0, 1.1)
+    l.prop(CUP, 2100.0, 1420.0, 1.0)
+    l.stand(CORK, 1.0, [(620.0, 560.0), (1700.0, 1160.0)])
+    l
+}

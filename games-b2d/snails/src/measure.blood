@@ -1,0 +1,146 @@
+/// Numbers without a picture: how long a garden takes, who wins, and whether something leaves the garden.
+namespace game
+
+/// The computer holds the pad of a person. A skill of 0 plays like a small child.
+fn World.drive(mut w: World, i: u64, skill: f32, dt: f32) -> rk.Hand {
+    let s = w.snails[i]
+    s.skill = skill
+    let h = w.think(i, mut s, dt)
+    w.snails[i] = s
+    h
+}
+/// Things that are at a wrong place now.
+fn World.odd(w: World) -> u32 {
+    let n: u32 = 0
+    for s in w.snails { let x = if w.a.wraps { rk.clamp(s.x, 2.0, FW - 2.0) } else { s.x }; if (s.z <= 0.0 && s.st != .Fly && !(w.a.edge(x, s.y) > -3.0)) || !(s.x > -12.0 && s.x < FW + 12.0) || !(s.v < 2000.0) { n += 1 } }
+    for q in w.things { if q.kind != .Cloud && q.kind != .Engine && q.kind != .Wagon && !(q.x > -20.0 && q.x < FW + 20.0 && q.y > -30.0 && q.y < FH + 30.0) { n += 1 } }
+    let sum: u32 = 0
+    for c in w.count { sum += c }
+    if sum != w.total { n += 1000 }
+    n
+}
+struct Run { time: f32, share: f32, stars: u32, won: bool, done: bool, odd: u32, gain: [u32; 4], best: f32 }
+/// Play one match to its end.
+fn play_out(mode: Mode, set: Setup, garden: u64, seed: u64, skill: f32, limit: f32) -> Run {
+    let m = Match.new(mode, set, garden, Book {}, seed)
+    let odd: u32 = 0
+    let t: f32 = 0.0
+    let dt: f32 = 0.0166667
+    while t < limit && m.phase != .Done {
+        let one = if m.phase == .Go { m.w.drive(0, skill, dt) } else { rk.Hand {} }
+        let two = if m.phase == .Go && set.people == 2 { m.w.drive(1, skill, dt) } else { rk.Hand {} }
+        let _ = m.step(dt, [one, two])
+        t += dt
+        odd += m.w.odd()
+        m.w.stamps.clear()
+        m.w.events.clear()
+    }
+    let best: f32 = 0.0
+    for i in 1..m.w.snails.len() { best = rk.max(best, m.share[i]) }
+    Run { time: m.used, share: if mode == .Solo { m.w.share(1) } else { m.share[0] }, stars: m.solo_stars(), won: m.w.snails.len() > 1 && m.person_won(), done: m.phase == .Done, odd, gain: m.gain, best }
+}
+fn percent(x: f32) -> u32 { (x * 100.0 + 0.5).to_u32() }
+
+fn write_out(out: str) needs { b2d.Host, std.sys.Env } fails { b2d.Error } { b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(out))? }
+
+fn measure() needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let out = "PAINT IT ALL: 5 times each, good player and child\n"
+    for g in 0..8u64 {
+        out.push("${NAMES[g]}: ")
+        for skill in [0.8f32, 0.0] {
+            let (low, high, sum): (f32, f32, f32) = (9999.0, 0.0, 0.0)
+            let (stars, done, odd): (u32, u32, u32) = (0, 0, 0)
+            for i in 0..5u64 {
+                let r = play_out(.Solo, Setup {}, g, 11 + i, skill, 400.0)
+                low = rk.min(low, r.time)
+                high = rk.max(high, r.time)
+                sum += r.time
+                stars += r.stars
+                odd += r.odd
+                if r.done { done += 1 }
+            }
+            out.push("done ${done}/5, ${low.to_u32()} ${(sum / 5.0).to_u32()} ${high.to_u32()} s, stars ${stars}/15, odd ${odd} | ")
+        }
+        out.push("\n")
+        write_out(out)?
+    }
+    out.push("ONE GARDEN: wins of 5, mean share of the player and of the best other\n")
+    for g in 0..8u64 {
+        out.push("${NAMES[g]}: ")
+        for skill in [0.8f32, 0.0] {
+            for speed in 0..3u64 {
+                let (won, odd): (u32, u32) = (0, 0)
+                let (share, best): (f32, f32) = (0.0, 0.0)
+                for i in 0..5u64 {
+                    let r = play_out(.One, Setup { people: 1, teams: false, speed }, g, 31 + i, skill, 100.0)
+                    if r.won { won += 1 }
+                    odd += r.odd
+                    share += r.share / 5.0
+                    best += r.best / 5.0
+                }
+                out.push("${won} (${percent(share)}:${percent(best)}${if odd > 0 { " ODD ${odd}" } else { "" }}) ")
+            }
+            out.push("| ")
+        }
+        out.push("\n")
+        write_out(out)?
+    }
+    out.push("CUPS: wins of 5 and mean points, slow normal fast\n")
+    for skill in [0.8f32, 0.0] {
+        for speed in 0..3u64 {
+            let won: u32 = 0
+            let sum: u32 = 0
+            for c in 0..5u64 {
+                let points: [u32; 4] = [0, 0, 0, 0]
+                for g in 0..8u64 { let r = play_out(.Cup, Setup { people: 1, teams: false, speed }, g, 100 + c * 10 + g, skill, 100.0); for k in 0..4u64 { points[k] += r.gain[k] } }
+                let f = Feast.new(points, false)
+                if f.rank[0] == 0 { won += 1 }
+                sum += points[0]
+            }
+            out.push("${won}/5 (${sum / 5}) ")
+        }
+        out.push("| ")
+    }
+    out.push("\nTEAMS and TWO PEOPLE: wins of 8 gardens, normal\n")
+    for skill in [0.8f32, 0.0] {
+        let (a, b): (u32, u32) = (0, 0)
+        for g in 0..8u64 {
+            if play_out(.One, Setup { people: 1, teams: true, speed: 1 }, g, 71 + g, skill, 100.0).won { a += 1 }
+            if play_out(.One, Setup { people: 2, teams: false, speed: 1 }, g, 81 + g, skill, 100.0).won { b += 1 }
+        }
+        out.push("teams ${a}/8, two ${b}/8 | ")
+    }
+    out.push("\n")
+    write_out(out)?
+}
+/// Five minutes of play in each garden: nothing leaves it.
+fn long_run() needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let out = ""
+    for g in 0..9u64 {
+        let m = Match.new(.Demo, Setup {}, g, Book {}, 500 + g)
+        let (odd, most): (u32, u64) = (0, 0)
+        for _ in 0..18000u32 {
+            let _ = m.step(0.0166667, [rk.Hand {}, rk.Hand {}])
+            odd += m.w.odd()
+            most = std.num.max(most, m.w.things.len())
+            m.w.stamps.clear()
+            m.w.events.clear()
+        }
+        out.push("${NAMES[g]}: 300 s, wrong places ${odd}, most things ${most}, open waves ${m.w.fills.len()}\n")
+        write_out(out)?
+    }
+}
+/// A map of what a lone snail cannot reach.
+fn stuck(garden: u64) needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let out = ""
+    for seed in 0..5u64 {
+        let m = Match.new(.Solo, Setup {}, garden, Book {}, 11 + seed)
+        for _ in 0..24000u32 { let one = m.w.drive(0, 0.8, 0.0166667); let _ = m.step(0.0166667, [one, rk.Hand {}]); m.w.stamps.clear(); m.w.events.clear(); if m.phase == .Done { break } }
+        out.push("seed ${seed}: ${m.used} s, share ${m.w.share(1)}, snail ${m.w.snails[0].x} ${m.w.snails[0].y}\n")
+        if m.phase == .Done { continue }
+        for y in 0..(GH / 3) { for x in 0..(GW / 2) { let i = y * 3 * GW + x * 2; out.push(if m.w.kind[i] == 1 { "#" } else if m.w.kind[i] == 2 { "~" } else if m.w.own[i] == 0 { "." } else { "o" }) }; out.push("\n") }
+        for q in m.w.things { out.push("${q.x.to_i32()},${q.y.to_i32()} n${q.n}  ") }
+        out.push("\n")
+    }
+    write_out(out)?
+}

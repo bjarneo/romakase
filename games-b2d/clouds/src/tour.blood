@@ -1,0 +1,52 @@
+/// A test that presses the buttons of all menus, and writes which screen comes.
+namespace game
+
+/// What it presses: the button, how long it waits after that, and the screen that must be there.
+const STEPS: [(str, f32, str); 31] = [
+    ("", 1.0, "title"), ("down", 0.4, "title"), ("down", 0.4, "title"), ("a", 1.6, "book"), ("right", 0.6, "book"), ("r", 0.7, "book"), ("a", 0.6, "book"), ("b", 1.8, "title"),
+    ("down", 0.4, "title"), ("a", 1.8, "join"), ("b", 1.8, "title"), ("down", 0.4, "title"), ("a", 1.8, "join"), ("a", 1.8, "map"), ("b", 1.8, "title"),
+    ("a", 1.8, "map"), ("right", 0.4, "map"), ("right", 0.4, "map"), ("right", 0.4, "map"), ("down", 0.4, "map"), ("a", 0.9, "map"), ("up", 0.4, "map"), ("left", 0.4, "map"), ("left", 0.4, "map"), ("left", 0.4, "map"), ("a", 2.0, "play"), ("right", 1.0, "play"), ("a", 0.7, "play"), ("b", 1.0, "play"), ("left", 0.6, "play"), ("", 0.4, "play")]
+struct Tour { on: bool, at: u64, wait: f32, text: str, bad: u32, hold: f32 }
+fn Tour.new() -> Tour { Tour { on: false, at: 0, wait: 0.0, text: "", bad: 0, hold: 0.0 } }
+fn name_of(s: Screen) -> str { match s { .Title => "title", .Join => "join", .Map => "map", .Play => "play", .Book => "book", .Ending => "ending" } }
+fn Tour.press(mut t: Tour, now: Screen, dt: f32) -> rk.Hand {
+    if t.at >= STEPS.len() { return rk.Hand {} }
+    let (key, wait, want) = STEPS[t.at]
+    t.wait += dt
+    if t.wait > wait {
+        let ok = name_of(now) == want
+        if !ok { t.bad += 1 }
+        t.text.push("${key} -> ${name_of(now)}${if ok { "" } else { "  WRONG, not ${want}" }}\n")
+        t.at += 1
+        t.wait = 0.0
+        t.hold = 0.0
+        return rk.Hand {}
+    }
+    // It presses in one frame only.
+    if t.hold > 0.0 { return rk.Hand {} }
+    t.hold = 1.0
+    match key {
+        "a" => rk.Hand { a: true }
+        "b" => rk.Hand { b: true }
+        "r" => rk.Hand { r: true }
+        "up" => rk.Hand { y: -1.0 }
+        "down" => rk.Hand { y: 1.0 }
+        "left" => rk.Hand { x: -1.0 }
+        "right" => rk.Hand { x: 1.0 }
+        _ => rk.Hand {}
+    }
+}
+
+/// A test that plays the whole game, from the title to the end, with a book that is empty at the start.
+/// Only the time inside a land goes faster. All else is what a player sees.
+struct Flow { on: bool, text: str, last: str, frame: u32, done: bool, bad: u32 }
+fn Flow.new() -> Flow { Flow { on: false, text: "", last: "", frame: 0, done: false, bad: 0 } }
+/// What a player presses who always goes on.
+fn Flow.press(mut f: Flow) -> rk.Hand { f.frame += 1; if f.frame % 40 == 0 { rk.Hand { a: true } } else { rk.Hand {} } }
+fn Flow.look(mut f: Flow, o: App) {
+    let now = "${name_of(o.screen)}${if o.screen == .Play { " ${o.w.land.name}" } else { "" }}"
+    if now == f.last { return }
+    if f.last != "" || f.text == "" { f.text.push("${o.time.to_i32()} s: ${now}, ${o.book.all()} animals in the book, next land ${o.n + 1}\n") }
+    if f.last.starts_with("ending") { f.done = true; if o.book.all() != 64 || o.screen != .Book { f.bad += 1 } }
+    f.last = now
+}

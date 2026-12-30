@@ -1,0 +1,258 @@
+/// The small ship and its beam. The beam is kind: it leans to what you want, and it holds what it has.
+namespace game
+
+/// How far the beam goes down from the lamp, and how high the ship can fly.
+const LONG: f32 = 350.0
+const SKY: f32 = -930.0
+const MOST: u64 = 6
+
+@derive(Copy)
+struct Ship {
+    x: f32 = 0.0
+    y: f32 = -400.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    tilt: f32 = 0.0
+    tilt_v: f32 = 0.0
+    face: f32 = 1.0
+    /// How bright the beam is, and how far its foot goes to the side.
+    beam: f32 = 0.0
+    lean: f32 = 0.0
+    /// Seconds since the button went up.
+    off: f32 = 1.0
+    /// Seconds: the boost that goes on, the wait for the next one, the spin after a slipper, and the lamp that is out.
+    boost: f32 = 0.0
+    cool: f32 = 0.0
+    hurt: f32 = 0.0
+    dark: f32 = 0.0
+    /// What hangs in the beam, from the top to the bottom.
+    n: u64 = 0
+    held: [u64; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    load: f32 = 0.0
+    s: f32 = 0.0
+    sv: f32 = 0.0
+    blink: f32 = 2.0
+    joy: f32 = 0.0
+    wow: f32 = 0.0
+    age: f32 = 0.0
+}
+
+/// The middle of the beam at this distance under the lamp, and half of its width there.
+fn Ship.axis(s: Ship, d: f32) -> f32 { s.x - s.tilt * 24.0 + (s.lean - s.tilt * 40.0) * rk.clamp(d / LONG, 0.0, 1.2) }
+fn half_wide(d: f32) -> f32 { 34.0 + rk.clamp(d, 0.0, LONG) * 0.2 }
+fn Ship.lamp(s: Ship) -> f32 { s.y + 24.0 }
+fn Ship.covers(s: Ship, x: f32, y: f32, more: f32) -> bool {
+    let d = y - s.lamp()
+    d > -10.0 && d < LONG + more * 0.5 && abs(x - s.axis(d)) < half_wide(d) + more
+}
+fn Farm.in_beam(f: Farm, x: f32, y: f32) -> bool {
+    for i in 0..f.people { let s = f.ships[i]; if s.beam > 0.3 && s.covers(x, y, 24.0) { return true } }
+    false
+}
+
+fn Farm.step_ship(mut f: Farm, mut w: b2d.World, i: u64, h: rk.Hand, dt: f32) needs { b2d.Host } {
+    let s = f.ships[i]
+    s.age += dt
+    s.hurt = rk.max(0.0, s.hurt - dt)
+    s.dark = rk.max(0.0, s.dark - dt)
+    s.boost = rk.max(0.0, s.boost - dt)
+    s.cool = rk.max(0.0, s.cool - dt)
+    s.joy = rk.max(0.0, s.joy - dt)
+    s.wow = rk.max(0.0, s.wow - dt)
+    s.blink -= dt
+    if s.blink < -0.12 { s.blink = f.dice.range(1.0, 4.0) }
+
+    // Fly: soft, but it stops soon enough.
+    let free: f32 = if s.hurt > 0.5 { 0.25 } else { 1.0 }
+    let weight = 1.0 / (1.0 + 0.17 * s.load)
+    let calm: f32 = if s.beam > 0.5 { 0.82 } else { 1.0 }
+    s.vx += h.x * 1650.0 * weight * calm * free * dt
+    s.vy += h.y * 1450.0 * weight * calm * free * dt
+    let drag: f32 = if s.boost > 0.0 { 1.2 } else { 3.7 }
+    s.vx *= std.f32.exp(-drag * dt)
+    s.vy *= std.f32.exp(-drag * dt)
+    if h.b_hit && s.cool <= 0.0 && s.hurt <= 0.4 {
+        let l = len(h.x, h.y)
+        let (dx, dy) = if l > 0.3 { (h.x / l, h.y / l) } else { (s.face, 0.0f32) }
+        s.vx += dx * 760.0 * (0.4 + 0.6 * weight)
+        s.vy += dy * 620.0 * (0.4 + 0.6 * weight)
+        s.boost = 0.24
+        s.cool = 1.0
+        s.sv += 5.0
+        f.burst(B_DOT, 10, s.x - dx * 60.0, s.y - dy * 40.0, 170.0, 0.0, 0.5, 0.7, 0xB8F0FF)
+        f.noise(N_BOOST, s.x, 0.5, f.dice.range(0.92, 1.08))
+    }
+    // The ground and the edges push it back softly.
+    let low = f.land(s.x) - 150.0
+    if s.y > low { s.vy -= (s.y - low) * 38.0 * dt + rk.max(0.0, s.vy) * rk.ease(8.0, dt) }
+    if s.y < SKY { s.vy += (SKY - s.y) * 30.0 * dt }
+    if s.x < 130.0 { s.vx += (130.0 - s.x) * 34.0 * dt }
+    if s.x > f.plan.wide - 130.0 { s.vx -= (s.x - f.plan.wide + 130.0) * 34.0 * dt }
+    s.x += s.vx * dt
+    s.y += s.vy * dt
+    if h.x > 0.3 { s.face = 1.0 }
+    if h.x < -0.3 { s.face = -1.0 }
+    // It leans into the way, as a spring.
+    let lean = rk.clamp(s.vx * 0.00062, -0.34, 0.34)
+    s.tilt_v += ((lean - s.tilt) * 90.0 - s.tilt_v * 9.0) * dt
+    s.tilt += s.tilt_v * dt
+    s.sv += (-s.s * 170.0 - s.sv * 10.0) * dt
+    s.s = rk.clamp(s.s + s.sv * dt, -0.35, 0.35)
+
+    // The beam.
+    let can = s.dark <= 0.0 && s.hurt <= 0.0
+    if h.a && can { if s.off > 0.12 { s.sv += 3.0; f.noise(N_BEAM, s.x, 0.5, 1.0) }; s.off = 0.0 } else { s.off = if can { s.off + dt } else { 9.0 } }
+    // A very short slip of the thumb lets nothing fall.
+    let on = s.off < 0.10
+    s.beam += ((if on { 1.0f32 } else { 0.0 }) - s.beam) * rk.ease(if on { 14.0 } else { 11.0 }, dt)
+    // It leans to what is nearest.
+    let want: f32 = 0.0
+    if on && s.n < MOST {
+        let near: f32 = 125.0
+        for t in f.things {
+            if !catchable(t) { continue }
+            let d = t.y - s.lamp()
+            if d < 40.0 || d > LONG + 30.0 { continue }
+            let far = abs(t.x - s.x)
+            if far < near { near = far; want = rk.clamp((t.x - s.x) * LONG / rk.max(120.0, d), -80.0, 80.0) }
+        }
+    }
+    s.lean += (want - s.lean) * rk.ease(7.0, dt)
+    f.ships[i] = s
+    if on { f.catch_new(mut w, i) } else if s.n > 0 { f.let_go(mut w, i) }
+
+    // Who hangs there, and how heavy it is.
+    let t = f.ships[i]
+    t.load = 0.0
+    for q in 0..t.n { let c = f.things[t.held[q]]; t.load += KIND[c.kind].heavy * (if c.helped { 0.4 } else { 1.0 }) }
+    f.ships[i] = t
+}
+
+/// Whether a beam can take it now.
+fn catchable(t: Thing) -> bool {
+    match t.state {
+        WALK | LAND | REST | PIN => true
+        FALL => t.t > 0.3
+        _ => false
+    }
+}
+
+fn Farm.catch_new(mut f: Farm, mut w: b2d.World, i: u64) needs { b2d.Host } {
+    let s = f.ships[i]
+    let _ = w
+    if s.beam < 0.55 { return }
+    for q in 0..f.things.len() {
+        let t = f.things[q]
+        if s.n >= MOST { break }
+        if !catchable(t) || !s.covers(t.x, t.y, KIND[t.kind].w * 0.28) { continue }
+        t.state = HELD
+        t.t = 0.0
+        t.out = 0.0
+        t.ship = i
+        t.slot = s.n
+        t.helped = false
+        t.mood = 0.0
+        t.wow = 0.9
+        t.sv += 5.0
+        t.phase = f.dice.range(0.0, 6.28)
+        s.held[s.n] = q
+        s.n += 1
+        s.sv -= 1.5
+        s.joy = 0.8
+        f.things[q] = t
+        f.voice(t, 0.75, 1.0)
+        f.noise(N_CATCH, t.x, 0.5, std.f32.pow(1.12246, (s.n - 1).to_f32()))
+    }
+    f.ships[i] = s
+}
+
+/// Everything falls out of the beam, or into the hatch when the ship is above it.
+fn Farm.let_go(mut f: Farm, mut w: b2d.World, i: u64) needs { b2d.Host } {
+    let s = f.ships[i]
+    let over: u64 = NOBODY
+    for m in 0..(if f.against { 2u64 } else { 1 }) {
+        let q = f.mothers[m]
+        if abs(s.x - q.x) < 150.0 && s.y < q.y - 20.0 { over = m }
+    }
+    let n = s.n
+    for q in 0..n {
+        let t = f.things[s.held[q]]
+        t.t = 0.0
+        t.lift = n.to_u32()
+        if over != NOBODY && abs(t.x - f.mothers[over].x) < 230.0 {
+            t.state = SUCK
+            t.ship = over
+            // The lowest one goes first.
+            t.slot = n - 1 - q
+            t.vy = 60.0
+            w.remove(t.body)
+        } else {
+            t.state = FALL
+            t.ship = NOBODY
+            t.wow = 1.0
+            t.from = s.x
+        }
+        f.things[s.held[q]] = t
+    }
+    s.n = 0
+    s.sv += 2.0
+    f.ships[i] = s
+    f.noise(N_DROP, s.x, 0.4, 1.0)
+}
+
+/// One thing slips out of the beam. The others stay.
+fn Farm.slip(mut f: Farm, i: u64, slot: u64) {
+    let s = f.ships[i]
+    for q in slot..s.n - 1 {
+        s.held[q] = s.held[q + 1]
+        f.things[s.held[q]].slot = q
+    }
+    s.n -= 1
+    s.wow = 0.8
+    f.ships[i] = s
+}
+
+/// How a thing hangs in the beam: it rises to its place in the tower, swings after the ship, and turns.
+fn Farm.hang(mut f: Farm, mut w: b2d.World, i: u64, mut t: Thing, dt: f32) needs { b2d.Host } {
+    let k = KIND[t.kind]
+    if t.kind == BULL || t.kind == GOAT { f.fuss(mut t, dt) }
+    let s = f.ships[t.ship]
+    // With two beams on it, a heavy thing gets light.
+    let other = f.ships[1 - t.ship]
+    let both = f.people > 1 && other.beam > 0.5 && other.covers(t.x, t.y, k.w * 0.4 + 20.0)
+    if both && !t.helped && !f.against { t.joy = 1.0; f.burst(B_STAR, 5, t.x, t.y, 260.0, 60.0, 0.7, 0.7, 0xFFFFFF); f.noise(N_CATCH, t.x, 0.6, 1.5) }
+    t.helped = both && !f.against
+    let heavy = if t.helped { k.heavy * 0.38 } else { k.heavy }
+    let top = s.lamp() + 26.0
+    for q in 0..t.slot { top += KIND[f.things[s.held[q]].kind].high }
+    let ty = top + k.high * 0.5
+    // The first one follows the ship, and each other one follows the one above it. So a tower bends like a rope.
+    let d = t.y - s.lamp()
+    let tx = if t.slot == 0 { s.axis(d) } else { rk.mix(f.things[s.held[t.slot - 1]].x, s.axis(d), 0.3) }
+    let rise = 340.0 / std.f32.pow(rk.max(0.6, heavy), 1.1) * rk.min(1.0, 0.25 + t.t * 1.4)
+    let up = s.vy + rk.clamp((ty - t.y) * 4.5, -rise, 240.0)
+    let vy = t.vy + (up - t.vy) * rk.ease(8.0, dt) - PULL * dt
+    let hard = rk.max(15.0, 31.0 - 3.0 * t.slot.to_f32())
+    let soft = 2.0 * 0.21 * std.f32.sqrt(hard)
+    let vx = t.vx + ((tx - t.x) * hard - (t.vx - s.vx * 0.6) * soft) * dt
+    w.set_speed(t.body, vx, vy)
+    // It leans with the swing. Alone in the beam, it also rolls slowly.
+    let roll = if s.n == 1 { 0.34 * sin(t.t * 1.5 + t.phase) } else { 0.10 * sin(t.t * 2.3 + t.phase) }
+    let want = rk.turn_to(t.a, rk.clamp((tx - t.x) * 0.013, -0.9, 0.9) + roll) * 6.0
+    let spin = w.spin(t.body)
+    w.set_spin(t.body, spin + (want - spin) * rk.ease(4.5, dt))
+    if k.beast { t.step += dt * (if t.t < 1.6 { 15.0 } else { 5.0 }); if t.t > 1.5 && t.blink > 0.0 { t.joy = 0.2 } }
+    // It slips out only when it is far outside for a moment.
+    if s.covers(t.x, t.y, 64.0 + k.w * 0.3) { t.out = rk.max(0.0, t.out - dt * 2.0) } else { t.out += dt }
+    if t.out > 0.4 {
+        let (who, slot) = (t.ship, t.slot)
+        t.state = FALL
+        t.t = 0.0
+        t.lift = 1
+        t.ship = NOBODY
+        t.wow = 1.0
+        f.slip(who, slot)
+        f.noise(N_DROP, t.x, 0.5, 0.8)
+    }
+    let _ = i
+}

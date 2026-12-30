@@ -15,7 +15,12 @@ case "${1:-}" in
     ;;
   off)
     rm -f "$CONF"
-    power_save=on
+    # Keep power saving off when a device drop-in (e.g. H700) disables it.
+    if NetworkManager --print-config 2>/dev/null | grep -Eq '^[[:space:]]*wifi\.powersave[[:space:]]*=[[:space:]]*2([[:space:]]|$)'; then
+      power_save=off
+    else
+      power_save=on
+    fi
     ;;
   *)
     echo "Usage: romakase-nosleep on|off" >&2

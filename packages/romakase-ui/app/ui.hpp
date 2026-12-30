@@ -46,6 +46,9 @@ inline constexpr int kMoreMinutes = 30;  // the play time that the PIN adds
 std::string local_day();                 // the date in the time zone of the device, as 2026-12-24
 std::string count_minutes(int minutes);
 std::string format_clock_time(const std::tm& tm, bool use_12h);
+std::string format_timezone_label(const std::string& zone_id);
+std::string format_utc_offset(int offset_seconds);
+std::optional<int> timezone_utc_offset(const std::string& zoneinfo_dir, const std::string& zone_id, std::time_t now);
 
 class RomakaseUi {
 public:
@@ -84,6 +87,7 @@ public:
     bool is_screensaver_active() const { return screensaver_dim_ > 0.01f; }
     bool is_music_enabled() const { return music_enabled_; }
     bool is_clock_12h() const { return clock_12h_; }
+    const std::string& timezone() const { return timezone_; }
     const Scheme& active_scheme() const { return scheme(); }
     const std::string& profile() const { return profile_; }
     void open_menu_for_screenshot() { open_menu(); }
@@ -95,7 +99,7 @@ public:
 
 private:
     enum class MenuScope { Global, System, Game };
-    enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, PadQr, Access, Profiles, Kids, KidsGames, Pin, Update, Developer };
+    enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, PadQr, Access, Profiles, Kids, KidsGames, Pin, Update, Developer, Timezone };
     enum class OskPurpose { Wifi, CurrentPassword, NewPassword, ProfileName };
     enum class AccessRow { Password, Ssh, WebDrop };
     enum class KidsRow { Mode, Games, Time, Pin };
@@ -125,6 +129,7 @@ private:
         Kids,
         Update,
         Developer,
+        Timezone,
         Rescan,
         Reboot,
         Poweroff,
@@ -243,6 +248,11 @@ private:
     bool handle_typed(char c, double now_sec, LaunchRequest* out_launch);
     void handle_access_action(Action act);
     void handle_developer_action(Action act);
+    bool apply_timezone(const std::string& id);
+    void load_timezones();
+    void open_timezone();
+    void select_timezone(const std::string& id, double now_sec);
+    void handle_timezone_action(Action act, double now_sec);
     void leave_page();
 
     void open_kids();
@@ -323,6 +333,7 @@ private:
     void render_bt_page(const MenuGeom& g);
     void render_access_page(const MenuGeom& g);
     void render_developer_page(const MenuGeom& g);
+    void render_timezone_page(const MenuGeom& g);
     void render_kids_page(const MenuGeom& g);
     void render_kids_games_page(const MenuGeom& g);
     void render_pin_overlay();
@@ -352,6 +363,7 @@ private:
     int scheme_idx_ = 0;
     bool music_enabled_ = true;
     bool clock_12h_ = false;
+    std::string timezone_ = "UTC";
     ViewMode view_ = ViewMode::System;
 
     bool favorites_only_ = false;
@@ -412,6 +424,21 @@ private:
     std::string previous_version_; // empty when there is no previous system
     double last_update_poll_ = -100.0;
     int update_cursor_ = 0;
+
+    struct TimezoneEntry {
+        std::string id;
+        std::string label;
+        mutable std::string offset; // cached UTC offset for tz_offset_time_
+    };
+    struct TimezoneRegion {
+        std::string name;
+        std::vector<TimezoneEntry> zones;
+    };
+    std::vector<TimezoneRegion> tz_regions_;
+    int tz_region_ = -1; // -1 shows regions, >= 0 shows cities of tz_regions_[tz_region_]
+    int tz_region_cursor_ = 0;
+    int tz_city_cursor_ = 0;
+    std::time_t tz_offset_time_ = 0;
 
     std::string profile_ = kMainProfile;
     std::vector<Profile> profiles_;

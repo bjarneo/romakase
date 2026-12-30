@@ -1,0 +1,46 @@
+/// What stays between two games: which animals are in the picture book, and the golden flowers.
+namespace game
+
+struct Book {
+    /// One bit for each animal of a land.
+    found: [u32; 8]
+    gold: [bool; 8]
+    /// The first flower on the moon has opened.
+    ended: bool
+    /// The first land has taught how to play.
+    taught: bool
+}
+fn Book.new() -> Book { Book { found: [0, 0, 0, 0, 0, 0, 0, 0], gold: [false, false, false, false, false, false, false, false], ended: false, taught: false } }
+fn Book.write(b: Book) -> str {
+    let s = "clouds 1\n"
+    for i in 0..LANDS { s.push("${b.found[i]} ${if b.gold[i] { "1" } else { "0" }}\n") }
+    s.push("${if b.ended { "1" } else { "0" }} ${if b.taught { "1" } else { "0" }}\n")
+    s
+}
+fn Book.read(s: str) -> Book {
+    let b = Book.new()
+    let n: u64 = 0
+    for line in s.lines() {
+        let f = line.split(" ")
+        if f.len() < 2 { continue }
+        if n > 0 && n <= LANDS { b.found[n - 1] = whole(f[0]).to_u32() & 255; b.gold[n - 1] = f[1] == "1" }
+        if n == LANDS + 1 { b.ended = f[0] == "1"; b.taught = f[1] == "1" }
+        n += 1
+    }
+    b
+}
+fn Book.count(b: Book, land: u64) -> u32 { let n: u32 = 0; for k in 0..8u32 { if (b.found[land] >> k) & 1 == 1 { n += 1 } }; n }
+fn Book.all(b: Book) -> u32 { let n: u32 = 0; for i in 0..LANDS { n += b.count(i) }; n }
+/// The next land opens when half of the animals of the land before it are glad.
+fn Book.open(b: Book, land: u64) -> bool { land == 0 || b.count(land) > 0 || b.count(land - 1) >= 4 }
+/// Write down what is new. Returns true when something is.
+fn Book.note(mut b: Book, w: World) -> bool {
+    let n = w.land.n
+    let fresh = false
+    for k in 0..w.wishes.len() {
+        let bit = 1u32 << k.to_u32()
+        if w.wishes[k].done < NEVER && b.found[n] & bit == 0 { b.found[n] = b.found[n] | bit; fresh = true }
+    }
+    if w.gold < NEVER && !b.gold[n] { b.gold[n] = true; fresh = true }
+    fresh
+}

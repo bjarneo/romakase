@@ -1,0 +1,38 @@
+/// What the game keeps: the stars of each room, the best times, and the sock that the child plays with.
+namespace game
+
+struct Save { got: [u32; 24], best: [f32; 24], who: u64, ended: bool, keeps: bool }
+fn Save.new(keeps: bool) -> Save { Save { got: [0u32; 24], best: [0.0f32; 24], who: 0, ended: false, keeps } }
+fn Save.read(g: b2d.Game, keeps: bool) -> Save needs { b2d.Host } {
+    let s = Save.new(keeps)
+    if !keeps { return s }
+    let found = g.load("save") catch { _ => .None }
+    let .Some(text) = found else { return s }
+    for line in text.lines() {
+        let f = line.split(" ")
+        match f[0] {
+            "room" => { let i = word(line, 1, 99).to_u64(); if i < LEVELS && f.len() > 3 { s.got[i] = whole(f[2]) & 7; s.best[i] = number(f[3]) } }
+            "sock" => { let i = word(line, 1, 0).to_u64(); if i < SOCKS { s.who = i } }
+            "end" => { s.ended = true }
+            _ => {}
+        }
+    }
+    s
+}
+fn Save.write(s: Save, mut g: b2d.Game) needs { b2d.Host } {
+    if !s.keeps { return }
+    let text = "sock ${s.who}\n"
+    for i in 0..LEVELS { if s.got[i] > 0 { text.push("room ${i} ${s.got[i]} ${s.best[i]}\n") } }
+    if s.ended { text.push("end 1\n") }
+    g.save("save", text) catch { _ => {} }
+}
+/// A room is open when the child has finished all but two of the rooms before it, so one hard room never stops the game.
+fn Save.open(s: Save, i: u64) -> bool {
+    let left: u32 = 0
+    for k in 0..i { if s.got[k] == 0 { left += 1 } }
+    left < 2
+}
+fn Save.next(s: Save) -> u64 { for i in 0..LEVELS { if s.got[i] == 0 { return i } }; 0 }
+fn Save.found(s: Save, who: u64) -> bool { who == 0 || (who <= LEVELS && s.got[who - 1] > 0) }
+fn Save.stars(s: Save) -> u32 { let n: u32 = 0; for q in s.got { n += (q & 1) + (q >> 1 & 1) + (q >> 2 & 1) }; n }
+fn Save.pairs(s: Save) -> u32 { let n: u32 = 0; for q in s.got { if q > 0 { n += 1 } }; n }

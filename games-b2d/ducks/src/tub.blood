@@ -1,0 +1,52 @@
+/// The form of the water in a bath: how far each point is from its edge.
+namespace game
+
+const BOX: u32 = 0
+const OVAL: u32 = 1
+const NUT: u32 = 2
+
+/// `hx` and `hy` are half of its size. `r` is how round its corners are.
+@derive(Copy)
+struct Tub { form: u32 = 0, hx: f32 = 700.0, hy: f32 = 520.0, r: f32 = 240.0 }
+
+/// How far a point is from the edge: below 0 is outside of the water.
+fn Tub.depth(t: Tub, x: f32, y: f32) -> f32 {
+    match t.form {
+        1 => {
+            let k = hyp(x / t.hx, y / t.hy)
+            if k < 0.02 { return rk.min(t.hx, t.hy) }
+            let slope = hyp(x / (t.hx * t.hx), y / (t.hy * t.hy)) / k
+            (1.0 - k) / slope
+        }
+        2 => {
+            // Two round pools with a wide neck between them.
+            let far = t.hx - t.hy
+            let a = t.hy - hyp(abs(x) - far, y)
+            let b = t.hy * t.r - abs(y)
+            if abs(x) > far { return a }
+            let h = rk.clamp(0.5 + 0.5 * (a - b) / 130.0, 0.0, 1.0)
+            rk.mix(b, a, h) + 130.0 * h * (1.0 - h)
+        }
+        _ => {
+            let (qx, qy) = (abs(x) - t.hx + t.r, abs(y) - t.hy + t.r)
+            t.r - hyp(rk.max(qx, 0.0), rk.max(qy, 0.0)) - rk.min(rk.max(qx, qy), 0.0)
+        }
+    }
+}
+/// The direction to deeper water.
+fn Tub.inward(t: Tub, x: f32, y: f32) -> (f32, f32) {
+    let dx = t.depth(x + 2.0, y) - t.depth(x - 2.0, y)
+    let dy = t.depth(x, y + 2.0) - t.depth(x, y - 2.0)
+    let l = rk.max(0.0001, hyp(dx, dy))
+    (dx / l, dy / l)
+}
+/// The point on the edge that one sees from the middle in this direction.
+fn Tub.edge(t: Tub, a: f32) -> (f32, f32) {
+    let (c, s) = (cos(a), sin(a))
+    let (lo, hi): (f32, f32) = (0.0, t.hx + t.hy)
+    for _ in 0..22u32 {
+        let m = (lo + hi) * 0.5
+        if t.depth(c * m, s * m) > 0.0 { lo = m } else { hi = m }
+    }
+    (c * lo, s * lo)
+}

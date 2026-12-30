@@ -1,0 +1,387 @@
+/// All that happens in a level.
+namespace game
+
+/// What happened in this step, for the sounds and the shaking of the picture.
+@derive(Copy, Eq)
+enum Did { Jump, Land, Step, Tick, Throw, Hook, Tight, Twang, Wind, Home, Snap, Whoosh, Weave, Done, Bump, Sheep, Crab, Snip, Moth, Shoo, Squeak, Gift, Bell, Bead, Star, Open, Fall, Splash, Bird, Win, Flip, Roll, Dive, No }
+@derive(Copy)
+struct Ev { what: Did, x: f32, y: f32, k: f32 }
+
+/// Small things that only the picture shows. `kind`: 0 fluff, 1 spark, 2 a bit of thread, 3 ring, 4 heart, 5 Z of a sleeper, 6 note, 7 stitch.
+@derive(Copy)
+struct Bit { kind: u32, x: f32, y: f32, vx: f32, vy: f32, pull: f32, left: f32, life: f32, size: f32, turn: f32, spin: f32, color: b2d.Color }
+
+@derive(Copy)
+struct Bell { x: f32, y: f32, got: bool, t: f32, ring: Spring }
+@derive(Copy)
+struct Bead { x: f32, y: f32, got: bool, t: f32 }
+@derive(Copy)
+struct Sheep { x: f32, y: f32, hx: f32, hy: f32, land: i32, squash: Spring, awake: f32, seed: f32 }
+/// `state`: 0 walks, 1 lifts its scissors, 2 lies on its back.
+@derive(Copy)
+struct Crab { x: f32, y: f32, a: f32, b: f32, face: f32, state: u32, t: f32, step: f32, pin: i32, squash: Spring, land: i32 }
+/// `state`: 0 flies around its place, 1 flies to a thread, 2 eats, 3 is afraid.
+@derive(Copy)
+struct Moth { x: f32, y: f32, hx: f32, hy: f32, vx: f32, vy: f32, state: u32, t: f32, span: i32, k: f32, seed: f32 }
+/// `state`: 0 runs, 1 is in the thread, 2 runs away, 3 is gone.
+@derive(Copy)
+struct Mouse { x: f32, y: f32, a: f32, b: f32, face: f32, state: u32, t: f32, step: f32, pin: i32, gift: i32, size: f32, wait: f32 }
+/// The robin that helps. `carry` is how it holds the kitten: 0 not at all, 1 back to a safe place, 2 by the second player.
+@derive(Copy)
+struct Bird { x: f32 = 0.0, y: f32 = 0.0, vx: f32 = 0.0, vy: f32 = 0.0, face: f32 = 1.0, t: f32 = 0.0, carry: u32 = 0, tired: f32 = 0.0, flap: f32 = 0.0, person: bool = false, sing: f32 = 0.0, wait: f32 = 0.0 }
+@derive(Copy)
+struct Pom { on: bool, x: f32, y: f32, turn: f32, r: f32, got: bool, sleeps: bool }
+
+struct World {
+    l: Level
+    lands: Vec<Land>
+    pins: Vec<Pin>
+    c: Cat
+    y: Yarn
+    bird: Bird
+    bells: Vec<Bell>
+    beads: Vec<Bead>
+    sheep: Vec<Sheep>
+    crabs: Vec<Crab>
+    moths: Vec<Moth>
+    mice: Vec<Mouse>
+    pom: Pom
+    bits: Vec<Bit>
+    evs: Vec<Ev>
+    often: f32
+    /// The time in the level, the time since the end, and how often it fell.
+    t: f32
+    over: f32
+    falls: u32
+    got: u32
+    stars_on: u32
+    safe_at: u32
+    /// The way back: from where, and how far.
+    bx: f32
+    by: f32
+    bk: f32
+    /// The camera and the size of the picture.
+    cx: f32
+    cy: f32
+    vw: f32
+    vh: f32
+    look: f32
+    ground_y: f32
+    /// The eye, how far the real picture is away from it, and where it looks: see camera.blood.
+    eye_x: f32
+    eye_y: f32
+    pan_x: f32 = 0.0
+    pan_y: f32 = 0.0
+    pan_vx: f32 = 0.0
+    pan_vy: f32 = 0.0
+    lead: f32 = 0.0
+    dice: b2d.Random
+    bot: Bot
+    /// The second player is there.
+    two: bool
+}
+
+fn World.new(n: u64, seed: u64, v: rk.View) -> World needs { b2d.Host } fails { b2d.Error } {
+    let l = Level.read(n)?
+    let w = World {
+        lands: l.lands.clone(), pins: l.pins.clone(), c: Cat { x: l.sx, y: l.sy, sx: l.sx, sy: l.sy, face: 1.0 }, y: Yarn {}, bird: Bird { x: l.sx - 120.0, y: l.sy - 190.0 }
+        bells: [], beads: [], sheep: [], crabs: [], moths: [], mice: []
+        pom: Pom { on: l.roll != 0.0, x: l.roll, y: 0.0, turn: 0.0, r: 150.0, got: false, sleeps: true }
+        bits: [], evs: [], often: 0.0, t: 0.0, over: 0.0, falls: 0, got: 0, stars_on: 0, safe_at: 0, bx: 0.0, by: 0.0, bk: 0.0
+        cx: l.sx, cy: l.sy - 100.0, vw: v.w, vh: v.h, look: 0.0, ground_y: l.sy, eye_x: l.sx, eye_y: l.sy - 100.0, dice: b2d.Random.new(seed + 77), bot: Bot.new(seed), two: false, l: move l
+    }
+    for (x, y) in w.l.bells { w.bells.push(Bell { x, y, got: false, t: x * 0.01, ring: Spring {} }) }
+    for (x, y) in w.l.beads { w.beads.push(Bead { x, y, got: false, t: x * 0.006 }) }
+    for (x, y, land) in w.l.sheep { w.sheep.push(Sheep { x, y, hx: x, hy: y, land, squash: Spring { x: 1.0 }, awake: 0.0, seed: x * 0.37 }) }
+    for (x, y, a, b, land) in w.l.crabs {
+        let who: i32 = w.crabs.len().to_i32()
+        w.crabs.push(Crab { x, y, a, b, face: -1.0, state: 0, t: 0.0, step: 0.0, pin: w.pins.len().to_i32(), squash: Spring { x: 1.0 }, land })
+        w.pins.push(Pin { kind: .Crab, x, y: y - 26.0, who })
+    }
+    for (x, y) in w.l.moths { w.moths.push(Moth { x, y, hx: x, hy: y, vx: 0.0, vy: 0.0, state: 0, t: 0.0, span: -1, k: 0.5, seed: x * 0.71 }) }
+    for (x, y, a, b, gift, size) in w.l.mice {
+        let who: i32 = w.mice.len().to_i32()
+        w.mice.push(Mouse { x, y, a, b, face: 1.0, state: 0, t: 0.0, step: 0.0, pin: w.pins.len().to_i32(), gift, size: rk.max(1.0, size), wait: 0.0 })
+        w.pins.push(Pin { kind: .Mouse, x, y: y - 20.0, who })
+    }
+    w.move_lands(0.0)
+    let (hx, hy) = w.ball_home()
+    w.y.x = hx
+    w.y.y = hy
+    w.film(9.0)
+    w
+}
+
+fn World.say(mut w: World, what: Did, x: f32, y: f32, k: f32) { if w.evs.len() < 60 { w.evs.push(Ev { what, x, y, k }) } }
+fn World.say_often(mut w: World, what: Did, x: f32, y: f32, every: f32) { if w.often <= 0.0 { w.often = every; w.say(what, x, y, 1.0) } }
+fn World.thread_color(w: World) -> b2d.Color { col(0xF0407A) }
+
+fn World.bit(mut w: World, b: Bit) { if w.bits.len() < 260 { w.bits.push(b) } }
+/// A small flock of wool that flies away.
+fn World.fluff(mut w: World, x: f32, y: f32, speed: f32, color: b2d.Color) {
+    let a = w.dice.range(0.0, 6.283)
+    let v = w.dice.range(0.3, 1.0) * speed
+    let (spin, size, long) = (w.dice.range(-5.0, 5.0), w.dice.range(0.5, 1.15), w.dice.range(0.5, 1.0))
+    w.bit(Bit { kind: 0, x, y, vx: cos(a) * v, vy: sin(a) * v - speed * 0.3, pull: 190.0, left: long, life: long, size, turn: a, spin, color })
+}
+fn World.dust(mut w: World, x: f32, y: f32, n: u32) { for _ in 0..n { w.fluff(x, y - 4.0, 95.0, col(0xFFF6E6)) } }
+fn World.spark(mut w: World, x: f32, y: f32, speed: f32, color: b2d.Color) {
+    let a = w.dice.range(0.0, 6.283)
+    let v = w.dice.range(0.4, 1.0) * speed
+    let (size, long) = (w.dice.range(0.5, 1.1), w.dice.range(0.35, 0.8))
+    w.bit(Bit { kind: 1, x, y, vx: cos(a) * v, vy: sin(a) * v, pull: 120.0, left: long, life: long, size, turn: a, spin: 3.0, color })
+}
+
+/// Lands that move.
+fn World.move_lands(mut w: World, dt: f32) {
+    let (on, at) = (w.c.on, w.c.at)
+    for i in 0..w.lands.len() {
+        if !w.lands[i].dyn() { continue }
+        let (ox, oy) = (w.lands[i].ox, w.lands[i].oy)
+        let mine = on == .Land && at == i.to_i32() && w.c.life == .Play
+        let (gx, gy, secs, phase) = (w.lands[i].gx, w.lands[i].gy, w.lands[i].secs, w.lands[i].phase)
+        w.lands[i].idle += dt
+        match w.lands[i].how {
+            .Loop => {
+                let k = 0.5 - 0.5 * cos((w.t / secs + phase) * 6.2831853)
+                w.lands[i].k = k
+                w.lands[i].ox = gx * k
+                w.lands[i].oy = gy * k
+            }
+            .Pull => {
+                let e = rk.smooth(w.lands[i].k)
+                w.lands[i].ox += (gx * e - w.lands[i].ox) * rk.ease(14.0, dt)
+                w.lands[i].oy += (gy * e - w.lands[i].oy) * rk.ease(14.0, dt)
+            }
+            .Loom => {
+                // Without the kitten, the cloth comes loose again.
+                if !mine && w.lands[i].idle > 2.6 { w.lands[i].k = rk.max(0.0, w.lands[i].k - dt / 3.0) }
+                if mine { w.lands[i].idle = 0.0 }
+                w.lands[i].oy += (gy * w.lands[i].k - w.lands[i].oy) * rk.ease(16.0, dt)
+            }
+            .Trip => {
+                let k = w.lands[i].k
+                // The whale goes on while he sits on it. Without him it swims to the place where he can get on again.
+                if mine { k = rk.min(1.0, k + dt / secs); w.lands[i].idle = 0.0 } else if w.lands[i].idle > 0.5 {
+                    let wide = w.lands[i].n.to_f32() * COL
+                    let to = rk.clamp((w.c.x - wide * 0.5 - w.lands[i].x) / gx, 0.0, 1.0)
+                    if w.c.life != .Play { to = k }
+                    for q in 0..phase.to_u32() { let at = (q.to_f32() + 0.72) / phase; if abs(to - at) * phase < 0.25 { to = at + 0.25 / phase } }
+                    k = near_to(k, to, dt * (if abs(to - k) > 0.07 && to < k { 5.0 } else { 1.15 }) / secs)
+                }
+                w.lands[i].k = k
+                w.lands[i].ox = gx * k
+                w.lands[i].oy = gy * dive(k, phase)
+            }
+            .Sink => {
+                let down = rk.clamp(w.lands[i].k + (if mine { dt / secs } else { -dt / 1.6 }), 0.0, 1.0)
+                w.lands[i].k = down
+                w.lands[i].oy = gy * down * down
+            }
+            .Still => {}
+        }
+        w.lands[i].sink.go(if mine { 6.0 } else { 0.0 }, 150.0, 9.0, dt)
+        w.lands[i].dx = w.lands[i].ox - ox
+        w.lands[i].dy = w.lands[i].oy - oy
+    }
+    for i in 0..w.pins.len() {
+        let p = w.pins[i]
+        if p.land >= 0 && p.kind != .Mouse && p.kind != .Crab { let l = w.lands[p.land.to_u64()]; p.x = p.hx + l.ox; p.y = p.hy + l.oy + l.sink.x }
+        p.hit.go(0.0, 300.0, 11.0, dt)
+        p.glow += ((if w.y.aim == i.to_i32() { 1.0 } else { 0.0f32 }) - p.glow) * rk.ease(16.0, dt)
+        if p.lit > 0.0 { p.lit = rk.min(1.0, p.lit + dt * 2.0) }
+        w.pins[i] = p
+    }
+}
+/// How deep the whale is: it goes under `n` times on its way.
+fn dive(k: f32, n: f32) -> f32 {
+    let deep: f32 = 0.0
+    for i in 0..n.to_u32() {
+        let at = (i.to_f32() + 0.72) / n
+        let d = abs(k - at) * n
+        if d < 0.24 { deep = rk.max(deep, rk.smooth((0.24 - d) / 0.09)) }
+    }
+    deep
+}
+
+/// Whether nothing is near that could push it.
+fn World.calm(w: World, x: f32, y: f32) -> bool {
+    for q in w.crabs { if abs(q.y - y) < 90.0 && x > q.a - 60.0 && x < q.b + 60.0 { return false } }
+    true
+}
+
+/// A star starts to shine.
+fn World.light(mut w: World, i: u64) {
+    if w.pins[i].lit > 0.0 { return }
+    w.pins[i].lit = 0.01
+    w.stars_on += 1
+    let (x, y) = (w.pins[i].x, w.pins[i].y)
+    w.say(.Star, x, y, w.stars_on.to_f32())
+    for _ in 0..12u32 { w.spark(x, y + 20.0, 330.0, col(0xFFE27A)) }
+}
+
+/// The kitten falls out of the world, or the pompom rolls over it. The robin brings it back.
+fn World.lose(mut w: World, what: Did) {
+    if w.c.life != .Play { return }
+    w.c.life = .Down
+    w.falls += 1
+    w.over = 0.0
+    w.say(what, w.c.x, w.c.y, 1.0)
+    if w.y.ball != .Home { w.wind() }
+    w.c.hang = false
+    w.c.on = .Air
+    w.c.at = -1
+}
+fn World.step_lost(mut w: World, dt: f32) {
+    w.over += dt
+    if w.c.life == .Down {
+        w.c.vy = rk.min(700.0, w.c.vy + 900.0 * dt)
+        w.c.vx *= std.f32.exp(-3.0 * dt)
+        w.c.y += w.c.vy * dt * (if w.l.sea != 0.0 { 0.25 } else { 1.0 })
+        w.c.step += dt * 9.0
+        if w.over > 0.34 { w.c.life = .Carried; w.bx = w.c.x; w.by = w.c.y; w.bk = 0.0; w.bird.carry = 1; w.say(.Bird, w.c.x, w.c.y, 1.0) }
+        return
+    }
+    // The robin carries it.
+    let far = hyp(w.c.sx - w.bx, w.c.sy - w.by)
+    w.bk = rk.min(1.0, w.bk + dt / rk.clamp(0.55 + far / 1500.0, 0.8, 1.5))
+    let e = rk.smooth(w.bk)
+    let (x, y) = (rk.mix(w.bx, w.c.sx, e), rk.mix(w.by, w.c.sy - 8.0, e) - 150.0 * 4.0 * e * (1.0 - e))
+    if abs(w.c.sx - w.bx) > 30.0 { w.c.face = sign(w.c.sx - w.bx) }
+    w.c.vx = (x - w.c.x) / rk.max(0.001, dt)
+    w.c.x = x
+    w.c.y = y
+    w.c.vy = 0.0
+    if w.bk >= 1.0 {
+        w.c.life = .Play
+        w.c.vx = 0.0
+        w.c.vy = 40.0
+        w.c.safe = 1.2
+        // He looks to where he fell, and so does the camera.
+        if abs(w.c.sx - w.bx) > 30.0 { w.c.face = sign(w.bx - w.c.sx) }
+        w.bird.carry = 0
+        w.bird.vy = -260.0
+        w.over = 0.0
+        if w.pom.on { w.pom.x = rk.max(w.l.roll, w.c.sx - 780.0); w.pom.got = false }
+    }
+}
+
+/// One small step of everything that he can feel.
+fn World.step(mut w: World, k: rk.Hand, dt: f32) {
+    w.move_lands(dt)
+    match w.c.life {
+        .Play => {
+            w.move_cat(k, dt)
+            w.meet(dt)
+            if w.c.y > w.l.deep || (w.l.sea != 0.0 && w.c.y > w.l.sea + 34.0) { w.lose(if w.l.sea != 0.0 { .Splash } else { .Fall }) }
+        }
+        .Won => { w.move_cat(rk.Hand {}, dt) }
+        _ => w.step_lost(dt)
+    }
+    w.step_crabs(dt)
+    w.step_mice(dt)
+    w.step_pom(dt)
+}
+
+/// A whole frame.
+fn World.go(mut w: World, dt: f32, hand: rk.Hand, wing: rk.Hand) {
+    if dt <= 0.0 { return }
+    w.t += dt
+    w.often = rk.max(0.0, w.often - dt)
+    let k = if w.bot.on { w.think(dt) } else { hand }
+    w.y.want = w.find_pin(k)
+    let aim = w.find_aim()
+    if aim != w.y.aim { w.y.aim = aim; w.y.aim_t = 0.0 }
+    w.y.aim_t += dt
+    w.use_yarn(k, dt)
+    let n = rk.max(1.0, std.f32.ceil(dt / 0.0112)).to_u32()
+    for i in 0..n {
+        let q = k
+        if i > 0 { q.a_hit = false }
+        w.step(q, dt / n.to_f32())
+    }
+    w.step_yarn(dt)
+    w.sway_cat(dt)
+    w.step_moths(dt)
+    w.step_bird(wing, dt)
+    w.step_bits(dt)
+    if w.c.life == .Won { w.over += dt }
+    w.film(dt)
+}
+
+/// Things that he touches.
+fn World.meet(mut w: World, dt: f32) {
+    let c = w.c
+    for i in 0..w.bells.len() {
+        let b = w.bells[i]
+        if b.got { continue }
+        let near = hyp(b.x - c.x, b.y - c.y + 30.0) < 56.0 || (w.y.ball != .Home && hyp(b.x - w.y.x, b.y - w.y.y) < 46.0) || (w.bird.person && hyp(b.x - w.bird.x, b.y - w.bird.y) < 50.0)
+        if near { w.take_bell(i) }
+    }
+    for i in 0..w.beads.len() {
+        let b = w.beads[i]
+        if b.got || abs(b.x - c.x) > 700.0 { continue }
+        if hyp(b.x - c.x, b.y - c.y + 28.0) < 48.0 || (w.y.ball != .Home && hyp(b.x - w.y.x, b.y - w.y.y) < 40.0) || (w.bird.person && hyp(b.x - w.bird.x, b.y - w.bird.y) < 44.0) {
+            w.beads[i].got = true
+            w.got += 1
+            w.say(.Bead, b.x, b.y, (w.got % 8).to_f32())
+            for _ in 0..3u32 { w.spark(b.x, b.y, 130.0, col(0xFFF2B0)) }
+        }
+    }
+    // Sheep are soft.
+    for i in 0..w.sheep.len() {
+        let s = w.sheep[i]
+        if s.land >= 0 { let l = w.lands[s.land.to_u64()]; s.x = s.hx + l.ox; s.y = s.hy + l.oy + l.sink.x }
+        s.squash.go(1.0, 260.0, 9.0, dt)
+        s.awake = rk.max(0.0, s.awake - dt)
+        w.sheep[i] = s
+        if c.vy > 60.0 && !c.hang && abs(c.x - s.x) < 58.0 && c.y > s.y - 64.0 && c.y < s.y - 26.0 {
+            w.c.y = s.y - 62.0
+            w.c.vy = if c.early > 0.0 || c.held { -1330.0 } else { -1200.0 }
+            w.c.fly = 0.7
+            w.c.on = .Air
+            w.c.early = 0.0
+            w.c.late = 0.0
+            w.c.jump_v += 7.0
+            w.sheep[i].squash.v -= 9.0
+            w.sheep[i].awake = 1.6
+            w.say(.Sheep, s.x, s.y, 1.0)
+            for _ in 0..7u32 { w.fluff(s.x, s.y - 50.0, 170.0, col(0xFFFDF4)) }
+        }
+    }
+    if w.c.on != .Air && hyp(w.l.gx - w.c.x, w.l.gy - w.c.y) < 70.0 {
+        w.c.life = .Won
+        w.over = 0.0
+        if w.y.ball != .Home { w.wind() }
+        w.say(.Win, w.l.gx, w.l.gy, 1.0)
+        for _ in 0..26u32 { w.spark(w.l.gx, w.l.gy - 60.0, 420.0, col([0xFFE27Au32, 0xFF8FB0, 0x8FE0D0][w.dice.below(3)])) }
+    }
+}
+fn World.take_bell(mut w: World, i: u64) {
+    w.bells[i].got = true
+    w.bells[i].t = 0.0
+    let b = w.bells[i]
+    w.c.glad = 0.9
+    w.say(.Bell, b.x, b.y, 1.0)
+    for _ in 0..14u32 { w.spark(b.x, b.y, 300.0, col(0xFFD84A)) }
+    w.bit(Bit { kind: 3, x: b.x, y: b.y, vx: 0.0, vy: 0.0, pull: 0.0, left: 0.5, life: 0.5, size: 1.0, turn: 0.0, spin: 0.0, color: col(0xFFE79A) })
+}
+fn World.bell_bits(w: World) -> u32 { let n: u32 = 0; for i in 0..w.bells.len() { if w.bells[i].got { n |= 1 << i.to_u32() } }; n }
+
+fn World.step_bits(mut w: World, dt: f32) {
+    let i: u64 = 0
+    while i < w.bits.len() {
+        let b = w.bits[i]
+        b.left -= dt
+        if b.left <= 0.0 { w.bits[i] = w.bits[w.bits.len() - 1]; let _ = try w.bits.pop(); continue }
+        b.vy += b.pull * dt
+        let drag = std.f32.exp(-(if b.kind == 0 { 2.6 } else { 1.2 }) * dt)
+        b.vx *= drag
+        b.vy *= drag
+        b.x += b.vx * dt
+        b.y += b.vy * dt
+        b.turn += b.spin * dt
+        w.bits[i] = b
+        i += 1
+    }
+}

@@ -1,0 +1,117 @@
+/// The light on the paper, and the shadows of the toys. The light is only the colours of the corners of a net, so it costs no extra picture.
+namespace game
+
+const NET_X: u64 = 18
+const NET_Y: u64 = 11
+
+/// The camera: the middle of the picture in the scene, and the first line of the paper on the screen.
+@derive(Copy)
+struct Eye { x: f32, top: f32, left: f32, right: f32 }
+fn Eye.sx(e: Eye, v: rk.View, x: f32) -> f32 { v.w * 0.5 + x - e.x }
+
+/// How bright the paper is at a place of the wall.
+fn World.light_at(w: World, x: f32, y: f32, t: Tone, flicker: f32) -> b2d.Color {
+    let (r, g, b): (f32, f32, f32) = (t.dim.r, t.dim.g, t.dim.b)
+    if w.plan.colors {
+        let (a, c): (f32, f32) = (0.0, 0.0)
+        for l in w.lamps {
+            let far = hypot(x - l.x, (y - l.y) * 1.1) / 430.0
+            let k = l.bright / (1.0 + far * far * 1.25)
+            if l.plan.color == 0 { a = rk.max(a, k) } else { c = rk.max(c, k) }
+        }
+        a *= flicker
+        r += a * 0.62 + c * 0.10
+        g += a * 0.42 + c * 0.38
+        b += a * 0.06 + c * 0.62
+    } else {
+        let k: f32 = 0.0
+        for l in w.lamps {
+            let far = hypot(x - l.x, (y - l.y) * 1.1) / 470.0
+            k = rk.max(k, l.bright * (0.94 + 0.10 * l.held) / (1.0 + far * far * 1.15))
+        }
+        k *= flicker
+        r += k * 0.66
+        g += k * 0.74
+        b += k * 0.70
+    }
+    b2d.Color { r: rk.min(1.0, r), g: rk.min(1.0, g), b: rk.min(1.0, b) }
+}
+
+/// The painted sheets in the light of the lamps.
+fn World.paper(w: World, mut g: b2d.Game, a: Art, v: rk.View, e: Eye, time: f32) needs { b2d.Host } {
+    let t = tone(w.plan.act)
+    let flicker = 0.965 + 0.035 * b2d.noise(time * 3.0, 0.5, 5) + 0.012 * sin(time * 9.0)
+    let (x0, x1) = (rk.max(0.0, e.left - 6.0), rk.min(v.w, e.right + 6.0))
+    let (y0, y1) = (e.top - 16.0, e.top + 610.0)
+    let lamp = w.lamps[w.my_lamp()]
+    // The sheets hang at different depths, so they move a little against the lamp.
+    let (px, py) = ((lamp.x - w.at.to_f32() * SET_W - SET_W * 0.5) * -0.03, (lamp.y - 160.0) * -0.02)
+    let light: Vec<b2d.Color> = []
+    for j in 0..=NET_Y { for i in 0..=NET_X {
+        let (x, y) = (rk.mix(x0, x1, i.to_f32() / NET_X.to_f32()), rk.mix(y0, y1, j.to_f32() / NET_Y.to_f32()))
+        light.push(w.light_at(x - v.w * 0.5 + e.x, y - e.top, t, flicker))
+    } }
+    let scroll = e.x - SET_W * 0.5
+    for s in 0..2u32 {
+        let (image, k, move_) = if s == 0 { (a.far.image, a.far_k, 0.25f32) } else { (a.near.image, a.near_k, 0.6f32) }
+        let (ox, oy) = (scroll * move_ + 22.0 + px * (0.5 + s.to_f32()), 22.0 + py * (0.5 + s.to_f32()))
+        for j in 0..NET_Y { for i in 0..NET_X {
+            let (ax, bx) = (rk.mix(x0, x1, i.to_f32() / NET_X.to_f32()), rk.mix(x0, x1, (i + 1).to_f32() / NET_X.to_f32()))
+            let (ay, by) = (rk.mix(y0, y1, j.to_f32() / NET_Y.to_f32()), rk.mix(y0, y1, (j + 1).to_f32() / NET_Y.to_f32()))
+            let (u0, u1, v0, v1) = ((ax + ox) * k, (bx + ox) * k, (ay - e.top + oy) * k, (by - e.top + oy) * k)
+            let n = j * (NET_X + 1) + i
+            g.quad(image, b2d.Corner { x: ax, y: ay, u: u0, v: v0, color: light[n] }, b2d.Corner { x: bx, y: ay, u: u1, v: v0, color: light[n + 1] }
+                b2d.Corner { x: bx, y: by, u: u1, v: v1, color: light[n + NET_X + 2] }, b2d.Corner { x: ax, y: by, u: u0, v: v1, color: light[n + NET_X + 1] })
+        } }
+    }
+}
+
+/// How soft the edge of each grade is, in units of the drawing. The numbers are those of art/sheet_shade.py.
+const SOFT: [f32; 4] = [0.9, 3.2, 6.5, 11.0]
+/// One shadow with a soft edge. Two grades lie on each other, so that the edge changes without a step.
+fn Art.shadow(a: Art, mut g: b2d.Game, shape: u64, p: Proj, angle: f32, blur: f32, tint: b2d.Color) needs { b2d.Host } {
+    let soft = blur / rk.max(0.05, p.ky)
+    let i = 0u64
+    while i < 2 && soft > SOFT[i + 1] { i += 1 }
+    let f = rk.clamp((soft - SOFT[i]) / (SOFT[i + 1] - SOFT[i]), 0.0, 1.0)
+    if f < 0.97 {
+        g.color(tint.with_alpha(tint.a * (1.0 - 0.1 / (1.0 - 0.9 * f)) / 0.9))
+        rk.put_with(mut g, a.dark[shape * 4 + i], p.x, p.y, angle, p.kx, p.ky)
+    }
+    if f > 0.03 {
+        g.color(tint.with_alpha(tint.a * f))
+        rk.put_with(mut g, a.dark[shape * 4 + i + 1], p.x, p.y, angle, p.kx, p.ky)
+    }
+}
+/// The colour that the light of a lamp leaves in a shadow. The toys of the first three acts have their colour in the picture.
+fn shade_tint(w: World, color: u64) -> b2d.Color {
+    if !w.plan.colors { if w.plan.act == 3 { b2d.hex(0x2E1A52) } else { white() } } else if color == 0 { b2d.hex(0xD9601C) } else { b2d.hex(0x2450C8) }
+}
+fn World.shadows(w: World, mut g: b2d.Game, a: Art, x0: f32, x1: f32) needs { b2d.Host } {
+    for i in 0..w.pairs.len() {
+        let q = w.pairs[i]
+        let t = w.toys[q.toy]
+        if q.now.x + q.reach * 1.2 < x0 || q.now.x - q.reach * 1.2 > x1 || t.up >= 1.0 { continue }
+        let l = w.lamps[q.lamp]
+        let blur = (q.s - 1.0) * 1.8
+        let tint = shade_tint(w, q.color)
+        // In a scene with two lamps, the colour of the hero is the strong one.
+        let strong: f32 = if w.plan.colors { if q.color == w.h.color { 1.0 } else { 0.62 } } else { 1.0 }
+        let tone = tint.with_alpha(strong * (0.72 + 0.28 * l.bright))
+        if t.plan.ride { a.wing(mut g, t, q, blur, tone, false, w.plan.colors) }
+        a.shadow(mut g, if w.plan.colors && t.plan.shape == DINO { DRAGON } else { t.plan.shape }, q.now, t.a, blur, tone)
+        if t.plan.ride { a.wing(mut g, t, q, blur, tone, true, w.plan.colors) }
+    }
+}
+/// The wings of the dragon and of the bird: folded while it sleeps, and beating while somebody rides.
+fn Art.wing(a: Art, mut g: b2d.Game, t: Toy, q: Pair, blur: f32, tone: b2d.Color, front: bool, colors: bool) needs { b2d.Host } {
+    let dragon = t.plan.shape == DINO
+    if !dragon && t.plan.shape != FIST { return }
+    let beat = sin(t.flap * 6.28319)
+    let open = rk.smooth(t.awake)
+    let turn = rk.mix(if dragon { -1.05 } else { -1.15 }, (if dragon { -0.10 } else { 0.10 }) + 0.55 * beat, open) + (if front { 0.0 } else { 0.34 })
+    let (x, y) = q.now.to(if dragon { -26.0 } else { -36.0 } + (if front { 0.0 } else { 34.0 }), if dragon { -34.0 } else { -4.0 })
+    let k = rk.mix(0.62, 1.12, open)
+    let p = Proj { x, y, kx: q.now.kx * k, ky: q.now.ky * k * (if front { 1.0 } else { 0.9 }) }
+    a.shadow(mut g, if dragon { if colors { SAIL } else { WING } } else { PALM }, p, t.a + turn * sign(q.now.kx), blur, tone.with_alpha(tone.a * (if front { 1.0 } else { 0.8 })))
+}

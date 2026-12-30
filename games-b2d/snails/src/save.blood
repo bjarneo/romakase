@@ -1,0 +1,170 @@
+/// What stays after the game: stars, shells, a cup that is not finished, and the pictures of the gallery.
+namespace game
+
+const SLOTS: u64 = 12
+
+@derive(Copy)
+struct Book {
+    /// The stars of "Paint it all" for each garden, and the best time in seconds.
+    stars: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    best: [u32; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    wins: u32 = 0
+    cups: u32 = 0
+    /// The shells of the two people.
+    shells: [u64; 2] = [0, 4]
+    /// What they chose the last time.
+    people: u64 = 1
+    teams: bool = false
+    speed: u64 = 1
+    taught: bool = false
+    /// The next round of a cup, or 0, and its points.
+    round: u64 = 0
+    points: [u32; 4] = [0, 0, 0, 0]
+    /// The garden of each picture plus 1, or 0 for an empty place.
+    pics: [u64; 12] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    /// True for a player, and false for a test: a test keeps nothing.
+    keeps: bool = false
+}
+fn Book.all_stars(b: Book) -> u32 { let n: u32 = 0; for s in b.stars { n += s }; n }
+/// How many stars open a shell. The golden one needs a cup.
+const NEEDS: [u32; 8] = [0, 0, 0, 0, 3, 8, 15, 0]
+fn Book.has_shell(b: Book, i: u64) -> bool { if i == 7 { b.cups > 0 } else { b.all_stars() >= NEEDS[i] } }
+
+fn bit(on: bool) -> u32 { if on { 1 } else { 0 } }
+fn Book.keep(b: Book, mut g: b2d.Game) needs { b2d.Host } {
+    if !b.keeps { return }
+    let text = "snails1"
+    for s in b.stars { text.push(" ${s}") }
+    for s in b.best { text.push(" ${s}") }
+    text.push(" ${b.wins} ${b.cups} ${b.shells[0]} ${b.shells[1]} ${b.people} ${bit(b.teams)} ${b.speed} ${bit(b.taught)} ${b.round}")
+    for p in b.points { text.push(" ${p}") }
+    for p in b.pics { text.push(" ${p}") }
+    // A full disk must not end the game.
+    g.save("snails.txt", text) catch { _ => {} }
+}
+fn Book.read(g: b2d.Game) -> Book needs { b2d.Host } {
+    let b = Book { keeps: true }
+    let found = g.load("snails.txt") catch { _ => .None }
+    let text = found ?? ""
+    let f = text.trim().split(" ")
+    if f.len() != 42 || f[0] != "snails1" { return b }
+    let n: Vec<u64> = []
+    for i in 1..42u64 { n.push(std.num.parse_u64(f[i]) catch { _ => 0 }) }
+    // A file with wrong numbers must not stop the game.
+    for i in 0..8u64 { b.stars[i] = std.num.min(n[i], 3).to_u32(); b.best[i] = std.num.min(n[8 + i], 9999).to_u32() }
+    b.wins = std.num.min(n[16], 999999).to_u32()
+    b.cups = std.num.min(n[17], 9999).to_u32()
+    b.shells = [n[18] % 8, n[19] % 8]
+    b.people = std.num.max(1, std.num.min(n[20], 2))
+    b.teams = n[21] == 1
+    b.speed = n[22] % 3
+    b.taught = n[23] == 1
+    b.round = std.num.min(n[24], 7)
+    for i in 0..4u64 { b.points[i] = std.num.min(n[25 + i], 99).to_u32() }
+    for i in 0..SLOTS { b.pics[i] = std.num.min(n[29 + i], 9) }
+    b
+}
+
+/// A picture as text: how often the same colour follows, and which one. `a` is no paint, `b` is the first colour.
+fn World.to_text(w: World) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < CELLS {
+        let c = w.own[i]
+        let n: u64 = 1
+        while i + n < CELLS && w.own[i + n] == c { n += 1 }
+        out.push("${n}")
+        out.push(["a", "b", "c", "d", "e", "f", "g", "h", "i"][c.to_u64()])
+        i += n
+    }
+    out
+}
+/// Give the cells of a picture to their owners. Wrong text only leaves places without paint.
+fn World.from_text(mut w: World, text: str) {
+    let (i, n): (u64, u64) = (0, 0)
+    for ch in std.bytes.of_str(text) {
+        if ch >= '0' && ch <= '9' { n = std.num.min(n * 10 + (ch - '0').to_u64(), CELLS); continue }
+        if ch < 'a' || ch > 'i' { continue }
+        let c = ch - 'a'
+        for _ in 0..n { if i < CELLS { if w.kind[i] == 0 && c != w.own[i] { w.give(i, c) }; i += 1 } }
+        n = 0
+    }
+}
+/// Draw all paint of the grid again, with round edges: each point of a finer grid takes the colour that is most around it.
+/// `fine` is the number of points for each side of a cell: 2 for a small picture, and 5 for a large one.
+fn World.stamp_all(mut w: World, fine: u64) {
+    let step = CELL / fine.to_f32()
+    let r = rk.max(3.0, step * 0.84)
+    // A cell with only its own colour around it needs no counting.
+    let solid: Vec<bool> = Vec.with_capacity(CELLS)
+    for i in 0..CELLS { solid.push(w.alike(i)) }
+    for y in 0..GH * fine {
+        let py = (y.to_f32() + 0.5) * step
+        let from: f32 = 0.0
+        let was: u8 = 0
+        for x in 0..GW * fine + 1 {
+            let i = std.num.min(y / fine * GW + x / fine, CELLS - 1)
+            let c: u8 = if x == GW * fine { 0 } else if solid[i] { w.own[i] } else { w.most_near(x, y, fine) }
+            if c == was { continue }
+            let px = x.to_f32() * step
+            if was != 0 {
+                let (x0, x1) = (from + r - 0.5, px - r + 0.5)
+                let mid = (from + px) * 0.5
+                if x1 < x0 { x0 = mid; x1 = mid }
+                w.stamps.push(Stamp { x0, y0: py, x1, y1: py, r, c: was })
+            }
+            from = px
+            was = c
+        }
+    }
+}
+/// Whether the 25 cells around a cell all have ground and the same colour.
+fn World.alike(w: World, i: u64) -> bool {
+    let (cx, cy) = (i % GW, i / GW)
+    if cx < 2 || cy < 2 || cx + 2 >= GW || cy + 2 >= GH { return false }
+    for dy in 0..5u64 { for dx in 0..5u64 { let k = (cy + dy - 2) * GW + cx + dx - 2; if w.kind[k] != 0 || w.own[k] != w.own[i] { return false } } }
+    true
+}
+fn World.most_near(w: World, x: u64, y: u64, fine: u64) -> u8 {
+    let sum: [f32; 9] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    let f = fine.to_f32()
+    let (px, py) = ((x.to_f32() + 0.5) / f - 0.5, (y.to_f32() + 0.5) / f - 0.5)
+    let (cx, cy) = ((px + 0.5).to_i32(), (py + 0.5).to_i32())
+    for dy in 0..7i32 {
+        for dx in 0..7i32 {
+            let (qx, qy) = (cx + dx - 3, cy + dy - 3)
+            if qx < 0 || qy < 0 || qx >= GW.to_i32() || qy >= GH.to_i32() { continue }
+            let i = qy.to_u64() * GW + qx.to_u64()
+            // A place without ground takes no side.
+            if w.kind[i] != 0 { continue }
+            let (fx, fy) = (qx.to_f32() - px, qy.to_f32() - py)
+            let k = fx * fx + fy * fy
+            if k < 9.0 { sum[w.own[i].to_u64()] += std.f32.exp(-k * 0.40) }
+        }
+    }
+    let best: u64 = 0
+    for i in 1..9u64 { if sum[i] > sum[best] { best = i } }
+    best.to_u8()
+}
+
+/// Keep a picture. When the wall is full, the oldest picture makes place. Returns the place.
+fn Book.hang(mut b: Book, mut g: b2d.Game, w: World) -> u64 needs { b2d.Host } {
+    let at: u64 = SLOTS
+    for i in 0..SLOTS { if b.pics[i] == 0 { at = i; break } }
+    if at == SLOTS {
+        for i in 1..SLOTS {
+            if b.keeps { let text = b.picture(g, i); g.save("snails-${i - 1}.txt", text) catch { _ => {} } }
+            b.pics[i - 1] = b.pics[i]
+        }
+        at = SLOTS - 1
+    }
+    b.pics[at] = w.a.kind + 1
+    if b.keeps { g.save("snails-${at}.txt", w.to_text()) catch { _ => {} } }
+    b.keep(mut g)
+    at
+}
+fn Book.picture(b: Book, g: b2d.Game, i: u64) -> str needs { b2d.Host } {
+    if !b.keeps { return "" }
+    let found = g.load("snails-${i}.txt") catch { _ => .None }
+    found ?? ""
+}

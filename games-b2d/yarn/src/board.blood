@@ -1,0 +1,138 @@
+/// Knitted boxes, the buttons on them, and the menus of this game.
+namespace game
+
+const A_COLOR: u32 = 0x1FA99C
+const B_COLOR: u32 = 0xF0407A
+/// One picture of large stitches is so many units.
+const TILE_W: f32 = 256.0
+const TILE_H: f32 = 104.0
+
+fn inset(d: f32, r: f32) -> f32 { if d >= r { 0.0 } else { r - std.f32.sqrt(rk.max(0.0, r * r - (r - d) * (r - d))) } }
+
+/// A piece of knitted cloth with round corners, a cord around it and a seam.
+fn soft(mut g: b2d.Game, a: Art, x: f32, y: f32, w: f32, h: f32, color: b2d.Color, seam: b2d.Color) needs { b2d.Host } {
+    let r = rk.min(18.0, h * 0.4)
+    g.color(ink().with_alpha(0.28))
+    g.round_rect(x + 2.0, y + 8.0, w, h, r)
+    // The heights where the edge bends, and where the picture begins again.
+    let ys: Vec<f32> = []
+    for k in [0.0f32, 0.08, 0.25, 0.55, 1.0] { ys.push(k * r) }
+    let q = TILE_H
+    while q < h - r - 1.0 { if q > r + 1.0 { ys.push(q) }; q += TILE_H }
+    for k in [1.0f32, 0.55, 0.25, 0.08, 0.0] { ys.push(h - k * r) }
+    for i in 1..ys.len() {
+        let (p, s) = (ys[i - 1], ys[i])
+        if s - p < 0.01 { continue }
+        let (ia, ib) = (inset(rk.min(p, h - p), r), inset(rk.min(s, h - s), r))
+        // Near the lower corners the picture can go over its end by a small part: there it starts at its middle.
+        let v0 = (p - floor(p / TILE_H) * TILE_H) * 2.0
+        if v0 + (s - p) * 2.0 > 208.5 { v0 = 104.0 - (s - p) }
+        let v1 = rk.min(208.0, v0 + (s - p) * 2.0)
+        let c: f32 = 0.0
+        while c < w {
+            let e = rk.min(w, c + TILE_W)
+            let (l0, l1) = (rk.max(c, ia), rk.max(c, ib))
+            let (r0, r1) = (rk.min(e, w - ia), rk.min(e, w - ib))
+            g.quad(a.stitch, b2d.Corner { x: x + l0, y: y + p, u: (l0 - c) * 2.0, v: v0, color }, b2d.Corner { x: x + r0, y: y + p, u: (r0 - c) * 2.0, v: v0, color }, b2d.Corner { x: x + r1, y: y + s, u: (r1 - c) * 2.0, v: v1, color }, b2d.Corner { x: x + l1, y: y + s, u: (l1 - c) * 2.0, v: v1, color })
+            c += TILE_W
+        }
+    }
+    let pts: Vec<(f32, f32)> = []
+    let ends: [(f32, f32, f32); 4] = [(w - r, r, -1.5708), (w - r, h - r, 0.0), (r, h - r, 1.5708), (r, r, 3.1416)]
+    for i in 0..4u64 {
+        let (cx, cy, from) = ends[i]
+        for k in 0..5u32 { let t = from + k.to_f32() * 0.3927; pts.push((x + cx + cos(t) * r, y + cy + sin(t) * r)) }
+        // Points along the straight side, so that the strands of the cord keep their size.
+        let (nx, ny, nt) = ends[(i + 1) % 4]
+        let last = pts[pts.len() - 1]
+        let to = (x + nx + cos(nt) * r, y + ny + sin(nt) * r)
+        let n = floor(hyp(to.0 - last.0, to.1 - last.1) / 40.0).to_u32()
+        for k in 1..n { let z = k.to_f32() / n.to_f32(); pts.push((rk.mix(last.0, to.0, z), rk.mix(last.1, to.1, z))) }
+    }
+    pts.push(pts[0])
+    rope(mut g, a.cat.cord, pts, 1.0, white())
+    if seam.a <= 0.0 || h < 40.0 { return }
+    g.color(seam)
+    g.line_width(3.0)
+    let (ix, iy): (f32, f32) = (11.0, 10.0)
+    let q = x + 24.0
+    while q < x + w - 26.0 { g.line(q, y + iy, q + 8.0, y + iy); g.line(q, y + h - iy, q + 8.0, y + h - iy); q += 16.0 }
+    q = y + 24.0
+    while q < y + h - 26.0 { g.line(x + ix, q, x + ix, q + 8.0); g.line(x + w - ix, q, x + w - ix, q + 8.0); q += 16.0 }
+}
+
+/// The names of the two buttons, as they are on what he holds.
+struct Keys { a: str, b: str, pads: bool }
+fn Keys.of(g: b2d.Game, h: rk.Hands, two: bool) -> Keys {
+    let pads = g.has_pad(0) || h.handheld
+    if two && h.share && pads { return Keys { a: "L1", b: "L2", pads } }
+    if pads { return Keys { a: "A", b: "B", pads } }
+    if two { return Keys { a: "F", b: "G", pads } }
+    Keys { a: "Z", b: "X", pads }
+}
+
+/// A round button. `press` from 0 to 1 is how far it is down, and `fill` draws a ring for a button that he must hold.
+fn round_key(mut g: b2d.Game, l: rk.Look, x: f32, y: f32, r: f32, letter: str, color: u32, press: f32, fill: f32) needs { b2d.Host } {
+    let d = press * r * 0.20
+    g.color(ink())
+    g.circle(x, y + r * 0.22, r + 3.5)
+    g.circle(x, y + d, r + 3.5)
+    g.color(col(color).mix(ink(), 0.35))
+    g.circle(x, y + r * 0.22, r)
+    g.color(col(color).mix(white(), 0.25 * press))
+    g.circle(x, y + d, r)
+    g.color(white().with_alpha(0.5))
+    g.line_width(r * 0.12)
+    g.arc(x, y + d, r * 0.78, 3.5, 5.0)
+    if fill > 0.0 { g.color(col(0xFFD84A)); g.line_width(6.0); g.arc(x, y + d, r + 9.0, -1.5708, -1.5708 + 6.2831 * rk.min(1.0, fill)) }
+    rk.words(mut g, l, letter, x, y + d - r * 0.06, if letter.len() > 1 { r * 0.86 } else { r * 1.25 }, white(), .Middle)
+}
+/// A cross for the direction. `dx` and `dy` show which side is down.
+fn cross_key(mut g: b2d.Game, x: f32, y: f32, r: f32, dx: f32, dy: f32, k: f32) needs { b2d.Host } {
+    let w = r * 0.62
+    g.color(ink())
+    g.round_rect(x - r - 3.5, y - w * 0.5 - 3.5, r * 2.0 + 7.0, w + 7.0, 7.0)
+    g.round_rect(x - w * 0.5 - 3.5, y - r - 3.5, w + 7.0, r * 2.0 + 7.0, 7.0)
+    g.color(col(0x6B5C86))
+    g.round_rect(x - r, y - w * 0.5, r * 2.0, w, 5.0)
+    g.round_rect(x - w * 0.5, y - r, w, r * 2.0, 5.0)
+    g.color(col(0xFFD84A).mix(col(0x8D7CB0), 1.0 - k))
+    let (cx, cy) = (x + dx * r * 0.62, y + dy * r * 0.62)
+    let q = r * 0.26
+    g.triangle(cx + dx * q, cy + dy * q, cx - dx * q * 0.7 + dy * q, cy - dy * q * 0.7 + dx * q, cx - dx * q * 0.7 - dy * q, cy - dy * q * 0.7 - dx * q)
+}
+
+/// A list of knitted lines. Use rk.Menu.update and rk.Menu.tap with the same place.
+fn list(mut g: b2d.Game, a: Art, l: rk.Look, m: rk.Menu, lines: [str], x: f32, y: f32) needs { b2d.Host } {
+    g.font(l.font.sized(34.0))
+    let wide: f32 = 250.0
+    for s in lines { wide = rk.max(wide, g.text_width(s) + 84.0) }
+    let t = g.time().to_f32()
+    for i in 0..lines.len() {
+        let here = i == m.at
+        let k = rk.pop((m.age - i.to_f32() * 0.06) * 4.0)
+        let grow = if here { 1.06 + 0.02 * sin(t * 6.0) } else { 1.0 }
+        g.push()
+        g.move_by(x, y + i.to_f32() * 78.0)
+        if here { g.turn(sin(t * 3.0) * 0.012) }
+        g.scale(k * grow, k * grow)
+        soft(mut g, a, -wide * 0.5, -30.0, wide, 60.0, col(if here { 0xF0407A } else { 0x5B4B8C }), col(if here { 0xFFD0DE } else { 0x9C8CCB }))
+        rk.words(mut g, l, lines[i], 0.0, -2.0, 34.0, white(), .Middle)
+        if here { g.color(white()); rk.put_with(mut g, a.cat.ball, -wide * 0.5 - 4.0, 0.0, t * 2.2, 1.0, 1.0) }
+        g.pop()
+    }
+}
+/// A dark veil over the picture.
+fn veil(mut g: b2d.Game, v: rk.View, k: f32) needs { b2d.Host } { v.hud(mut g); g.color(col(0x1B1030).with_alpha(k)); g.rect(0.0, 0.0, v.w, v.h) }
+fn paused(mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, p: rk.Pause) needs { b2d.Host } {
+    veil(mut g, v, 0.6)
+    let (x, y) = (v.w * 0.5, v.h * 0.5)
+    rk.words(mut g, l, "Paused", x, y - 150.0, 76.0, col(0xFFF3DC), .Middle)
+    list(mut g, a, l, p.menu, ["Go on", "Start again", "Main menu"], x, y - 30.0)
+}
+/// A small bell. `on` is false for a bell that is still hidden.
+fn small_bell(mut g: b2d.Game, a: Art, x: f32, y: f32, size: f32, on: bool) needs { b2d.Host } {
+    g.color(if on { white() } else { b2d.Color { r: 0.20, g: 0.15, b: 0.30, a: 0.45 } })
+    rk.put_with(mut g, a.thing("bell"), x, y - 22.0 * size, 0.0, size, size)
+    g.color(white())
+}

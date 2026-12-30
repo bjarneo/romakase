@@ -1,0 +1,64 @@
+/// The track, the race and the camera together.
+namespace game
+
+struct World { t: Track, stage: Stage, race: Race, eye: Eye, shot: u32 = 0 }
+
+fn World.new(mut g: b2d.Game, n: u32, mode: Mode, level: u32, who: u32, seed: u64) -> World needs { b2d.Host } fails { b2d.Error } {
+    let t = Track.load(n)?
+    let race = Race.new(t, n, mode, level, who, seed)
+    let eye = Eye.new(race.cars[0])
+    let stage = Stage.new(mut g, t, n)?
+    World { t, stage, race, eye }
+}
+fn World.step(mut w: World, h: Steer, dt: f32) {
+    w.race.evs.clear()
+    let n: u32 = if dt > 0.012 { 2 } else { 1 }
+    for i in 0..n { w.race.step(w.t, Steer { use_: h.use_ && i == 0, ..h }, dt / n.to_f32()) }
+    w.eye.follow(w.race.cars[0], w.t, dt)
+}
+
+/// The world up to the cars. `finish` ends the picture.
+fn World.draw_all(w: World, mut g: b2d.Game, p: Props, fx: Fx, air: Air, time: f32, cars: bool, ghost: Option<Ghost>) needs { b2d.Host } {
+    g.begin_3d(w.eye.lens())
+    w.stage.light(mut g)
+    w.stage.draw(mut g, w.t, p, w.eye.at, time)
+    w.race.movers.draw(mut g, w.t, w.stage, p, w.eye)
+    if !cars { return }
+    w.race.draw_things(mut g, w.t, p, w.eye, time)
+    w.race.draw_cars(mut g, w.t, p, w.eye, time, if w.stage.n == 9 { 0.0 } else { 1.0 })
+    if ghost is .Some(q) {
+        if w.race.wait <= 0.0 && !w.race.over {
+            let (at, yaw) = q.place(w.race.clock)
+            // The ghost is a light shape of the same car.
+            if at.far(w.eye.at) > 5.0 { g.mesh(p.ghosts[w.race.cars[0].kind.to_u64()], b2d.Place3 { at, turn: b2d.Turn.angles(yaw, 0.0, 0.0), tint: b2d.hex(0x5A7CB8).bits() }) }
+        }
+    }
+}
+fn World.finish(w: World, mut g: b2d.Game, p: Props, fx: Fx, air: Air, time: f32) needs { b2d.Host } {
+    w.stage.glow(mut g, w.t, p, w.eye.at, time)
+    fx.draw(mut g, air, w.eye.at, time)
+    g.end_3d()
+}
+
+/// The camera of the title: it films the race from behind, from the front, and from the side of the road.
+fn World.film(mut w: World, time: f32, dt: f32) {
+    let shot = (time / 7.0).to_u32() % 3
+    let c = w.race.cars[if shot == 1 { 2u64 } else { 0 }]
+    if shot == 0 { w.shot = shot; return }
+    let l = c.foot.lane.to_u64()
+    let far: i32 = if shot == 1 { 6 } else { 3 }
+    let n = w.t.lanes[l].node(c.foot.node, far)
+    let side = if shot == 1 { rk.clamp(-c.foot.side * 0.5, -3.0, 3.0) } else { (n.wide - 1.6) * (if c.foot.side > 0.0 { -1.0 } else { 1.0 }) }
+    let at = n.at.plus(left_of(n.yaw), side).add(b2d.v3(0.0, if shot == 1 { 2.0 } else { 1.5 }, 0.0))
+    if n.roof > 0.0 { at.y = rk.min(at.y, n.at.y + n.roof - 1.0) }
+    let to = c.at.add(b2d.v3(0.0, 1.1, 0.0))
+    let k = if w.shot != shot { 1.0 } else { rk.ease(9.0, dt) }
+    w.shot = shot
+    w.eye.film_at = if k == 1.0 { at } else { w.eye.film_at.mix(at, k) }
+    w.eye.film_to = if k == 1.0 { to } else { w.eye.film_to.mix(to, rk.ease(14.0, dt)) }
+    w.eye.at = w.eye.film_at
+    w.eye.look = w.eye.film_to
+    w.eye.yaw = std.f32.atan2(to.x - at.x, to.z - at.z)
+    w.eye.roll = 0.0
+    w.eye.fov = 0.95
+}

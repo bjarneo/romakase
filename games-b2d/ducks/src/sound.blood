@@ -1,0 +1,96 @@
+/// The sounds of all events, the loops of water, and the music.
+namespace game
+
+const SONGS: [str; 4] = ["m_home.ogg", "m_castle.ogg", "m_garden.ogg", "m_spa.ogg"]
+
+/// The music that plays now. The same song does not start again. Call `play` in each frame.
+struct Tune { now: str, quiet: f32 }
+fn Tune.play(mut t: Tune, mut g: b2d.Game, name: str) needs { b2d.Host } {
+    // The song is read in the background first, so that no frame gets long.
+    if t.now == name || !g.prepare_music(name) { return }
+    t.now = name.clone()
+    g.play_music_with(name, b2d.Song { fade: 0.5 }) catch { _ => {} }
+}
+/// After a jingle the music comes back slowly.
+fn Tune.update(mut t: Tune, mut g: b2d.Game, dt: f32) needs { b2d.Host } {
+    t.quiet = rk.max(0.0, t.quiet - dt)
+    g.music_volume(0.40 * (1.0 - 0.92 * rk.smooth(t.quiet)))
+}
+
+struct Snd {
+    shoot: b2d.Sound, splats: [b2d.Sound; 3], splashes: [b2d.Sound; 4], drain: b2d.Sound, bubble: b2d.Sound, bubble2: b2d.Sound, boings: [b2d.Sound; 2], clink: b2d.Sound
+    squeaks: [b2d.Sound; 3], quacks: [b2d.Sound; 3], peep: b2d.Sound, hurra: b2d.Sound, giggles: [b2d.Sound; 3], pops: [b2d.Sound; 2], wind: b2d.Sound, growl: b2d.Sound, roar: b2d.Sound, yawn: b2d.Sound, balloon: b2d.Sound
+    move_: b2d.Sound, choose: b2d.Sound, buy: b2d.Sound, no: b2d.Sound, star: b2d.Sound, win: b2d.Sound
+    /// The tap and the jets, the rain, and the bubbles of the plughole and of the shark.
+    loops: [b2d.Loop; 3]
+    loud: [f32; 3]
+    /// How many balls hit in this moment, so that many hits are not too loud.
+    busy: f32
+}
+fn Snd.load(mut g: b2d.Game) -> Snd needs { b2d.Host } fails { b2d.Error } {
+    let still = b2d.Play { volume: 0.0 }
+    let (water, rain, bubbles) = (g.load_sound("water.ogg")?, g.load_sound("rain.ogg")?, g.load_sound("bubbles.ogg")?)
+    Snd {
+        shoot: g.load_sound("shoot.ogg")?, splats: [g.load_sound("splat1.ogg")?, g.load_sound("splat2.ogg")?, g.load_sound("splat3.ogg")?], splashes: [g.load_sound("splash1.ogg")?, g.load_sound("splash2.ogg")?, g.load_sound("splash3.ogg")?, g.load_sound("splash4.ogg")?]
+        drain: g.load_sound("drain.ogg")?, bubble: g.load_sound("bubble.ogg")?, bubble2: g.load_sound("bubble2.ogg")?, boings: [g.load_sound("boing.ogg")?, g.load_sound("boing2.ogg")?], clink: g.load_sound("clink.ogg")?
+        squeaks: [g.load_sound("v_squeak1.ogg")?, g.load_sound("v_squeak2.ogg")?, g.load_sound("v_squeak3.ogg")?], quacks: [g.load_sound("v_quack1.ogg")?, g.load_sound("v_quack2.ogg")?, g.load_sound("v_quack3.ogg")?]
+        peep: g.load_sound("v_peep.ogg")?, hurra: g.load_sound("v_hurra.ogg")?, giggles: [g.load_sound("v_giggle1.ogg")?, g.load_sound("v_giggle2.ogg")?, g.load_sound("v_giggle3.ogg")?], pops: [g.load_sound("v_pop1.ogg")?, g.load_sound("v_pop2.ogg")?]
+        wind: g.load_sound("v_wind.ogg")?, growl: g.load_sound("v_growl.ogg")?, roar: g.load_sound("v_roar.ogg")?, yawn: g.load_sound("v_yawn.ogg")?, balloon: g.load_sound("v_balloon.ogg")?
+        move_: g.load_sound("move.ogg")?, choose: g.load_sound("choose.ogg")?, buy: g.load_sound("buy.ogg")?, no: g.load_sound("no.ogg")?, star: g.load_sound("star.ogg")?, win: g.load_sound("m_win.ogg")?
+        loops: [g.play_loop(water, still), g.play_loop(rain, still), g.play_loop(bubbles, still)], loud: [0.0, 0.0, 0.0], busy: 0.0
+    }
+}
+/// Play what happened in this step. `k` is how loud: the game behind the title is quiet.
+fn Snd.events(mut s: Snd, mut g: b2d.Game, w: World, x0: f32, k: f32, dt: f32) needs { b2d.Host } {
+    s.busy = rk.max(0.0, s.busy - dt * 6.0)
+    if k <= 0.0 { return }
+    for e in w.events {
+        let pan = rk.clamp((e.x - x0) / 900.0, -0.7, 0.7)
+        let wild = g.random(0.94, 1.06)
+        let person = e.who < w.people
+        let kind = if e.who < w.ships.len() { w.ships[e.who].kind } else { 99 }
+        // Large toys have deep voices.
+        let deep: f32 = if kind < 13 { 1.75 - 0.75 * KIND[kind].size } else { 1.0 }
+        if e.what == E_HIT || e.what == E_MISS || e.what == E_SHOOT { s.busy += 1.0; if s.busy > 7.0 { continue } }
+        match e.what {
+            0 => { g.play_with(s.shoot, b2d.Play { volume: (if person { 0.42 } else { 0.24 }) * k, pitch: wild * (if e.k > 0.5 && e.k < 1.5 { 0.72 } else { 1.05 }), pan }) }
+            1 => { g.play_with(s.splats[g.random_below(3)], b2d.Play { volume: 0.55 * k, pitch: wild, pan }); if person { g.play_with(s.squeaks[2], b2d.Play { volume: 0.34 * k, pitch: wild, pan }) } else { g.play_with(s.squeaks[g.random_below(2)], b2d.Play { volume: 0.24 * k, pitch: deep * wild, pan }) } }
+            2 => { g.play_with(s.splashes[0], b2d.Play { volume: 0.13 * k, pitch: 1.5 * wild, pan }) }
+            3 => { g.play_with(s.boings[0], b2d.Play { volume: 0.36 * k, pitch: wild, pan }); g.play_with(s.giggles[(kind % 3)], b2d.Play { volume: 0.62 * k, pitch: rk.clamp(deep * wild, 0.6, 1.5), pan }) }
+            4 => { g.play_with(s.pops[0], b2d.Play { volume: 0.5 * k, pitch: wild, pan }); g.play_with(s.splashes[1], b2d.Play { volume: 0.3 * k, pitch: 1.2 * wild, pan }) }
+            5 => { g.play_with(s.splashes[3], b2d.Play { volume: 0.4 * k, pitch: wild / rk.max(1.0, e.k * 0.7), pan }); if person { g.play_with(s.quacks[g.random_below(2)], b2d.Play { volume: 0.34 * k, pitch: 1.05 * wild, pan }) } }
+            6 => { g.play_with(s.squeaks[g.random_below(2)], b2d.Play { volume: 0.3 * k * rk.min(1.0, e.k + 0.3), pitch: wild, pan }) }
+            7 => { g.play_with(s.splashes[1], b2d.Play { volume: 0.4 * k, pitch: wild / rk.max(0.8, e.k), pan }); if e.k < 2.0 { g.play_with(s.quacks[2], b2d.Play { volume: 0.26 * k, pitch: 0.9 * wild, pan }) } }
+            8 => { g.play_with(s.bubble2, b2d.Play { volume: 0.26 * k, pitch: 1.5 + 0.06 * (w.got % 8).to_f32() + (if e.k > 1.5 { 0.3 } else { 0.0 }), pan }) }
+            9 => { g.play_with(s.splats[1], b2d.Play { volume: 0.22 * k, pitch: 0.8 * wild, pan }) }
+            10 => { g.play_with(s.drain, b2d.Play { volume: 0.8 * k, pitch: 0.8 * wild, pan }) }
+            11 | 20 => { g.play_with(s.splashes[2], b2d.Play { volume: 0.5 * k * rk.min(1.4, e.k + 0.3), pitch: wild / rk.max(0.9, e.k * 0.8), pan }) }
+            12 => { g.play_with(s.clink, b2d.Play { volume: 0.2 * k, pitch: 1.3 * wild, pan }) }
+            13 => { g.play_with(s.bubble, b2d.Play { volume: 0.5 * k, pitch: wild, pan }) }
+            14 => { g.play_with(s.pops[1], b2d.Play { volume: 0.55 * k, pitch: wild / rk.max(1.0, e.k), pan }) }
+            15 => { g.play_with(s.splashes[2], b2d.Play { volume: 0.7 * k, pitch: 0.75, pan }); g.play_with(s.pops[0], b2d.Play { volume: 0.7 * k, pitch: 0.6, pan }) }
+            16 => { g.play_with(s.hurra, b2d.Play { volume: 0.6 * k, pitch: wild, pan }) }
+            17 => { g.play_with(s.drain, b2d.Play { volume: 0.7 * k, pitch: if e.k > 0.5 { 0.6 } else { 1.2 }, pan }); g.play_with(s.pops[0], b2d.Play { volume: 0.4 * k, pitch: 0.7, pan }) }
+            18 => { g.play_with(s.bubble, b2d.Play { volume: 0.4 * k, pitch: 0.8 * wild, pan }) }
+            19 => { g.play_with(s.boings[1], b2d.Play { volume: 0.32 * k, pitch: wild / rk.max(0.8, e.k * 0.7), pan }) }
+            21 => { g.play_with(if e.k > 1.9 { s.pops[1] } else { s.bubble2 }, b2d.Play { volume: 0.24 * k, pitch: 1.1 * wild, pan }) }
+            22 => { g.play_with(s.quacks[1], b2d.Play { volume: 0.5 * k, pitch: 1.1 }); g.play_with(s.hurra, b2d.Play { volume: 0.4 * k, pitch: 0.8 }) }
+            23 => { g.play_with(s.wind, b2d.Play { volume: 0.4 * k, pitch: if e.k < 0.5 { 0.7 } else { wild }, pan }) }
+            24 => { g.play_with(s.splats[g.random_below(3)], b2d.Play { volume: 0.55 * k, pitch: 0.8 * wild, pan }); if g.random(0.0, 1.0) < 0.3 { g.play_with(s.squeaks[2], b2d.Play { volume: 0.4 * k, pitch: 0.6 * wild, pan }) } }
+            25 => { if w.boss.foam_full { g.play_with(if w.boss.kind == SHARK { s.balloon } else { s.giggles[2] }, b2d.Play { volume: 0.7 * k, pitch: if w.boss.kind == SHARK { 1.0 } else { 0.7 }, pan }) } else { g.play_with(if w.boss.kind == HIPPO { s.yawn } else if w.boss.kind == SHARK { s.roar } else { s.growl }, b2d.Play { volume: 0.65 * k, pitch: if w.boss.kind == SNIP { 1.5 } else { 1.0 }, pan }) } }
+            26 => { g.play_with(s.clink, b2d.Play { volume: 0.5 * k, pitch: 0.6, pan }); g.play_with(s.splashes[1], b2d.Play { volume: 0.5 * k, pitch: 0.8, pan }) }
+            27 => { g.play_with(s.splashes[2], b2d.Play { volume: 0.4 * k, pitch: 1.2 * wild, pan }) }
+            29 => { g.play_with(s.quacks[2], b2d.Play { volume: 0.4 * k, pitch: 0.8 }) }
+            30 => { g.play_with(s.quacks[2], b2d.Play { volume: 0.5 * k, pitch: 0.7 }) }
+            31 => { g.play_with(s.boings[1], b2d.Play { volume: 0.2 * k, pitch: 1.4 * wild, pan }) }
+            _ => {}
+        }
+    }
+}
+/// The loops. `k` is 0 when the game stops.
+fn Snd.flows(mut s: Snd, mut g: b2d.Game, w: World, k: f32, dt: f32) needs { b2d.Host } {
+    let want: [f32; 3] = [0.10, 0.0, w.plug.open * 0.5]
+    for t in w.things { if t.kind == T_TAP || t.kind == T_JET { want[0] = rk.max(want[0], t.on * 0.55) }; if t.kind == T_SHOWER { want[1] = 0.5 } }
+    if w.boss.kind == SHARK && w.ships[w.boss.ship].mode == B_UNDER || w.boss.kind == HIPPO && w.ships[w.boss.ship].mode == B_OPEN { want[2] = 0.6 }
+    for i in 0..3u64 { s.loud[i] += (want[i] * k - s.loud[i]) * rk.ease(4.0, dt); g.change_loop(s.loops[i], b2d.Play { volume: s.loud[i] }) }
+}

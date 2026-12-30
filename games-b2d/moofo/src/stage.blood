@@ -1,0 +1,242 @@
+/// The farm in the right order, from the back to the front.
+namespace game
+
+fn View2.farm(q: View2, mut g: b2d.Game, v: rk.View, f: Farm, s: Scenery, c: Cam) needs { b2d.Host } {
+    let a = q.a
+    q.sky(mut g, v, s, c, f.time / f.plan.limit * (if f.against { 0.4 } else { 1.0 }))
+    q.hills(mut g, v, s, c)
+    let hard = f.shake
+    let t = c.time * 31.0
+    let (jx, jy) = ((b2d.noise(t, 1.0, 3) - 0.5) * 2.0 * hard, (b2d.noise(t, 9.0, 4) - 0.5) * 2.0 * hard)
+    v.camera(mut g, c.x + jx, c.y + jy, c.z, 0.0)
+    let half = v.w * 0.5 / c.z + 130.0
+    let night = b2d.hex(s.paint.night).mix(b2d.hex(0xFFF0E4), c.dawn)
+    g.color(white().mix(b2d.hex(0xFFE8D8), c.dawn))
+    for l in s.ground { g.layer(l) }
+    if f.marks.len() > 0 { q.corn(mut g, f) }
+    if f.plan.mill > 0.0 && abs(f.plan.mill - c.x) < half + 100.0 && a.land.parts.lookup("mill_wheel") is .Some(p) { g.color(night); rk.put_with(mut g, p, f.plan.mill, f.land(f.plan.mill) - 200.0, f.mill_a, 1.0, 1.0) }
+    for l in f.lamps {
+        if abs(l.x - c.x) > half + 80.0 || l.off > 0.0 { continue }
+        let y = f.land(l.x) + 2.0
+        g.color(white())
+        if a.land.parts.lookup("lamp_on") is .Some(p) { rk.put(mut g, p, l.x, y) }
+        g.blend(.Add)
+        g.color(b2d.hex(0xFFCF7A).with_alpha(0.5 + 0.04 * sin(f.time * 9.0 + l.x)))
+        rk.glow_at(mut g, a.glow, l.x, y - 214.0, 130.0)
+        if a.land.parts.lookup("pool") is .Some(p) { g.color(b2d.hex(0xFFC86A).with_alpha(0.4)); rk.put_with(mut g, p, l.x, y + 5.0, 0.0, 1.3, 1.0) }
+        g.blend(.Alpha)
+    }
+    q.washing(mut g, f, night)
+    // Plants move in the wind, and bend away from the beam.
+    for p in s.plants {
+        if abs(p.x - c.x) > half + 40.0 { continue }
+        let bend = sin(f.time * 1.6 + p.phase) * 0.05 + f.blow * 0.28
+        for i in 0..f.people { let sh = f.ships[i]; if sh.beam > 0.3 && sh.y > -520.0 { let d = p.x - sh.axis(LONG); if abs(d) < 170.0 { bend += sign(d) * (1.0 - abs(d) / 170.0) * 0.32 + sin(f.time * 17.0 + p.phase) * 0.04 } } }
+        g.color(night)
+        rk.put_with(mut g, p.p, p.x, p.y, bend * p.sway, p.k, p.k)
+    }
+    if f.plan.giant { q.giant(mut g, f, night) }
+    for i in 0..(if f.against { 2u64 } else { 1 }) { if abs(f.mothers[i].x - c.x) < half + 380.0 { q.mother(mut g, f, i, night) } }
+    for i in 0..f.people { q.beam(mut g, f.ships[i], b2d.hex(BEAMS[q.looks[i]]), f.land(f.ships[i].axis(LONG)), false) }
+    for t in f.things { q.torch(mut g, t) }
+    q.things(mut g, f, night, c, half)
+    if f.plan.castle > 0.0 && a.land.parts.lookup("castle_mat") is .Some(p) { g.color(night.mix(white(), 0.5)); rk.put_with(mut g, p, f.plan.castle, f.land(f.plan.castle) + 1.0, 0.0, 1.0 + f.mat * 0.08, 1.0 - f.mat * 0.55) }
+    for i in 0..f.people {
+        let sh = f.ships[i]
+        q.beam(mut g, sh, b2d.hex(BEAMS[q.looks[i]]), f.land(sh.axis(LONG)), true)
+        if sh.dark > 0.0 { let d = Ship { ..sh }; d.wow = 1.0; a.ship(mut g, d, q.looks[i], i, f.time, 1.0) } else { a.ship(mut g, sh, q.looks[i], i, f.time, 1.0) }
+    }
+    for p in f.slippers { g.color(white()); rk.put_with(mut g, a.slipper, p.x, p.y, p.a, sign(p.spin), 1.0) }
+    q.bits(mut g, f)
+    q.weather(mut g, v, f, s, c)
+    v.camera(mut g, c.x + jx, c.y + jy, c.z, 0.0)
+    for p in f.pops {
+        let k = rk.pop(p.t * 5.0)
+        // A size in steps, so that the letters are not made again for each picture.
+        let size = std.f32.round(p.size * k / 6.0) * 6.0 + 6.0
+        rk.words(mut g, q.l, p.text, p.x, p.y, size, b2d.hex(p.color).with_alpha(rk.clamp((1.5 - p.t) * 9.0, 0.0, 1.0)), .Middle)
+    }
+}
+
+fn View2.things(q: View2, mut g: b2d.Game, f: Farm, night: b2d.Color, c: Cam, half: f32) needs { b2d.Host } {
+    let a = q.a
+    // Shadows first, then what stands on the ground, then what flies.
+    if a.land.parts.lookup("shadow") is .Some(p) {
+        for t in f.things {
+            if t.state == GONE || t.state == SUCK || t.state == PIN || abs(t.x - c.x) > half { continue }
+            let up = rk.clamp(f.above(t) / 420.0, 0.0, 1.0)
+            g.color(ink().with_alpha(0.42 * (1.0 - up)))
+            rk.put_with(mut g, p, t.x, f.land(t.x) + 5.0, 0.0, KIND[t.kind].w / 100.0 * (1.0 - up * 0.4), 0.9)
+        }
+    }
+    for round in 0..2u32 {
+        for i in 0..f.things.len() {
+            let t = f.things[i]
+            if t.state == GONE || t.state == SUCK || abs(t.x - c.x) > half { continue }
+            let flies = t.state == HELD || t.state == FALL || t.state == CHUTE
+            if flies != (round == 1) { continue }
+            let m = q.look_of(f, i, night)
+            if t.state == CHUTE && t.vy > 0.0 {
+                g.push()
+                g.move_by(t.x, t.y - 78.0)
+                g.turn(t.a * 0.6)
+                g.color(night)
+                let k = rk.pop(t.t * 1.4 - 0.6)
+                rk.put_with(mut g, a.chute, 0.0, 0.0, 0.0, k * 1.2, k * 1.2)
+                g.pop()
+            }
+            a.any(mut g, m)
+        }
+    }
+}
+
+fn View2.washing(q: View2, mut g: b2d.Game, f: Farm, night: b2d.Color) needs { b2d.Host } {
+    for c in f.washing {
+        let k = (c.x - f.plan.line + 190.0) / 380.0
+        let y = rk.mix(f.land(f.plan.line - 190.0), f.land(f.plan.line + 190.0), k) - 145.0 + sin(k * 3.1416) * 12.0
+        g.color(night.mix(white(), 0.4))
+        if c.gone <= 0.0 { g.push(); g.move_by(c.x, y); g.turn(c.a); rk.put_with(mut g, q.a.wears[(c.kind - 1).to_u64()], 0.0, if c.kind == 2 { 26.0 } else { 20.0 }, 0.0, 1.0, 1.0); g.pop() }
+        for i in 0..2u32 { rk.put_with(mut g, q.a.peg, c.x + (if i == 0 { -13.0 } else { 13.0 }), y + 1.0, c.a * 0.3, 1.0, 1.0) }
+    }
+}
+
+/// The picture in the corn: a line of small lights shows the way, and pressed corn shines.
+fn View2.corn(q: View2, mut g: b2d.Game, f: Farm) needs { b2d.Host } {
+    let n = f.marks.len()
+    for pass in 0..2u32 {
+        for i in 0..n {
+            let m = f.marks[i]
+            if !m.flat { continue }
+            let k = rk.min(1.0, m.t * 5.0)
+            g.color(b2d.hex(if pass == 0 { 0x5A4A24 } else { 0xF6E08A }))
+            g.line_width((if pass == 0 { 40.0 } else { 27.0 }) * k)
+            let next = if i + 1 < n && !f.marks[i + 1].start { i + 1 } else { i }
+            if f.marks[next].flat && next != i { g.line(m.x, m.y, f.marks[next].x, f.marks[next].y) } else { g.ellipse(m.x, m.y, (if pass == 0 { 20.0 } else { 13.5 }) * k, (if pass == 0 { 20.0 } else { 13.5 }) * k) }
+        }
+    }
+    g.color(b2d.hex(0xD9B85A))
+    for i in 0..n { let m = f.marks[i]; if m.flat && i % 2 == 0 { g.round_rect(m.x - 9.0, m.y - 1.5, 18.0, 3.0, 1.5) } }
+    if !f.drawn {
+        for i in 0..n {
+            let m = f.marks[i]
+            if m.flat { continue }
+            let k = 0.55 + 0.45 * sin(f.time * 5.0 - i.to_f32() * 0.45)
+            g.color(ink().with_alpha(0.55))
+            g.circle(m.x, m.y, 8.5)
+            g.color(b2d.hex(0xFFFFFF).mix(b2d.hex(0x9CFF6A), k))
+            g.circle(m.x, m.y, 4.4 + 1.8 * k)
+        }
+    } else {
+        // The picture shines, and light runs along its lines.
+        g.blend(.Add)
+        let k = 0.35 + 0.65 * std.f32.exp(-f.drawn_t * 1.2)
+        for i in 0..n {
+            if i % 2 == 1 { continue }
+            let m = f.marks[i]
+            let run = 0.5 + 0.5 * sin(f.time * 4.0 - i.to_f32() * 0.5)
+            g.color(b2d.hex(0x9CFF6A).with_alpha(k * (0.35 + 0.5 * run)))
+            rk.glow_at(mut g, q.a.glow, m.x, m.y, 44.0)
+        }
+        g.blend(.Alpha)
+    }
+}
+
+fn View2.bits(q: View2, mut g: b2d.Game, f: Farm) needs { b2d.Host } {
+    for pass in 0..2u32 {
+        if pass == 1 { g.blend(.Add) }
+        for b in f.bits {
+            if b.glow != (pass == 1) { continue }
+            let k = 1.0 - b.age / b.life
+            g.color(b2d.hex(b.color).with_alpha(rk.min(1.0, k * 2.2) * (if b.part == B_DUST { 0.55 } else { 1.0 })))
+            rk.put_with(mut g, q.a.bits[b.part.to_u64()], b.x, b.y, if b.part == B_WHAT || b.part == B_BANG || b.part == B_NOTE { sin(b.age * 6.0) * 0.2 } else { b.a }, b.size, b.size)
+        }
+    }
+    g.blend(.Alpha)
+}
+
+/// Snow, fireflies, and dark plants close to the camera.
+fn View2.weather(q: View2, mut g: b2d.Game, v: rk.View, f: Farm, s: Scenery, c: Cam) needs { b2d.Host } {
+    v.hud(mut g)
+    let snow = s.place == 2
+    let n: u32 = if snow { 70 } else { 14 }
+    if !snow { g.blend(.Add) }
+    for i in 0..n {
+        let k = i.to_f32()
+        let deep = 0.7 + 0.6 * std.f32.fract(k * 0.37)
+        if snow {
+            let x = k * 137.7 + f.time * 14.0 * deep + f.drift * deep - c.x * c.z * deep + sin(f.time + k) * 16.0
+            let y = k * 71.3 + f.time * 52.0 * deep - c.y * c.z * deep
+            g.color(white().with_alpha(0.85))
+            g.circle(x - std.f32.floor(x / v.w) * v.w, y - std.f32.floor(y / v.h) * v.h, 1.6 + 1.9 * deep)
+        } else {
+            let x = k * 173.3 + sin(f.time * 0.5 + k * 1.9) * 60.0 - c.x * c.z * deep
+            let y = v.h * (0.55 + 0.33 * std.f32.fract(k * 0.61)) + sin(f.time * 0.8 + k * 2.7) * 26.0
+            let hell = rk.max(0.0, sin(f.time * 1.3 + k * 2.1)) * (1.0 - c.dawn)
+            g.color(b2d.hex(if s.place == 3 { 0xFFB0E0 } else { 0xD8FF7A }).with_alpha(hell))
+            rk.glow_at(mut g, q.a.glow, x - std.f32.floor(x / v.w) * v.w, y, 16.0)
+        }
+    }
+    g.blend(.Alpha)
+    if f.blow != 0.0 {
+        // Long lines show where the wind goes.
+        g.color(white().with_alpha(0.5 * abs(f.blow)))
+        g.line_width(3.0)
+        for i in 0..7u32 {
+            let k = i.to_f32()
+            let x = k * 231.0 + f.drift * 2.4 + 0.0 * k
+            let xx = x - std.f32.floor(x / (v.w + 300.0)) * (v.w + 300.0) - 150.0
+            let y = v.h * (0.16 + 0.1 * k) + sin(f.time * 3.0 + k) * 8.0
+            g.line(xx, y, xx + 110.0 + 20.0 * sin(k), y)
+        }
+    }
+    // Dark plants at the lower edge go by faster than the farm.
+    let low = v.h * 0.5 + (0.0 - c.y) * c.z
+    for i in 0..5u32 {
+        let k = i.to_f32()
+        let wide = v.w + 760.0
+        let x = k * wide / 5.0 + 90.0 * sin(k * 2.2) - c.x * c.z * 1.32
+        let name = if s.place == 3 && i % 2 == 0 { "front3" } else if s.place == 2 { "front2" } else if i % 3 == 0 { "front1" } else if i % 3 == 1 { "front0" } else { "front2" }
+        if q.a.land.parts.lookup(name) is .Some(p) {
+            g.color(b2d.hex(s.paint.front))
+            rk.put_with(mut g, p, x - std.f32.floor(x / wide) * wide - 380.0, rk.max(v.h - 6.0, low + 124.0), 0.0, if i % 2 == 0 { 1.05 } else { -1.05 }, 0.95)
+        }
+    }
+}
+
+fn View2.giant(q: View2, mut g: b2d.Game, f: Farm, night: b2d.Color) needs { b2d.Host } {
+    let c = f.giant
+    let a = q.a
+    let y = f.giant_y()
+    if c.beam > 0.02 {
+        // The large light of the mother ship.
+        let m = f.mothers[0]
+        let (y0, y1) = (m.y + 262.0, f.land(c.x) + 6.0)
+        g.blend(.Add)
+        g.color(white())
+        for i in 0..2u32 {
+            let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+            let k = 0.5 * c.beam * (0.92 + 0.08 * sin(f.time * 17.0))
+            let tint = b2d.hex(if c.pull { 0xC8FF8C } else { 0xFFD27A })
+            g.quad(a.white, b2d.Corner { x: m.x, y: y0, color: tint.with_alpha(k) }, b2d.Corner { x: m.x + side * 100.0, y: y0, color: tint.with_alpha(k * 0.6) }, b2d.Corner { x: c.x + side * 400.0, y: y1, color: tint.with_alpha(0.0) }, b2d.Corner { x: c.x, y: y1, color: tint.with_alpha(k * 0.6) })
+        }
+        for i in 0..5u32 {
+            let k = 1.0 - std.f32.fract(f.time * 0.35 + i.to_f32() * 0.2)
+            g.color(b2d.hex(0xFFE9A0).with_alpha(0.4 * c.beam * rk.min(1.0, (1.0 - k) * 4.0)))
+            g.line_width(8.0)
+            g.ellipse_line(c.x, rk.mix(y0, y1, k), 100.0 + 260.0 * k, 12.0 + 26.0 * k)
+        }
+        g.blend(.Alpha)
+    }
+    if a.land.parts.lookup("shadow") is .Some(p) { g.color(ink().with_alpha(0.45 * rk.clamp(1.0 - c.up / 700.0, 0.0, 1.0))); rk.put_with(mut g, p, c.x - 20.0, f.land(c.x) + 10.0, 0.0, 4.4, 2.2) }
+    let s = f.ships[f.nearest(c.x)]
+    let d = rk.max(1.0, len(s.x - c.x, s.y - y))
+    let tint = night.mix(white(), rk.max(c.beam * 0.7, if s.beam > 0.5 && abs(s.x - c.x) < 280.0 { 0.6 } else { 0.0 }))
+    let shake = if c.pull { sin(f.time * 38.0) * 0.004 } else { 0.0 }
+    a.beast(mut g, a.giant, Look2 { kind: COW, x: c.x, y, a: c.a + shake, k: GIANT, s: c.s, step: f.time * (if c.up > 6.0 { 4.0 } else { 0.0 }), walk: if c.up > 6.0 { 1.0 } else { 0.0 }, air: c.up > 6.0, blink: c.blink, wow: c.wow, joy: c.joy, age: f.time * 0.6, gx: rk.clamp((s.x - c.x) / d, -1.0, 1.0), gy: rk.clamp((s.y - y) / d, -1.0, 1.0), light: tint })
+    if c.tail {
+        // The farmer holds on to the tail.
+        let (sa, ca) = std.f32.sin_cos(c.a)
+        let (lx, ly) = (-330.0f32, 60.0 + sin(f.time * 2.4) * 10.0)
+        a.being(mut g, Look2 { kind: FARMER, x: c.x + lx * ca - ly * sa, y: y + lx * sa + ly * ca, a: c.a * 0.5 + sin(f.time * 2.4) * 0.3, k: 1.3, air: true, walk: 1.0, step: f.time * 12.0, joy: if c.away >= 0.0 { 1.0 } else { 0.0 }, wow: if c.away >= 0.0 { 0.0 } else { 0.5 }, age: f.time, light: tint })
+    }
+}

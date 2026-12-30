@@ -1,0 +1,214 @@
+/// The picture of a land: the camera, and all layers from the sky to the leaves in front.
+namespace game
+
+struct Stage {
+    meadow: Meadow
+    far: Far
+    things: Things
+    fx: Fx
+    tails: [Tail; 2]
+    x: f32
+    y: f32
+    zoom: f32
+    t: f32
+    fresh: bool
+    /// The river is on the canvas already.
+    flooded: bool
+    /// The camera shows the whole land.
+    wide: bool
+    shake: rk.Shake
+    /// Where the title or the map wants the camera, or nothing.
+    look: Option<(f32, f32, f32)>
+}
+fn Stage.new(mut g: b2d.Game) -> Stage needs { b2d.Host } {
+    Stage { meadow: Meadow.new(mut g), far: Far.new(mut g), things: Things.new(), fx: Fx.new(), tails: [Tail.new(0.0, 0.0), Tail.new(0.0, 0.0)], x: 800.0, y: 500.0, zoom: 1.0, t: 0.0, fresh: true, flooded: false, wide: false, shake: rk.Shake.new(), look: .None }
+}
+/// Begin a land: paint its ground and sort its things.
+fn Stage.begin(mut s: Stage, mut g: b2d.Game, a: Art, w: World) needs { b2d.Host } {
+    s.meadow.paint(mut g, a, w.land)
+    s.things.place(w.land)
+    s.far.land = 99
+    s.fx.bits.clear()
+    for i in 0..2u64 { s.tails[i] = Tail.new(w.winds[i].x, w.winds[i].y - FLY) }
+    s.fresh = true
+    s.flooded = false
+    s.wide = false
+}
+
+fn Stage.follow(mut s: Stage, w: World, v: rk.View, dt: f32) {
+    let q = w.winds[0]
+    let (gx, gy, gz) = (q.x + q.fx * 90.0, q.y - 120.0, 1.0f32)
+    // The smallest zoom shows the whole land from side to side.
+    let least = rk.min(1.0, v.w / (WIDE - 8.0))
+    if w.people == 2 {
+        let p = w.winds[1]
+        gx = (q.x + p.x) * 0.5
+        gy = (q.y + p.y) * 0.5 - 110.0
+        gz = rk.clamp(rk.min(v.w / (abs(q.x - p.x) + 420.0), v.h / (abs(q.y - p.y) + 420.0)), least, 1.0)
+    }
+    if s.look is .Some(l) { let (x, y, z) = l; gx = x; gy = y; gz = rk.max(least, z) }
+    if s.wide { gz = least; gx = WIDE * 0.5; gy = 0.0 }
+    let k = if s.fresh { 1.0 } else { rk.ease(if s.wide { 1.2 } else { 2.2 }, dt) }
+    s.fresh = false
+    s.zoom += (gz - s.zoom) * k
+    s.x += (gx - s.x) * k
+    s.y += (gy - s.y) * k
+    let (hw, hh) = (v.w * 0.5 / s.zoom, v.h * 0.5 / s.zoom)
+    s.x = if hw * 2.0 >= WIDE - 8.0 { WIDE * 0.5 } else { rk.clamp(s.x, hw, WIDE - hw) }
+    // The lower edge of the picture never goes below the land.
+    s.y = rk.min(rk.max(s.y, hh - 100.0), HIGH - hh)
+}
+
+/// Let all that only the picture knows go on.
+fn Stage.step(mut s: Stage, w: World, dt: f32) {
+    s.t += dt
+    s.things.step(w, dt)
+    s.fx.take(w)
+    s.fx.step(w, w.land, dt)
+    for i in 0..w.people { s.tails[i].step(w.winds[i], s.t, dt) }
+}
+
+fn Stage.draw(mut s: Stage, mut g: b2d.Game, a: Art, w: World, v: rk.View, party: bool) needs { b2d.Host } {
+    // Canvases first: only what changed.
+    if w.river >= 1.0 && !s.flooded { s.flooded = true; s.meadow.flood(mut g, w.land) }
+    s.meadow.update(mut g, w)
+    s.far.update(mut g, a, w.land)
+    let t = s.t
+    let (hw, hh) = (v.w * 0.5 / s.zoom, v.h * 0.5 / s.zoom)
+    let (x0, x1, top) = (s.x - hw - 20.0, s.x + hw + 20.0, s.y - hh - 20.0)
+    v.camera(mut g, s.x + s.shake.x, s.y + s.shake.y, s.zoom, 0.0)
+    s.far.draw(mut g, a, w.land, w.awake, s.x, x0, x1, top, t)
+    if w.over < NEVER { arch(mut g, WIDE * 0.5, HOR + 80.0, 560.0, 26.0, rk.smooth((w.time - w.over - 2.0) * 0.5), 0.85) }
+    s.meadow.draw(mut g, a, w, x0 - 20.0, x1 + 20.0, t)
+    if w.river > 0.0 && !s.flooded { river_water(mut g, w.land, w.river, t) }
+    shine(mut g, w, t)
+    if w.land.sun is .Some(q) {
+        // Light falls through a hole in the sky.
+        let (sx, sy) = q
+        g.color(paper())
+        rk.put_with(mut g, a.get("sunspot"), sx, sy, 0.0, 1.0 + 0.03 * sin(t * 1.3), 1.0)
+        let c = b2d.hex(0xFFF2A0)
+        for i in 0..3u32 { let e = i.to_f32() - 1.0; let k = 0.20 + 0.06 * sin(t * 1.1 + e * 2.0); g.quad(a.white, b2d.Corner { x: sx + 120.0 + e * 26.0, y: sy - 430.0, color: c.with_alpha(0.0) }, b2d.Corner { x: sx + 150.0 + e * 26.0, y: sy - 430.0, color: c.with_alpha(0.0) }, b2d.Corner { x: sx + 44.0 + e * 62.0, y: sy + 14.0, color: c.with_alpha(k) }, b2d.Corner { x: sx - 24.0 + e * 62.0, y: sy + 14.0, color: c.with_alpha(k) }) }
+    }
+    // Shadows of the clouds.
+    for c in w.clouds { g.color(ink().with_alpha(0.13 + 0.07 * c.part_full())); let r = c.reach() * (0.86 + 0.14 * c.size.at / c.units.to_f32()); g.ellipse(c.x, c.y, r * 0.96, r * 0.36) }
+    for i in 0..w.people { g.color(ink().with_alpha(0.16)); g.ellipse(w.winds[i].x, w.winds[i].y, 25.0, 9.0) }
+    golden(mut g, a, w, t)
+    s.things.draw(mut g, a, w, x0, x1, t, party)
+    if w.land.sea { whale_water(mut g, a, w, t) }
+    // The rainbow stands behind the clouds.
+    if w.bow < NEVER { let age = w.time - w.bow; if age < 14.0 { arch(mut g, w.bow_x, w.bow_y - 10.0, 214.0, 13.0, rk.smooth(age * 0.9), 0.9 * rk.clamp((14.0 - age) * 0.7, 0.0, 1.0)) } }
+    s.fx.rain(w, t)
+    s.fx.life(w, x0, x1, t)
+    if w.land.cold is .Some(o) { for i in 0..22u32 { let q = (t * 0.16 + hash(i * 7) * 4.0) % 1.0; s.fx.spots.push(b2d.Spot { x: o.x + (hash(i * 3 + 1) * 2.0 - 1.0) * o.rx + sin(t + i.to_f32()) * 12.0, y: o.y - 190.0 + q * 190.0 + (hash(i * 5) - 0.5) * o.ry, size: 0.16 + hash(i) * 0.12, angle: t * 0.6 + i.to_f32(), cell: 49, tint: paper().with_alpha(rk.min(1.0, (1.0 - q) * 4.0) * rk.min(1.0, q * 5.0)).bits() }) } }
+    s.fx.draw(mut g, a)
+    // Clouds and winds, from the back to the front.
+    let order: Vec<(f32, u64)> = []
+    for n in 0..w.clouds.len() { order.push((w.clouds[n].y, n)) }
+    for i in 0..w.people { order.push((w.winds[i].y + 14.0, 100 + i)) }
+    order.sort_by({ p, q => let (x, _) = p; let (y, _) = q; if x < y { .Less } else if x > y { .Greater } else { .Equal } })
+    for o in order {
+        let (_, n) = o
+        if n >= 100 { draw_wind(mut g, a, w.winds[n - 100], s.tails[n - 100], n - 100, t); continue }
+        let c = w.clouds[n]
+        if c.x < x0 - 190.0 || c.x > x1 + 190.0 { continue }
+        draw_cloud(mut g, a, c, t, w.winds[0].x, w.winds[0].y)
+        sleep_marks(mut s.fx, c, t)
+    }
+    s.fx.draw(mut g, a)
+    front(mut g, a, w, s.x, s.y + hh, hw, t)
+}
+
+/// A rainbow of six bands. It opens from the left to the right.
+fn arch(mut g: b2d.Game, x: f32, y: f32, r: f32, wide: f32, k: f32, alpha: f32) needs { b2d.Host } {
+    if k <= 0.0 { return }
+    let tones: [u32; 6] = [0xFF5A5A, 0xFF9A3C, 0xFFE04A, 0x5CC26A, 0x5AB4F0, 0x9A6AE0]
+    g.line_width(wide + 1.0)
+    for i in 0..6u64 { g.color(b2d.hex(tones[i]).with_alpha(alpha)); g.arc(x, y, r - i.to_f32() * wide, 3.14159, 3.14159 + 3.14159 * k) }
+    g.color(paper())
+}
+/// Light that moves on the water.
+fn shine(mut g: b2d.Game, w: World, t: f32) needs { b2d.Host } {
+    let c = paper()
+    let n: u32 = 0
+    for l in w.land.lakes {
+        n += 1
+        for i in 0..5u32 {
+            let id = (i + n * 7).to_f32()
+            let q = (t * 0.22 + id * 0.37) % 1.0
+            let (dx, dy) = (sin(id * 2.4) * 0.62, cos(id * 1.7) * 0.5)
+            g.color(c.with_alpha(0.7 * sin(q * 3.14159)))
+            g.ellipse(l.o.x + (dx + (q - 0.5) * 0.14) * l.o.rx, l.o.y + dy * l.o.ry, 15.0 * (0.5 + 0.5 * sin(q * 3.14159)), 2.6)
+        }
+        // Rings where a cloud drinks.
+        for d in w.clouds { if d.drinks > 0.2 && !d.is_full() && over(l.o, d, 40.0) { for i in 0..3u32 { let q = (t * 0.9 + i.to_f32() / 3.0) % 1.0; g.color(c.with_alpha((1.0 - q) * 0.8)); g.line_width(4.0); let x = rk.clamp(d.x, l.o.x - l.o.rx * 0.5, l.o.x + l.o.rx * 0.5); g.ellipse_line(x, l.o.y, 14.0 + q * 60.0, 5.0 + q * 21.0) } } }
+    }
+    if w.land.sea { for i in 0..26u32 {
+        let id = i.to_f32()
+        let (x, y) = (hash(i * 13 + 2) * WIDE, HOR + 26.0 + hash(i * 19 + 7) * (HIGH - HOR - 60.0))
+        if !w.land.wet(x, y, 40.0) { continue }
+        let q = (t * 0.17 + id * 0.31) % 1.0
+        g.color(c.with_alpha(0.6 * sin(q * 3.14159)))
+        g.ellipse(x + q * 26.0, y, 22.0, 2.8)
+    } }
+    if w.river >= 1.0 && w.land.river.len() > 1 { for i in 0..16u32 { let k = (i.to_f32() / 16.0 + t * 0.035) % 1.0; let (x, y) = w.land.river_at(k); g.color(c.with_alpha(0.75)); g.ellipse(x, y - 4.0 + sin(i.to_f32() * 2.0) * 10.0, 13.0, 2.5) } }
+    g.color(c)
+}
+/// The hidden seed twinkles. With rain it becomes a golden flower.
+fn golden(mut g: b2d.Game, a: Art, w: World, t: f32) needs { b2d.Host } {
+    let (x, y) = w.land.gold
+    if x <= 0.0 { return }
+    if w.gold < NEVER {
+        let k = rk.pop((w.time - w.gold) * 1.2)
+        g.color(ink())
+        g.line_width(11.0)
+        g.line(x, y, x + sin(t * 1.4) * 3.0, y - 62.0 * k)
+        g.color(b2d.hex(0x5CC26A))
+        g.line_width(5.0)
+        g.line(x, y, x + sin(t * 1.4) * 3.0, y - 62.0 * k)
+        g.color(paper())
+        rk.put_with(mut g, a.get("flower_g"), x + sin(t * 1.4) * 3.0, y - 66.0 * k, sin(t * 1.4) * 0.12, k * 1.1, k * 1.1)
+    } else {
+        g.color(ink())
+        g.ellipse(x, y - 5.0, 15.0, 13.0)
+        g.color(b2d.hex(0xFFD23C))
+        g.ellipse(x, y - 5.0, 11.0, 9.0)
+        g.color(b2d.hex(0xFFF6C0))
+        g.ellipse(x - 3.0, y - 8.0, 4.0, 3.0)
+        g.color(paper())
+    }
+    let spots: Vec<b2d.Spot> = []
+    let high: f32 = if w.gold < NEVER { 66.0 } else { 14.0 }
+    for i in 0..4u32 { let q = (t * 0.5 + i.to_f32() * 0.25) % 1.0; let e = i.to_f32() * 2.1 + 0.6; spots.push(b2d.Spot { x: x + cos(e) * 34.0, y: y - high + sin(e) * 24.0, size: 0.44 * sin(q * 3.14159), angle: q * 1.5, cell: 51, tint: b2d.hex(0xFFE88A).bits() }) }
+    g.many(a.crowd, SPOT, SPOT, spots)
+}
+/// The whale lies in the water, so the sea covers its lower edge.
+fn whale_water(mut g: b2d.Game, a: Art, w: World, t: f32) needs { b2d.Host } {
+    for k in 0..w.wishes.len() {
+        if a.names[w.land.wishes[k].who] != "whale" { continue }
+        let q = w.wishes[k]
+        g.color(b2d.hex(0x4FB2E8))
+        g.ellipse(q.x, q.y + 8.0, 92.0, 15.0)
+        g.color(b2d.hex(0xD8F6FF))
+        g.line_width(5.0)
+        g.ellipse_line(q.x, q.y + 6.0, 88.0 + 5.0 * sin(t * 1.6), 14.0)
+        g.color(paper())
+    }
+}
+/// Leaves near the eye. They go faster than the land, and get green with it.
+fn front(mut g: b2d.Game, a: Art, w: World, x: f32, low: f32, hw: f32, t: f32) needs { b2d.Host } {
+    if w.land.sea || w.land.roofs.len() > 0 || low < HIGH - 80.0 { return }
+    let dry = b2d.hex(w.land.dry[1]).mix(ink(), 0.36)
+    let wet = b2d.hex(w.land.green[1]).mix(ink(), 0.30)
+    let c = dry.mix(wet, rk.smooth(w.awake * 1.5))
+    let spots: Vec<b2d.Spot> = []
+    for i in 0..34u32 {
+        let px = -380.0 + i.to_f32() * 76.0 + hash(i) * 40.0
+        let q = px + (px - x) * 0.22
+        if q < x - hw - 60.0 || q > x + hw + 60.0 { continue }
+        let k = 1.5 + hash(i * 3) * 1.1
+        spots.push(b2d.Spot { x: q, y: low + 14.0 - 16.0 * k + (HIGH - low) * 1.2, size: k * 0.5, angle: sin(t * 1.1 + i.to_f32()) * 0.05, cell: 8 + i % 8, tint: c.mix(ink(), hash(i * 5) * 0.2).bits() })
+    }
+    g.color(paper())
+    g.many(a.crowd, SPOT, SPOT, spots)
+}

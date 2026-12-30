@@ -52,13 +52,23 @@ struct Art {
     props: rk.Sheet
     glow: b2d.Image
     white: b2d.Image
+    /// The still picture of a place, with this number of pixels for one unit. 0 is a large screen, which has none.
+    still: b2d.Canvas
+    still_k: f32
 }
+/// The part of the world that the camera can see: x is -STILL_W / 2 to STILL_W / 2, and y starts at STILL_Y.
+const STILL_W: f32 = 2720.0
+const STILL_H: f32 = 1500.0
+const STILL_Y: f32 = -1010.0
 fn team_parts(s: rk.Sheet, what: str) -> [rk.Part; 8] fails { b2d.Error } {
     [s.part("alp_${what}")?, s.part("disco_${what}")?, s.part("fjord_${what}")?, s.part("punk_${what}")?, s.part("astro_${what}")?, s.part("nanny_${what}")?, s.part("robo_${what}")?, s.part("bat_${what}")?]
 }
 fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
     let s = rk.Sheet.load(mut g)?
+    let k = rk.View.of(g).s
+    let fits = STILL_W * k <= 4096.0
     Art {
+        still: if fits { g.make_canvas((STILL_W * k).to_u32(), (STILL_H * k).to_u32()) } else { g.make_canvas(4, 4) }, still_k: if fits { k } else { 0.0 }
         side: team_parts(s, "side")?, front: team_parts(s, "front")?, back: team_parts(s, "back")?, head: team_parts(s, "head")?, face: team_parts(s, "face")?, nape: team_parts(s, "nape")?
         ear: team_parts(s, "ear")?, beard: team_parts(s, "beard")?, tail: team_parts(s, "tail")?, pupil: team_parts(s, "pupil")?, lid: team_parts(s, "lid")?, neck: team_parts(s, "neck")?
         over: [s.part("disco_over")?, s.part("astro_over")?, s.part("nanny_over")?], overface: [s.part("disco_overface")?, s.part("astro_overface")?, s.part("nanny_overface")?]

@@ -1,0 +1,37 @@
+/// The pictures for effects and signs, and for the things on the floor.
+namespace game
+
+struct FxArt {
+    sheet: rk.Sheet
+    disc: rk.Part, tongue: rk.Part, flake: rk.Part, bubble: rk.Part, spark: rk.Part, star: rk.Part, star_empty: rk.Part, heart: rk.Part, heart_empty: rk.Part, coin: rk.Part, note: rk.Part, flower: rk.Part
+    arrow: rk.Part, ring: rk.Part, needle: rk.Part, wish: rk.Part, sign: [rk.Part; 3], btn_a: rk.Part, tick: rk.Part, lock: rk.Part
+    snail: rk.Part, hare: rk.Part, child: rk.Part, child2: rk.Part, candle: rk.Part, wick: rk.Part, gust: rk.Part, drop: rk.Part, crumb: rk.Part
+}
+fn FxArt.load(mut g: b2d.Game) -> FxArt needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.open(mut g, "fx")?
+    FxArt {
+        disc: s.part("disc")?, tongue: s.part("tongue")?, flake: s.part("flake")?, bubble: s.part("bubble")?, spark: s.part("spark")?, star: s.part("star")?, star_empty: s.part("star_empty")?, heart: s.part("heart")?, heart_empty: s.part("heart_empty")?, coin: s.part("coin")?, note: s.part("note")?, flower: s.part("flower")?
+        arrow: s.part("arrow")?, ring: s.part("ring")?, needle: s.part("needle")?, wish: s.part("wish")?, sign: [s.part("sign0")?, s.part("sign1")?, s.part("sign2")?], btn_a: s.part("btn_a")?, tick: s.part("tick")?, lock: s.part("lock")?
+        snail: s.part("snail")?, hare: s.part("hare")?, child: s.part("child")?, child2: s.part("child2")?, candle: s.part("candle")?, wick: s.part("wick_fire")?, gust: s.part("gust")?, drop: s.part("drop")?, crumb: s.part("crumb")?
+        sheet: move s
+    }
+}
+
+struct StationArt {
+    sheet: rk.Sheet
+    stove: rk.Part, fire: rk.Part, pan_back: rk.Part, pan_front: rk.Part, table: rk.Part, bowl_back: rk.Part, bowl_front: rk.Part, big_back: rk.Part, big_front: rk.Part
+    /// Sleep, hungry, ooh, star, fear and dizzy.
+    face: [rk.Part; 6]
+    crate: [rk.Part; 3]
+    soot: rk.Part, foot: rk.Part, mouth: rk.Part
+}
+fn StationArt.load(mut g: b2d.Game) -> StationArt needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.open(mut g, "stations")?
+    StationArt {
+        stove: s.part("stove")?, fire: s.part("glow_in")?, pan_back: s.part("pan_back")?, pan_front: s.part("pan_front")?, table: s.part("table")?, bowl_back: s.part("bowl_back")?, bowl_front: s.part("bowl_front")?, big_back: s.part("big_back")?, big_front: s.part("big_front")?
+        face: [s.part("w_sleep")?, s.part("w_hungry")?, s.part("w_ooh")?, s.part("w_star")?, s.part("w_fear")?, s.part("w_dizzy")?]
+        crate: [s.part("crate0")?, s.part("crate1")?, s.part("crate2")?]
+        soot: s.part("soot_body")?, foot: s.part("soot_foot")?, mouth: s.part("soot_mouth")?
+        sheet: move s
+    }
+}

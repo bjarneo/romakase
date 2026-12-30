@@ -1,0 +1,65 @@
+/// The rooms as they stand in data/levels.txt. Each letter is one cell of the drum, as it lies at the start.
+namespace game
+
+const AIR: u8 = 0
+/// Clothes: the ground.
+const CLOTH: u8 = 1
+/// Flaps are closed until their buttonholes have buttons. There are two groups.
+const FLAP_A: u8 = 2
+const FLAP_B: u8 = 3
+/// A zip that is still closed.
+const ZIP: u8 = 4
+/// Wool that a moth can eat.
+const WOOL: u8 = 5
+/// A magnet.
+const IRON: u8 = 6
+
+struct Level {
+    name: str
+    /// 0 cotton, 1 wool, 2 night, 3 spin dryer.
+    place: u32
+    n: i32
+    rows: Vec<str>
+    /// The drum turns by itself after so many seconds. 0 is never.
+    auto_wait: f32
+    /// The turns that it does in a circle: R and L.
+    auto_way: str
+    /// Whether the player can turn the drum.
+    hand: bool
+    /// The seconds for the third star.
+    par: f32
+    /// Help for a child: which picture the room shows first.
+    tip: str
+}
+fn Level.new() -> Level { Level { name: "", place: 0, n: 0, rows: [], auto_wait: 0.0, auto_way: "R", hand: true, par: 60.0, tip: "" } }
+
+/// Read all rooms of a file.
+fn read_levels(text: str) -> Vec<Level> {
+    let out: Vec<Level> = []
+    let l = Level.new()
+    let map = false
+    for line in text.lines() {
+        if line.len() == 0 {
+            if map { l.n = l.rows.len().to_i32(); out.push(move l); l = Level.new(); map = false }
+            continue
+        }
+        if map { l.rows.push(line.clone()); continue }
+        let f = line.split(" ")
+        match f[0] {
+            "name" => { l.name = line[5..line.len()].clone() }
+            "place" => { l.place = whole(f[1]) }
+            "auto" => { l.auto_wait = number(f[1]); l.auto_way = f[2].clone(); l.hand = f.len() > 3 }
+            "par" => { l.par = number(f[1]) }
+            "tip" => { l.tip = f[1].clone() }
+            "map" => { map = true }
+            _ => {}
+        }
+    }
+    if map { l.n = l.rows.len().to_i32(); out.push(move l) }
+    out
+}
+fn Level.at(l: Level, x: i32, y: i32) -> u8 {
+    if y < 0 || x < 0 || y >= l.n { return 35 }
+    let row = std.bytes.of_str(l.rows[y.to_u64()])
+    if x.to_u64() >= row.len() { 35 } else { row[x.to_u64()] }
+}

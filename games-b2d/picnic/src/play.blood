@@ -1,0 +1,157 @@
+/// One picnic on the screen: the world, the eye that follows, who plays, and the end.
+namespace game
+
+// Who plays.
+const ALONE: u8 = 0
+const TOGETHER: u8 = 1
+const RACE: u8 = 2
+/// One player against the computer.
+const RACE_BOT: u8 = 3
+/// The computer plays, behind the title and in the tests.
+const DEMO: u8 = 4
+
+struct Play {
+    w: World
+    mode: u8
+    cam: Cam
+    bots: Vec<Bot>
+    teach: Teach
+    /// The count before the start, and a bump of the number of ants.
+    ready: f32
+    bump: f32
+    ants: u64
+    /// Ants that came since the last number rose.
+    fresh: u32
+    fresh_age: f32
+    age: f32
+}
+fn start_level(n: u64, mode: u8, rich: bool) -> Level {
+    let l = if mode == RACE || mode == RACE_BOT { arena(n) } else { level(n) }
+    if mode == TOGETHER { l.start += l.start / 2 + 4 }
+    // Behind the title a big crowd walks from the first second.
+    if mode == DEMO && rich { l.start = 260 }
+    l
+}
+fn Play.new(n: u64, mode: u8, seed: u64) -> Play { Play.make(n, mode, seed, false) }
+fn Play.make(n: u64, mode: u8, seed: u64, rich: bool) -> Play {
+    let people = if mode == ALONE || mode == DEMO { 1u64 } else { 2u64 }
+    let w = World.new(start_level(n, mode, rich), people, seed)
+    let bots: Vec<Bot> = [Bot.new(w, if mode == DEMO { 0.25 } else { 0.9 })]
+    let ants = w.ants.len()
+    let p = Play { cam: Cam { x: w.scouts[0].x, y: w.scouts[0].y, zoom: 1.0 }, w, mode, bots, teach: Teach {}, ready: if mode == DEMO { 0.0 } else { 0.7 }, bump: 0.0, ants, fresh: 0, fresh_age: 0.0, age: 0.0 }
+    p
+}
+/// Put the eye where it wants to be, at once.
+fn Play.look(mut p: Play, v: rk.View) { for _ in 0..3u32 { p.eye(v, 10.0) } }
+
+/// Let the eye follow the scouts.
+fn Play.eye(mut p: Play, v: rk.View, dt: f32) {
+    let l = p.w.level
+    let (gx, gy, gz) = (0.0f32, 0.0f32, 1.0f32)
+    let s = p.w.scouts[0]
+    if p.w.race {
+        gx = l.w * 0.5
+        gy = l.h * 0.5 - 20.0
+        gz = rk.min(v.w / (l.w + 90.0), v.h / (l.h + 210.0))
+    } else if p.w.people == 2 {
+        let s2 = p.w.scouts[1]
+        gx = (s.x + s2.x) * 0.5
+        gy = (s.y + s2.y) * 0.5
+        gz = rk.clamp(rk.min((v.w - 300.0) / rk.max(1.0, abs(s.x - s2.x)), (v.h - 330.0) / rk.max(1.0, abs(s.y - s2.y))), 0.56, 0.98 - 0.16 * std.f32.sqrt(p.w.ants.len().to_f32() / 1000.0))
+    } else {
+        gx = s.x + s.vx * 0.35
+        gy = s.y + s.vy * 0.28 - 20.0
+        gz = 1.08 - 0.3 * std.f32.sqrt(p.w.ants.len().to_f32() / 1000.0)
+    }
+    if p.w.won >= 0.0 && !p.w.race {
+        // The end: look at the nest, where all are glad.
+        gx = p.w.nests[0].x
+        gy = p.w.nests[0].y + 40.0
+        gz = 1.05
+    }
+    p.cam.zoom += (gz - p.cam.zoom) * rk.ease(1.6, dt)
+    let z = p.cam.zoom
+    let (hw, hh) = (v.w * 0.5 / z, v.h * 0.5 / z)
+    let (lo_x, hi_x) = (hw - 130.0, l.w - hw + 130.0)
+    let (lo_y, hi_y) = (hh - 230.0, l.h - hh + 120.0)
+    gx = if lo_x > hi_x { l.w * 0.5 } else { rk.clamp(gx, lo_x, hi_x) }
+    gy = if lo_y > hi_y { (lo_y + hi_y) * 0.5 } else { rk.clamp(gy, lo_y, hi_y) }
+    let soft = rk.ease(if p.w.won >= 0.0 { 2.0 } else { 4.2 }, dt)
+    p.cam.x += (gx - p.cam.x) * soft
+    p.cam.y += (gy - p.cam.y) * soft
+}
+/// Two players on one picnic stay close to each other: the hand that pulls away gets weak.
+fn Play.leash(p: Play, i: u64, h: rk.Hand, v: rk.View) -> rk.Hand {
+    let (s, o) = (p.w.scouts[i], p.w.scouts[1 - i])
+    let (rx, ry) = ((v.w - 170.0) / 0.56, (v.h - 250.0) / 0.56)
+    let out = h
+    if abs(s.x - o.x) > rx * 0.92 && (s.x - o.x) * h.x > 0.0 { out.x = 0.0 }
+    if abs(s.y - o.y) > ry * 0.92 && (s.y - o.y) * h.y > 0.0 { out.y = 0.0 }
+    out
+}
+fn Play.step(mut p: Play, hands: rk.Hands, v: rk.View, dt: f32) {
+    p.ready = rk.max(0.0, p.ready - dt)
+    let h: [rk.Hand; 2] = [hands.all, rk.Hand {}]
+    match p.mode {
+        0 => {}
+        1 => { h = [hands.one, hands.two]; h = [p.leash(0, h[0], v), p.leash(1, h[1], v)] }
+        2 => { h = [hands.one, hands.two] }
+        3 => { h[1] = p.rival(dt) }
+        _ => { h[0] = p.bots[0].hand(p.w, 0, dt) }
+    }
+    if p.ready > 0.0 { h = [rk.Hand {}, rk.Hand {}] }
+    p.advance(h, v, dt)
+}
+fn Play.advance(mut p: Play, h: [rk.Hand; 2], v: rk.View, dt: f32) {
+    p.age += dt
+    p.w.step(dt, h)
+    if p.mode != DEMO { let one = h[0]; p.teach.update(p.w, one, dt) }
+    p.bump = rk.max(0.0, p.bump - dt * 5.0)
+    if p.w.ants.len() > p.ants { p.fresh += (p.w.ants.len() - p.ants).to_u32(); p.ants = p.w.ants.len(); p.bump = 1.0; p.fresh_age = 0.0 }
+    p.fresh_age += dt
+    p.eye(v, dt)
+}
+/// All that a picnic shows. `bar`: also the numbers and the top.
+fn Play.draw(mut p: Play, mut g: b2d.Game, a: Art, mut s: Scene, mut e: Effects, v: rk.View, dt: f32, bar: bool) needs { b2d.Host } {
+    e.answer(mut g, mut p.w, p.cam)
+    if p.fresh > 0 && p.fresh_age > 0.12 {
+        let n = p.w.nests[0]
+        if !p.w.race { e.pops.push(Pop { x: n.x, y: n.y - 90.0, age: 0.0, what: 0, n: p.fresh }) }
+        p.fresh = 0
+    }
+    e.update(mut g, p.w, dt)
+    let c = Cam { x: p.cam.x + e.shake.x, y: p.cam.y + e.shake.y, zoom: p.cam.zoom }
+    s.draw(mut g, a, p.w, v, c, dt)
+    e.draw(mut g)
+    s.air(mut g, a, p.w, v, c)
+    v.hud(mut g)
+    if !bar { return }
+    tags(mut g, a, p.w, v, c, s.time)
+    e.numbers(mut g, a, v, c)
+    if p.mode == ALONE || p.mode == TOGETHER { p.teach.draw(mut g, a, p.w, v, c, s.time) }
+    top_bar(mut g, a, p.w, v, s.time, p.bump)
+    if p.mode != DEMO { banner(mut g, a, p.w, v, p.age) }
+}
+/// The computer in a race. It is kind: it rests longer when it is in front.
+fn Play.rival(mut p: Play, dt: f32) -> rk.Hand {
+    let lead = p.w.nests[1].points.to_f32() - p.w.nests[0].points.to_f32()
+    p.bots[0].slow = rk.clamp(3.2 + lead / 22.0, 1.2, 14.0)
+    p.bots[0].hand(p.w, 1, dt)
+}
+/// The computer plays for all people. For tests.
+fn Play.watch(mut p: Play, v: rk.View, dt: f32) {
+    while p.bots.len() < 2 { p.bots.push(Bot.new(p.w, 0.3)) }
+    p.ready = 0.0
+    if p.mode == RACE_BOT {
+        // A slow player against the kind computer.
+        p.bots[1].slow = 3.0
+        let one = p.bots[1].hand(p.w, 0, dt)
+        let two = p.rival(dt)
+        p.advance([one, two], v, dt)
+        return
+    }
+    let h: [rk.Hand; 2] = [p.bots[0].hand(p.w, 0, dt), if p.w.people == 2 { p.bots[1].hand(p.w, 1, dt) } else { rk.Hand {} }]
+    p.advance(h, v, dt)
+}
+/// Nobody plays: the ants are glad behind the card at the end.
+fn Play.rest(mut p: Play, v: rk.View, dt: f32) { p.advance([rk.Hand {}, rk.Hand {}], v, dt) }

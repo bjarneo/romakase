@@ -1,0 +1,68 @@
+/// How a sock moves: its cloth follows its body a little late, as real cloth does.
+namespace game
+
+/// A value that swings to another one.
+@derive(Copy)
+struct Spring { x: f32, v: f32 }
+fn Spring.go(mut s: Spring, to: f32, hard: f32, soft: f32, dt: f32) {
+    s.v += ((to - s.x) * hard - s.v * soft) * dt
+    s.x += s.v * dt
+}
+
+@derive(Copy)
+struct Doll {
+    who: u64
+    lean: Spring
+    flop: Spring
+    tall: Spring
+    toe: Spring
+    hop: f32
+    face: f32
+    look_x: f32
+    look_y: f32
+    blink: f32
+    /// Seconds of joy, of fear and of dizziness that are left.
+    glad: f32
+    scare: f32
+    dizzy: f32
+    idle: f32
+    was_x: f32
+    was_y: f32
+}
+fn Doll.new(who: u64) -> Doll {
+    let zero = Spring { x: 0.0, v: 0.0 }
+    Doll { who, lean: zero, flop: zero, tall: Spring { x: 1.0, v: 0.0 }, toe: zero, hop: 0.0, face: 1.0, look_x: 0.6, look_y: 0.0, blink: 2.0, glad: 0.0, scare: 0.0, dizzy: 0.0, idle: 0.0, was_x: 0.0, was_y: 0.0 }
+}
+/// Move the cloth. `vx` and `vy` are cells in a second. `to_x` and `to_y` are where it looks.
+fn Doll.update(mut d: Doll, dt: f32, vx: f32, vy: f32, ground: bool, face: f32, to_x: f32, to_y: f32) {
+    d.face = near_to(d.face, face, dt * 11.0)
+    let run = vx * face
+    d.lean.go(rk.clamp(run * 0.045, -0.3, 0.3), 190.0, 15.0, dt)
+    d.flop.go(rk.clamp(-run * 0.075 - d.lean.v * 0.05, -0.8, 0.8), 95.0, 6.5, dt)
+    let want: f32 = if !ground { 1.0 + rk.clamp(-vy * 0.02, -0.1, 0.2) } else { 1.0 + sin(d.idle * 2.6) * 0.025 }
+    d.tall.go(want, 300.0, 15.0, dt)
+    d.toe.go(if !ground { rk.clamp(-vy * 0.06, -0.7, 0.55) } else { 0.0 }, 160.0, 12.0, dt)
+    d.idle += dt
+    // It walks in small hops, because it has one foot.
+    if ground && abs(vx) > 0.8 { d.hop += dt * (5.5 + abs(vx) * 1.7); d.tall.x += cos(d.hop * 2.0) * dt * 1.3; d.idle = 0.0 } else { d.hop = 0.0 }
+    d.look_x += (rk.clamp(to_x, -1.0, 1.0) - d.look_x) * rk.ease(12.0, dt)
+    d.look_y += (rk.clamp(to_y, -1.0, 1.0) - d.look_y) * rk.ease(12.0, dt)
+    d.blink -= dt
+    if d.blink < 0.0 { d.blink = 2.2 + luck((d.idle * 60.0).to_i32(), d.who.to_i32(), 3) * 2.6 }
+    d.glad = rk.max(0.0, d.glad - dt)
+    d.scare = rk.max(0.0, d.scare - dt)
+    d.dizzy = rk.max(0.0, d.dizzy - dt)
+}
+fn Doll.squash(mut d: Doll, k: f32) { d.tall.v -= k * 5.5 }
+fn Doll.stretch(mut d: Doll, k: f32) { d.tall.v += k * 4.5 }
+fn Doll.mood(d: Doll) -> Mood { if d.glad > 0.0 { .Glad } else if d.scare > 0.0 { .Oh } else if d.dizzy > 0.0 { .Dizzy } else { .Calm } }
+fn Doll.pose(d: Doll) -> Pose {
+    let swing = sin(d.hop) * 0.12
+    let up: f32 = if d.glad > 0.0 { -0.34 } else { 0.0 }
+    Pose {
+        lean: d.lean.x, flop: d.flop.x, tall: rk.clamp(d.tall.x, 0.55, 1.5), toe: d.toe.x + rk.max(0.0, sin(d.hop * 2.0)) * 0.3
+        ax: 0.24 + swing * 0.6, ay: 0.16 + up - d.tall.v * 0.03 + swing * 0.5, bx: -0.24 + swing * 0.6, by: 0.16 + up - d.tall.v * 0.03 - swing * 0.5
+        look_x: d.look_x, look_y: d.look_y, shut: d.blink < 0.13, mood: d.mood()
+    }
+}
+fn Doll.lift(d: Doll) -> f32 { abs(sin(d.hop)) * 0.1 }

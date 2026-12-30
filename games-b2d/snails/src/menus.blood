@@ -1,0 +1,250 @@
+/// The screens with a choice: the title, how to play, the gardens, and the shells.
+namespace game
+
+const CARDS: u64 = 6
+const CARD_ART: [str; 6] = ["i_cup", "i_garden", "i_clock", "i_palette", "i_frame", "i_shell"]
+const CARD_NAME: [str; 6] = ["Cup", "One garden", "Paint it all", "Free paint", "Gallery", "Shells"]
+const CARD_INK: [u8; 6] = [2, 1, 3, 5, 6, 4]
+
+/// A card with a drawing. It is a pencil drawing until somebody chooses it.
+fn card(mut g: b2d.Game, x: f32, y: f32, w: f32, h: f32, k: f32, c: b2d.Color, on: bool) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    g.color(ink().with_alpha(0.3))
+    g.round_rect(-w * 0.5 - 3.0, -h * 0.5 + 6.0, w + 6.0, h + 6.0, 24.0)
+    g.color(if on { ink() } else { b2d.hex(0x6C6678) })
+    g.round_rect(-w * 0.5 - 5.0, -h * 0.5 - 5.0, w + 10.0, h + 10.0, 25.0)
+    g.color(if on { c.mix(ink(), 0.22) } else { b2d.hex(0xD6D2DC) })
+    g.round_rect(-w * 0.5, -h * 0.5, w, h, 20.0)
+    g.color(if on { c } else { b2d.hex(0xF8F5EE) })
+    g.round_rect(-w * 0.5, -h * 0.5, w, h - 7.0, 20.0)
+    g.color(paper().with_alpha(if on { 0.45 } else { 0.9 }))
+    g.round_rect(-w * 0.5 + 14.0, -h * 0.5 + 6.0, w - 28.0, 6.0, 3.0)
+    g.color(paper())
+    g.pop()
+}
+
+/// Words on a card: written with a pencil until somebody chooses it.
+fn label(mut g: b2d.Game, l: rk.Look, s: str, x: f32, y: f32, size: f32, on: bool) needs { b2d.Host } {
+    if on { say(mut g, l, s, x, y, size, l.paper, .Middle) } else { note(mut g, l, s, x, y, size, b2d.hex(0x6C6678), .Middle) }
+}
+/// Make the garden behind a menu dark.
+fn dim(mut g: b2d.Game, v: rk.View, k: f32) needs { b2d.Host } {
+    g.color(b2d.hex(0x2A1B5A).with_alpha(k))
+    g.rect(0.0, 0.0, v.w, v.h)
+    g.color(paper())
+}
+
+struct Title { at: u64, age: f32, was: u64, pop: f32 }
+fn Title.new() -> Title { Title { at: 0, age: 0.0, was: 0, pop: 1.0 } }
+/// Returns the card that somebody chose.
+fn Title.update(mut m: Title, g: b2d.Game, v: rk.View, h: rk.Hand, dt: f32) -> Option<u64> needs { b2d.Host } {
+    m.age += dt
+    m.pop = rk.min(1.0, m.pop + dt * 5.0)
+    let was = m.at
+    if h.step_x > 0 { m.at = (m.at + 1) % CARDS }
+    if h.step_x < 0 { m.at = (m.at + CARDS - 1) % CARDS }
+    if m.age > 0.6 && g.mouse_pressed(.Left) {
+        let p = g.mouse()
+        for i in 0..CARDS { let (x, y) = card_place(v, i); if std.f32.abs(p.x / v.s - x) < 68.0 && std.f32.abs(p.y / v.s - y) < 72.0 { m.at = i; return .Some(i) } }
+    }
+    if m.at != was { m.pop = 0.0 }
+    if h.a_hit && m.age > 0.6 { return .Some(m.at) }
+    .None
+}
+fn card_place(v: rk.View, i: u64) -> (f32, f32) { (v.w * 0.5 + (i.to_f32() - 2.5) * 148.0, v.h - 132.0) }
+fn Title.draw(m: Title, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, logo: Logo, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    logo.draw(mut g, v.w * 0.5, 196.0 + std.f32.sin(t * 1.3) * 4.0, m.age)
+    for i in 0..CARDS {
+        let on = i == m.at
+        let (x, y0) = card_place(v, i)
+        let k = rk.pop((m.age - 0.7 - i.to_f32() * 0.07) * 4.0)
+        if k <= 0.0 { continue }
+        let y = y0 - (if on { 12.0 * rk.pop(m.pop) + std.f32.sin(t * 3.0) * 2.0 } else { 0.0 })
+        let size = k * (if on { 1.0 + 0.14 * rk.pop(m.pop) } else { 0.94 })
+        card(mut g, x, y, 128.0, 128.0, size, hue(CARD_INK[i]).mix(paper(), 0.25), on)
+        let p = a.two(CARD_ART[i])
+        show_two(mut g, p, if on { 1 } else { 0 }, false, x, y + 2.0 + (if i == 0 { 2.0 } else { 6.0 }), if on { std.f32.sin(t * 5.0) * 0.06 } else { 0.0 }, size * 1.04, size * 1.04)
+    }
+    let (x, y) = card_place(v, m.at)
+    if m.age > 1.1 { say(mut g, l, CARD_NAME[m.at], rk.clamp(x, 110.0, v.w - 110.0), y + 104.0, 34.0, l.paper, .Middle) }
+}
+
+/// How many people, together or not, and how quick the computer is.
+struct Ask { set: Setup, row: u64, rows: u64, age: f32, pop: f32 }
+fn Ask.new(b: Book, rows: u64) -> Ask { Ask { set: Setup { people: b.people, teams: b.teams && rows > 1, speed: b.speed }, row: 0, rows, age: 0.0, pop: 1.0 } }
+/// Returns true when everything is chosen.
+fn Ask.update(mut q: Ask, h: rk.Hand, dt: f32) -> bool {
+    q.age += dt
+    q.pop = rk.min(1.0, q.pop + dt * 5.0)
+    if h.step_y > 0 { q.row = (q.row + 1) % q.rows }
+    if h.step_y < 0 { q.row = (q.row + q.rows - 1) % q.rows }
+    if h.step_x != 0 {
+        q.pop = 0.0
+        match q.row {
+            0 => { q.set.people = 3 - q.set.people }
+            1 => { q.set.teams = !q.set.teams }
+            _ => { q.set.speed = if h.step_x > 0 { (q.set.speed + 1) % 3 } else { (q.set.speed + 2) % 3 } }
+        }
+    }
+    h.a_hit && q.age > 0.35
+}
+fn Ask.draw(q: Ask, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    dim(mut g, v, 0.52)
+    let mid = v.w * 0.5
+    say(mut g, l, "Who paints?", mid, 62.0, 60.0, l.paper, .Middle)
+    let high: f32 = 172.0
+    let top = v.h * 0.5 - high * 0.5 * (q.rows.to_f32() - 1.0) + 8.0
+    for r in 0..q.rows {
+        let n: u64 = if r == 2 { 3 } else { 2 }
+        let y = top + r.to_f32() * high
+        let here = r == q.row
+        let at: u64 = match r { 0 => q.set.people - 1, 1 => if q.set.teams { 1 } else { 0 }, _ => q.set.speed }
+        let k = rk.pop((q.age - r.to_f32() * 0.08) * 4.0)
+        if here { for side in [-1.0f32, 1.0] { rk.put_with(mut g, a.get("arrow"), mid + side * (n.to_f32() * 124.0 + 26.0 + std.f32.sin(t * 5.0) * 5.0), y, if side < 0.0 { 3.14159 } else { 0.0 }, 0.9 * k, 0.9 * k) } }
+        for i in 0..n {
+            let x = mid + (i.to_f32() - (n.to_f32() - 1.0) * 0.5) * 244.0
+            let on = i == at
+            let c = [hue(1), hue(3), hue(6)][r]
+            let size = k * (if on && here { 1.0 + 0.05 * rk.pop(q.pop) } else { 0.94 })
+            card(mut g, x, y, 226.0, 140.0, size, c.mix(paper(), 0.35), on)
+            if r == 0 {
+                if i == 0 { mug(mut g, a, x - 4.0, y - 10.0, ORDER[0], b.shells[0], 1.1, on, t) } else { mug(mut g, a, x - 52.0, y - 10.0, ORDER[0], b.shells[0], 1.0, on, t); mug(mut g, a, x + 44.0, y - 10.0, ORDER[1], b.shells[1], 1.0, on, t) }
+            } else if r == 1 {
+                for z in 0..4u64 { let c: u8 = if i == 0 { ORDER[z] } else if z < 2 { 1 } else { 3 }; mug(mut g, a, x - 80.0 + z.to_f32() * 48.0 + (if i == 1 && z > 1 { 7.0 } else if i == 1 { -9.0 } else { 0.0 }), y - 8.0, c, z, 0.66, on, t) }
+            } else {
+                mug(mut g, a, x - 14.0, y - 8.0, 6, 1, 0.95, i == 2, t)
+                if i == 0 { for z in 0..2u32 { rk.put_with(mut g, a.zed, x + 40.0 + z.to_f32() * 22.0, y - 30.0 - z.to_f32() * 16.0 + std.f32.sin(t * 3.0 + z.to_f32()) * 3.0, 0.15, 0.7 + z.to_f32() * 0.2, 0.7 + z.to_f32() * 0.2) } }
+                if i == 2 { g.color(ink()); g.line_width(6.0); for z in 0..3u32 { let o = z.to_f32() * 15.0; g.line(x - 88.0 + (if z == 1 { -8.0 } else { 0.0 }), y - 24.0 + o, x - 54.0, y - 24.0 + o) }; g.color(paper()) }
+            }
+            let name = match r { 0 => if i == 0 { "1 player" } else { "2 players" }, 1 => if i == 0 { "On your own" } else { "Teams" }, _ => ["Slow", "Normal", "Fast"][i] }
+            label(mut g, l, name, x, y + 46.0, 27.0, on)
+        }
+    }
+    rk.help(mut g, l, v, ["A", "Go", "B", "Back"])
+}
+
+/// The gardens in rows of four. The free mode has one more: empty paper.
+struct Pick { at: u64, n: u64, age: f32, pop: f32 }
+fn Pick.new(n: u64, at: u64) -> Pick { Pick { at, n, age: 0.0, pop: 1.0 } }
+fn Pick.update(mut p: Pick, h: rk.Hand, dt: f32) -> bool {
+    p.age += dt
+    p.pop = rk.min(1.0, p.pop + dt * 5.0)
+    let was = p.at
+    let row = p.columns()
+    if h.step_x > 0 { p.at = (p.at + 1) % p.n }
+    if h.step_x < 0 { p.at = (p.at + p.n - 1) % p.n }
+    if h.step_y > 0 { p.at = if p.at + row < p.n { p.at + row } else { p.at % row } }
+    if h.step_y < 0 { p.at = if p.at >= row { p.at - row } else if p.at + row < p.n { p.at + row } else { p.at } }
+    if p.at != was { p.pop = 0.0 }
+    h.a_hit && p.age > 0.35
+}
+fn Pick.columns(p: Pick) -> u64 { if p.n == 9 { 3 } else { 4 } }
+const BADGE: [str; 9] = ["frog", "tulip", "knight", "train", "vent", "ball", "alien", "jelly", "e8a"]
+fn Pick.draw(p: Pick, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, solo: bool, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    dim(mut g, v, 0.52)
+    let mid = v.w * 0.5
+    say(mut g, l, "Where?", mid, 56.0, 60.0, l.paper, .Middle)
+    let row = p.columns()
+    let (gx, gy): (f32, f32) = if row == 4 { (226.0, 262.0) } else { (256.0, 188.0) }
+    let (cw, ch): (f32, f32) = if row == 4 { (204.0, 226.0) } else { (234.0, 160.0) }
+    let lines = (p.n + row - 1) / row
+    for i in 0..p.n {
+        let on = i == p.at
+        let x = mid + ((i % row).to_f32() - (row.to_f32() - 1.0) * 0.5) * gx
+        let y = v.h * 0.5 + 14.0 + ((i / row).to_f32() - (lines.to_f32() - 1.0) * 0.5) * gy
+        let k = rk.pop((p.age - i.to_f32() * 0.04) * 4.0) * (if on { 1.0 + 0.07 * rk.pop(p.pop) } else { 0.95 })
+        if k <= 0.0 { continue }
+        let (_, bright) = mood_of(i)
+        card(mut g, x, y, cw, ch, k, b2d.hex(bright), on)
+        let mid_y = y - (if solo { 48.0 } else { 14.0 }) - (if row == 3 { 4.0 } else { 0.0 })
+        badge(mut g, a, i, x, mid_y, k * (if solo { 1.05 } else if row == 4 { 1.35 } else { 0.9 }), on, t)
+        label(mut g, l, NAMES[i], x, y + ch * 0.5 - (if solo { 74.0 } else { 30.0 }), 26.0, on)
+        if solo { stars(mut g, a, x, y + ch * 0.5 - 28.0, b.stars[i].to_f32() * (if p.age > 0.5 { 1.0 } else { 0.0 }), 0.62, 46.0) }
+    }
+    rk.help(mut g, l, v, ["A", "Go", "B", "Back"])
+}
+/// The sign of a garden: what is special there.
+fn badge(mut g: b2d.Game, a: Art, i: u64, x: f32, y: f32, k: f32, on: bool, t: f32) needs { b2d.Host } {
+    let c: u8 = if on { [1u8, 1, 4, 3, 1, 3, 1, 1, 1][i] } else { 0 }
+    let sway = if on { std.f32.sin(t * 5.0) * 0.08 } else { 0.0 }
+    match i {
+        0 => { show_two(mut g, a.two("frog_sit"), c, false, x, y + 42.0 * k, sway, 0.85 * k, 0.85 * k) }
+        1 => { show_two(mut g, a.tulip[0], c, false, x, y + 40.0 * k, 0.0, k, k); show_two(mut g, a.tulip[1], c, false, x, y + 38.0 * k, sway * 0.5, k, k); show_two(mut g, a.tulip[2], c, true, x + sway * 30.0, y + 6.0 * k, sway, k, k) }
+        2 => { show_two(mut g, a.piece[2], 2 * c / 4, true, x + 26.0 * k, y + 34.0 * k, 0.0, k * 0.9, k * 0.9); show_two(mut g, a.piece[0], c, true, x - 20.0 * k, y + 40.0 * k, sway, k * 1.05, k * 1.05) }
+        3 => { show_two(mut g, a.engine, c, true, x - 4.0 * k, y + 6.0 * k, sway, k * 1.05, k * 1.05) }
+        4 => { show_two(mut g, a.vent, c, false, x, y + 4.0 * k, 0.0, k * 1.2, k * 1.2); show_two(mut g, a.blades, c, false, x, y + 4.0 * k, if on { t * 9.0 } else { 0.4 }, k * 1.2, k * 1.2); show_two(mut g, a.grate, c, false, x, y + 4.0 * k, 0.0, k * 1.2, k * 1.2) }
+        5 => { show_two(mut g, a.two("snowman"), c, false, x - 22.0 * k, y + 42.0 * k, sway, k * 0.78, k * 0.78); show_two(mut g, a.ball, c, true, x + 36.0 * k, y + 24.0 * k, 0.0, k * 0.8, k * 0.8); show_two(mut g, a.spots, c, true, x + 36.0 * k, y + 24.0 * k, if on { t } else { 0.0 }, k * 0.76, k * 0.76) }
+        6 => { show_two(mut g, a.two("rocket"), c, false, x - 26.0 * k, y + 34.0 * k, sway, k * 0.7, k * 0.7); show_two(mut g, a.alien, c, false, x + 32.0 * k, y + 40.0 * k, -sway, k, k) }
+        7 => { show_two(mut g, a.two("cupcake"), c, false, x + 24.0 * k, y + 36.0 * k, sway, k * 0.72, k * 0.72); show_two(mut g, a.jelly, c, true, x - 30.0 * k, y + 32.0 * k, 0.0, k, k * (1.0 + sway)); show_two(mut g, a.jelly_top, c, false, x - 30.0 * k, y + 32.0 * k, 0.0, k, k) }
+        _ => { show_two(mut g, a.two("pot"), c, false, x, y + 48.0 * k, sway, k * 0.9, k * 0.9) }
+    }
+}
+
+/// The shells: stars open more of them.
+struct Shells { at: u64, who: u64, age: f32, pop: f32, no: f32 }
+fn Shells.new(b: Book) -> Shells { Shells { at: b.shells[0], who: 0, age: 0.0, pop: 1.0, no: 0.0 } }
+/// Returns 1 when a person takes a shell, and 2 when it is still closed.
+fn Shells.update(mut q: Shells, mut b: Book, h: rk.Hand, dt: f32) -> u32 {
+    q.age += dt
+    q.pop = rk.min(1.0, q.pop + dt * 4.0)
+    q.no = rk.max(0.0, q.no - dt)
+    let was = q.at
+    if h.step_x > 0 { q.at = (q.at + 1) % 8 }
+    if h.step_x < 0 { q.at = (q.at + 7) % 8 }
+    if h.step_y != 0 { q.at = (q.at + 4) % 8 }
+    if q.at != was { q.pop = 0.0 }
+    if h.c_hit { q.who = 1 - q.who; q.at = b.shells[q.who]; q.pop = 0.0 }
+    if h.a_hit && q.age > 0.35 {
+        if !b.has_shell(q.at) { q.no = 0.5; return 2 }
+        b.shells[q.who] = q.at
+        return 1
+    }
+    0
+}
+fn Shells.draw(q: Shells, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    dim(mut g, v, 0.52)
+    let mid = v.w * 0.5
+    let c = ORDER[q.who]
+    say(mut g, l, "Shells", mid, 54.0, 60.0, l.paper, .Middle)
+    rk.put_with(mut g, a.star, mid + 330.0, 56.0, std.f32.sin(t * 2.0) * 0.1, 0.8, 0.8)
+    say(mut g, l, "${b.all_stars()}", mid + 362.0, 56.0, 40.0, l.paper, .Left)
+    // The snail of this person, large.
+    let open = b.has_shell(q.at)
+    let shake = std.f32.sin(q.no * 50.0) * q.no * 16.0
+    card(mut g, mid - 270.0, v.h * 0.5 + 10.0, 330.0, 440.0, rk.pop(q.age * 4.0), hue(c).mix(paper(), 0.5), true)
+    let hop = std.f32.abs(std.f32.sin(t * 2.6)) * 8.0
+    g.color(ink().with_alpha(0.25))
+    g.ellipse(mid - 262.0, v.h * 0.5 + 92.0, 104.0, 24.0)
+    g.push()
+    g.move_by(mid - 290.0 + shake, v.h * 0.5 + 10.0 - hop)
+    g.scale(2.7, 2.7)
+    mug(mut g, a, 0.0, 0.0, c, if open { q.at } else { b.shells[q.who] }, 1.0, q.pop < 0.9, t)
+    g.pop()
+    say(mut g, l, if q.who == 0 { "Player 1" } else { "Player 2" }, mid - 270.0, v.h * 0.5 + 178.0, 36.0, l.paper, .Middle)
+    for i in 0..8u64 {
+        let on = i == q.at
+        let x = mid + 20.0 + (i % 4).to_f32() * 122.0
+        let y = v.h * 0.5 - 90.0 + (i / 4).to_f32() * 196.0
+        let has = b.has_shell(i)
+        let k = rk.pop((q.age - i.to_f32() * 0.04) * 4.0) * (if on { 1.0 + 0.1 * rk.pop(q.pop) } else { 0.95 })
+        if k <= 0.0 { continue }
+        card(mut g, x + (if on { shake } else { 0.0 }), y, 108.0, 150.0, k, hue(c).mix(paper(), 0.35), on)
+        let spin: f32 = if on && has { t * 1.6 } else { 0.0 }
+        let tone = if has { hue(c) } else { b2d.hex(0xB9B4C2) }
+        tinted(mut g, a.shell_low, x, y - 16.0, 0.0, k * 1.05, k * 1.05, tone.mix(ink(), 0.3))
+        tinted(mut g, a.shell, x, y - 21.0, 0.0, k * 1.05, k * 1.05, tone)
+        if has { rk.put_with(mut g, a.pat[i], x, y - 21.0, spin, k * 1.05, k * 1.05) } else { g.color(b2d.hex(0x8C8696)); rk.put_with(mut g, a.pat[i], x, y - 21.0, 0.0, k * 1.05, k * 1.05); g.color(paper()) }
+        rk.put_with(mut g, a.shine, x, y - 21.0, 0.0, k * 1.05, k * 1.05)
+        if !has {
+            rk.put_with(mut g, a.get("lock"), x + 26.0, y + 2.0, 0.0, 0.62 * k, 0.62 * k)
+            if i == 7 { rk.put_with(mut g, a.get("i_cup"), x, y + 50.0, 0.0, 0.42, 0.42) } else { rk.put_with(mut g, a.star, x - 16.0, y + 50.0, 0.0, 0.42, 0.42); say(mut g, l, "${NEEDS[i]}", x + 4.0, y + 49.0, 28.0, l.paper, .Left) }
+        } else if b.shells[q.who] == i { rk.put_with(mut g, a.get("tick"), x, y + 50.0, 0.0, 0.8, 0.8) }
+    }
+    rk.help(mut g, l, v, ["A", "Take", "X", "Other player", "B", "Back"])
+}

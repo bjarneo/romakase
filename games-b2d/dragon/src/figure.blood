@@ -1,0 +1,124 @@
+/// The dragons: many parts that move with springs.
+namespace game
+
+/// How a dragon stands in this moment.
+@derive(Copy)
+struct Pose {
+    who: u64 = 0
+    x: f32 = 0.0
+    y: f32 = 0.0
+    size: f32 = 0.8
+    face: f32 = 1.0
+    /// 0 is a baby, 1 is a child and 2 is a large one.
+    age: u64 = 0
+    /// The way that it walked, and how quickly.
+    step: f32 = 0.0
+    quick: f32 = 0.0
+    /// The strength of the breath, and its direction from the mouth.
+    breath: f32 = 0.0
+    aim: f32 = 0.0
+    /// The place where it looks, from the middle of its head.
+    lx: f32 = 1.0
+    ly: f32 = 0.0
+    s: f32 = 0.0
+    glad: f32 = 0.0
+    no: f32 = 0.0
+    /// It holds something in front of it.
+    holds: bool = false
+    hat: u64 = 0
+    dance: f32 = -1.0
+    t: f32 = 0.0
+}
+/// Where the mouth of a dragon is.
+fn Pose.mouth(p: Pose) -> (f32, f32) {
+    let k = p.size * p.grown()
+    let (s, c) = std.f32.sin_cos(p.tilt())
+    let (mx, my): (f32, f32) = (56.0, -2.0)
+    (p.x + p.face * k * (4.0 + mx * c - my * s), p.y + k * (-72.0 + mx * s + my * c))
+}
+fn Pose.grown(p: Pose) -> f32 { [0.94f32, 1.02, 1.1][p.age] }
+/// How far the head leans to where the breath goes.
+fn Pose.tilt(p: Pose) -> f32 {
+    let up = rk.clamp(p.aim, -1.15, 0.8) * 0.75 * p.breath
+    up - 0.03 + 0.03 * sin(p.t * 2.1 + p.who.to_f32()) * (1.0 - p.breath) + p.no * 0.12 * sin(p.no * 26.0)
+}
+
+fn draw_dragon(mut g: b2d.Game, a: Art, p: Pose) needs { b2d.Host } {
+    let d = a.dragons[p.who]
+    let t = p.t + p.who.to_f32() * 1.7
+    let k = p.size * p.grown()
+    let walk = rk.min(1.0, p.quick)
+    let dance = p.dance >= 0.0
+    let beat = sin(p.dance * 3.14159)
+    let hop = abs(sin(p.step)) * 7.0 * walk + (if dance { 14.0 * abs(beat) } else { 0.0 }) + 22.0 * sin(rk.clamp(p.glad, 0.0, 1.0) * 3.14159)
+    let puff = p.breath * (1.0 + 0.4 * sin(p.t * 47.0))
+    g.push()
+    g.move_by(p.x + puff * 1.2 - p.face * p.breath * 5.0, p.y)
+    let breathe = 0.018 * sin(t * 2.6)
+    g.scale(p.face * k * (1.0 - p.s * 0.16 - breathe), k * (1.0 + p.s * 0.16 + breathe))
+    let lean = 0.10 * walk + (if dance { 0.10 * beat } else { 0.0 }) - 0.10 * p.breath
+    // Far wing, far arm, tail and far leg.
+    let flap = 0.12 * sin(t * 3.0) + 0.5 * walk * sin(p.step * 2.0) + (if p.glad > 0.0 || dance { 0.6 * sin(t * 22.0) } else { 0.0 }) + 0.35 * p.breath * sin(p.t * 38.0)
+    let wing = d.wing[if p.age == 0 { 0 } else { 1 }]
+    let ws: f32 = [1.0f32, 0.66, 0.94][p.age]
+    let up = -hop
+    g.color(col(0xC9BCD4))
+    rk.put_with(mut g, wing, -4.0, -54.0 + up, 0.35 + lean - flap, ws * 0.9, ws * 0.95)
+    g.color(white())
+    rk.put_with(mut g, d.tail, -17.0, -16.0 + up, 0.10 * sin(t * 2.3) + 0.22 * walk * sin(p.step) + (if dance { 0.3 * beat } else { 0.0 }), 1.0, 1.0)
+    let stride = 0.75 * walk * sin(p.step)
+    g.color(col(0xD6CCE0))
+    rk.put_with(mut g, d.leg, -9.0 + 9.0 * walk * sin(p.step), -18.0 + up * 0.3 - 6.0 * walk * rk.max(0.0, cos(p.step)), stride * 0.6, 0.94, 0.9)
+    let reach: f32 = if p.holds { -2.35 } else if p.glad > 0.0 || dance { -2.6 + 0.4 * sin(t * 14.0) } else { -0.35 - 0.6 * walk * sin(p.step) - 0.5 * p.breath }
+    rk.put_with(mut g, d.arm, 20.0, -56.0 + up, reach - 0.1, 0.94, 0.94)
+    g.color(white())
+    rk.put_with(mut g, d.body, 0.0, -14.0 + up, lean, 1.0, 1.0)
+    rk.put_with(mut g, d.leg, 9.0 - 9.0 * walk * sin(p.step), -18.0 + up * 0.3 - 6.0 * walk * rk.max(0.0, -cos(p.step)), -stride * 0.6, 0.94, 0.9)
+    let (ls, lc) = std.f32.sin_cos(lean)
+    rk.put_with(mut g, d.knot, -22.0 + ls * 42.0, -64.0 + up, lean + 0.12 * sin(t * 5.0) - 0.5 * walk, 0.86, 0.86)
+    rk.put_with(mut g, wing, -14.0 + ls * 42.0, -56.0 + up, lean + flap, ws, ws)
+    let _ = lc
+
+    // The head has its own turn.
+    g.push()
+    g.move_by(4.0 + ls * 62.0, -72.0 + up + 1.6 * sin(t * 2.6 + 0.6))
+    g.turn(p.tilt() + (if dance { 0.12 * beat } else { 0.0 }))
+    let full = 1.0 + 0.05 * p.breath
+    g.scale(full, full)
+    let horn = d.horn[p.age]
+    g.color(col(0xDCD2E4))
+    rk.put_with(mut g, horn, 16.0, -78.0, 0.35, 0.9, 0.9)
+    g.color(white())
+    let open = p.breath
+    if open > 0.02 {
+        rk.put_with(mut g, d.maw, 0.0, 0.0, 0.0, 1.0, 0.4 + 0.75 * open)
+        rk.put_with(mut g, d.jaw, -6.0, -10.0, 0.42 * open, 1.0, 1.0)
+    } else {
+        let talk = if p.glad > 0.0 || dance { 0.30 + 0.05 * sin(t * 20.0) } else { 0.0 }
+        if talk > 0.0 { rk.put_with(mut g, d.maw, 0.0, 0.0, 0.0, 1.0, 0.8) }
+        rk.put_with(mut g, if talk > 0.0 { d.jaw } else { d.chin }, -6.0, -10.0, talk, 1.0, 1.0)
+    }
+    rk.put(mut g, d.head, 0.0, 0.0)
+    if open <= 0.02 && p.glad <= 0.0 && !dance { rk.put(mut g, d.smile, 0.0, 0.0) }
+    rk.put_with(mut g, horn, -8.0, -77.0, -0.1, 1.0, 1.0)
+    // The eyes look at things. They blink, and they are small lines when it is glad.
+    let blink = std.f32.fract(t * 0.27) > 0.965
+    let far = rk.max(0.01, std.f32.hypot(p.lx, p.ly))
+    let (px, py) = (p.lx / far * p.face * 4.0, p.ly / far * 4.6)
+    for i in 0..2u32 {
+        let (ex, ey, wide): (f32, f32, f32) = if i == 0 { (43.0, -50.0, 0.76) } else { (17.0, -47.0, 1.0) }
+        if p.glad > 0.0 || dance { rk.put_with(mut g, a.eye_glad, ex, ey, 0.0, wide, 1.0) }
+        else if blink { rk.put_with(mut g, a.eye_shut, ex, ey, 0.0, wide, 1.0) }
+        else {
+            rk.put_with(mut g, a.eye, ex, ey, 0.0, wide, 1.0)
+            rk.put_with(mut g, a.pupil, ex + px * wide, ey + py + 1.0, 0.0, wide, 1.0)
+            if p.breath > 0.3 { rk.put_with(mut g, d.lid, ex, ey - 1.0, 0.0, wide * 1.12, 0.62) }
+        }
+    }
+    if p.breath > 0.3 { rk.put_with(mut g, a.brow, 17.0, -66.0, 0.35, 0.9, 0.9) }
+    if p.hat < 8 { rk.put_with(mut g, a.hats[p.hat], 4.0, -76.0, -0.10 + 0.10 * p.s + 0.05 * sin(t * 2.3) + 0.12 * walk * sin(p.step * 2.0), 0.96, 0.96 + 0.1 * p.s) }
+    g.pop()
+    // The near arm in front of all.
+    rk.put_with(mut g, d.arm, -4.0 + ls * 42.0, -55.0 + up, if p.holds { -2.2 } else if p.glad > 0.0 || dance { 2.5 - 0.4 * sin(t * 14.0) } else { 0.25 + 0.6 * walk * sin(p.step) - 0.5 * p.breath }, 1.0, 1.0)
+    g.pop()
+}

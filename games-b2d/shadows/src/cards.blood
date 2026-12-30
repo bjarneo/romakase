@@ -1,0 +1,200 @@
+/// What hangs before the closed curtain: the programme with all scenes, the sign of a new scene, and the card after a scene.
+namespace game
+
+/// The toy on the picture of each scene.
+const ICONS: [u64; 20] = [0, 1, 3, 6, 8, 12, 15, 20, 17, 22, 23, 26, 27, 29, 28, 33, 35, 34, 36, 32]
+
+/// A small stage with the shadow of its toy. A closed one has its curtain down.
+fn Art.window(a: Art, mut g: b2d.Game, i: u64, x: f32, y: f32, k: f32, saved: Saved, here: bool, time: f32) needs { b2d.Host } {
+    let open = saved.open(i)
+    let t = tone(i / 5)
+    let (w, h): (f32, f32) = (122.0, 90.0)
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    if here { a.light(mut g, 0.0, 0.0, 128.0, b2d.hex(0xFFD070).with_alpha(0.75)) }
+    g.color(b2d.hex(0x2A0A18))
+    g.round_rect(-w * 0.5 - 8.0, -h * 0.5 - 8.0, w + 16.0, h + 19.0, 13.0)
+    g.color(if here { b2d.hex(0xFFE58A) } else if open { b2d.hex(0xD99A3C) } else { b2d.hex(0x8A5A3C) })
+    g.round_rect(-w * 0.5 - 5.0, -h * 0.5 - 5.0, w + 10.0, h + 10.0, 10.0)
+    if open {
+        let (hot, cold) = (t.paper.mix(white(), 0.35), t.dim)
+        g.quad(a.white, b2d.Corner { x: -w * 0.5, y: -h * 0.5, color: hot.mix(cold, 0.6) }, b2d.Corner { x: 0.0, y: -h * 0.5, color: hot.mix(cold, 0.0) }, b2d.Corner { x: 0.0, y: h * 0.5, color: hot.mix(cold, 0.35) }, b2d.Corner { x: -w * 0.5, y: h * 0.5, color: hot.mix(cold, 0.8) })
+        g.quad(a.white, b2d.Corner { x: 0.0, y: -h * 0.5, color: hot.mix(cold, 0.0) }, b2d.Corner { x: w * 0.5, y: -h * 0.5, color: hot.mix(cold, 0.6) }, b2d.Corner { x: w * 0.5, y: h * 0.5, color: hot.mix(cold, 0.8) }, b2d.Corner { x: 0.0, y: h * 0.5, color: hot.mix(cold, 0.35) })
+        // The shadow of the toy fills the picture.
+        let n = ICONS[i]
+        let p = a.dark[n * 4 + 1]
+        let size = rk.min((w - 16.0) / p.w, (h - 14.0) / p.h)
+        let q = rk.Part { image: p.image.anchored(0.5, 0.5), w: p.w, h: p.h, k: p.k }
+        g.color(if n >= 32 { if i % 2 == 1 { b2d.hex(0xD9601C) } else { b2d.hex(0x2450C8) } } else { white() })
+        rk.put_with(mut g, q, 0.0, 2.0, if here { sin(time * 2.0) * 0.06 } else { 0.0 }, size, size)
+        // Two narrow curtains.
+        g.color(b2d.hex(0xB02840))
+        g.rect(-w * 0.5, -h * 0.5, 8.0, h)
+        g.rect(w * 0.5 - 8.0, -h * 0.5, 8.0, h)
+        g.color(b2d.hex(0xE2434E))
+        g.rect(-w * 0.5, -h * 0.5, w, 8.0)
+    } else {
+        for q in 0..6u32 {
+            let x0 = -w * 0.5 + q.to_f32() * w / 6.0
+            rk.sky(mut g, a.white, x0, -h * 0.5, w / 6.0, h, b2d.hex(0x5E1428), b2d.hex(0x4A0E20))
+            g.color(b2d.hex(0x8A2438))
+            g.rect(x0 + 6.0, -h * 0.5, 7.0, h)
+        }
+        g.color(white())
+        a.prop(mut g, "lock", 0.0, 4.0, 0.0, 0.72, 0.72)
+    }
+    g.color(white())
+    if open {
+        if has(saved.star, i) { a.put(mut g, "star", w * 0.5 - 4.0, h * 0.5 - 2.0, 0.12, 0.62, 0.62) } else if has(saved.done, i) { a.put(mut g, "star_none", w * 0.5 - 4.0, h * 0.5 - 2.0, 0.12, 0.5, 0.5) }
+    }
+    g.pop()
+}
+
+const BOOK_W: f32 = 888.0
+const BOOK_H: f32 = 556.0
+/// Where the window of a scene is on the programme.
+fn book_place(i: u64) -> (f32, f32) { (BOOK_W * 0.5 - 244.0 + (i % 5).to_f32() * 146.0, 75.0 + (i / 5).to_f32() * 131.0) }
+
+/// The programme has four rows for the four acts. It is drawn one time, on the canvas of the near sheet, which nobody needs behind a closed curtain.
+fn Art.print_programme(a: Art, mut g: b2d.Game, saved: Saved) needs { b2d.Host } {
+    g.begin_canvas(a.near)
+    g.reset()
+    g.clear(clear_white(0.0))
+    g.scale(a.near_k, a.near_k)
+    g.move_by(12.0, 12.0)
+    rk.panel(mut g, a.look, 0.0, 0.0, BOOK_W, BOOK_H, b2d.hex(0xF8E6BC))
+    g.color(b2d.hex(0xB8303F))
+    g.round_rect(11.0, 13.0, BOOK_W - 22.0, BOOK_H - 32.0, 12.0)
+    g.color(b2d.hex(0xFFF4D6))
+    g.round_rect(15.0, 17.0, BOOK_W - 30.0, BOOK_H - 40.0, 9.0)
+    for r in 0..4u64 {
+        g.color(if saved.open(r * 5) { white() } else { gray(0.45) })
+        a.prop(mut g, ["act1", "act2", "act3", "act4"][r], BOOK_W * 0.5 - 374.0, 75.0 + r.to_f32() * 131.0, 0.0, 0.88, 0.88)
+    }
+    for i in 0..SCENES { let (x, y) = book_place(i); a.window(mut g, i, x, y, 1.0, saved, false, 0.0) }
+    g.end_canvas()
+    g.reset()
+}
+fn Art.programme(a: Art, mut g: b2d.Game, v: rk.View, saved: Saved, at: u64, age: f32, no: f32, time: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let cx = v.w * 0.5
+    let x0 = cx - BOOK_W * 0.5
+    let y0 = paper_y(v) + 62.0 + (1.0 - rk.pop(rk.clamp(age * 1.8, 0.0, 1.0))) * -680.0
+    g.color(b2d.hex(0xFFE9B8))
+    g.line_width(5.0)
+    g.line(cx - 330.0, y0 - 260.0, cx - 330.0, y0)
+    g.line(cx + 330.0, y0 - 260.0, cx + 330.0, y0)
+    g.color(white())
+    let k = a.near_k
+    g.place(a.near.image.part(0.0, 0.0, (BOOK_W + 24.0) * k, (BOOK_H + 24.0) * k), b2d.Place { x: x0 - 12.0, y: y0 - 12.0, sx: 1.0 / k, sy: 1.0 / k })
+    let (x, y) = book_place(at)
+    a.window(mut g, at, x0 + x + sin(no * 30.0) * 9.0 * no, y0 + y, 1.15 + 0.02 * sin(time * 5.0), saved, true, time)
+    // The number of stars, on the upper edge.
+    g.color(white())
+    a.put(mut g, "star", cx - 40.0, y0 - 4.0, sin(time * 2.0) * 0.1, 0.9, 0.9)
+    rk.words(mut g, a.look, "${count(saved.star)}", cx - 8.0, y0 - 6.0, 40.0, a.look.paper, .Left)
+}
+
+/// The sign before a scene: its act, and which one of the five it is.
+fn Art.billboard(a: Art, mut g: b2d.Game, v: rk.View, n: u64, saved: Saved, age: f32, time: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let (cx, cy) = (v.w * 0.5, v.h * 0.5 - 40.0)
+    let k = rk.pop(rk.min(1.0, age * 2.6))
+    a.light(mut g, cx, cy, 330.0 * k, b2d.hex(0xFFC060).with_alpha(0.75))
+    g.color(b2d.hex(0xFFE9B8))
+    g.line_width(5.0)
+    g.line(cx, 0.0, cx, cy - 100.0 * k)
+    g.color(white())
+    a.prop(mut g, ["act1", "act2", "act3", "act4"][n / 5], cx, cy, sin(time * 2.0) * 0.05, 2.1 * k, 2.1 * k)
+    for i in 0..5u64 {
+        let come = rk.pop(rk.clamp((age - 0.25 - i.to_f32() * 0.06) * 4.0, 0.0, 1.0))
+        let x = cx + (i.to_f32() - 2.0) * 62.0
+        let here = i == n % 5
+        let size = (if here { 23.0 + 2.0 * sin(time * 6.0) } else { 13.0 }) * come
+        g.color(a.look.ink)
+        g.circle(x, cy + 168.0, size + 5.0)
+        g.color(if here { b2d.hex(0xFFC83B) } else if has(saved.done, n / 5 * 5 + i) { b2d.hex(0xFFF1C8) } else { b2d.hex(0x7A3048) })
+        g.circle(x, cy + 168.0, size)
+    }
+}
+
+/// After a scene: the moon laughs, the star falls in its place, and the buttons say how it goes on.
+fn Art.bravo(a: Art, mut g: b2d.Game, v: rk.View, star: bool, bits: Bits, age: f32, keys: Keys, time: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let (cx, cy) = (v.w * 0.5, v.h * 0.5 - 50.0)
+    let k = rk.pop(rk.min(1.0, age * 2.2))
+    a.light(mut g, cx, cy, 380.0 * k, b2d.hex(0xFFC060).with_alpha(0.8))
+    a.moon(mut g, cx - 118.0, cy - abs(sin(time * 4.4)) * 16.0, 2.0 * k, sin(time * 2.2) * 0.12, 1, 0.0, false, time)
+    g.color(white())
+    a.put(mut g, "star_none", cx + 130.0, cy, 0.0, 3.1 * k, 3.1 * k)
+    if star && age > 0.7 {
+        let q = rk.clamp((age - 0.7) * 2.4, 0.0, 1.0)
+        let size = rk.mix(7.5, 3.1, rk.smooth(q)) * (if q >= 1.0 { 1.0 + 0.10 * sin((age - 1.1) * 14.0) * std.f32.exp(-(age - 1.1) * 4.0) } else { 1.0 })
+        g.color(clear_white(q))
+        a.put(mut g, "star", cx + 130.0, cy, (1.0 - q) * 1.6, size, size)
+    }
+    bits.draw(mut g, a)
+    if age > 1.2 {
+        let up = rk.pop(rk.min(1.0, (age - 1.2) * 3.0))
+        let y = cy + 196.0
+        button(mut g, a.look, keys.ok, cx - 34.0, y, 1.1 * up, 1.0, true, time)
+        g.color(white())
+        a.put(mut g, "arrow", cx + 46.0, y + 4.0, 1.5708, 1.7 * up, 1.7 * up)
+    }
+}
+
+/// Two players: one has the hero and the other one has the lamp. The pictures show it.
+fn Art.partners(a: Art, mut g: b2d.Game, v: rk.View, h: rk.Hands, fig: Figure, age: f32, time: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let keys = Keys.of(g, h, 2)
+    let pads = g.has_pad(0) || h.handheld
+    let (cx, cy) = (v.w * 0.5, v.h * 0.5 - 24.0)
+    let beat = time * 1.4 % 2.0
+    for i in 0..2u32 {
+        let k = rk.pop(rk.clamp((age - i.to_f32() * 0.12) * 2.6, 0.0, 1.0))
+        g.push()
+        g.move_by(cx + (if i == 0 { -216.0 } else { 216.0 }), cy)
+        g.scale(k, k)
+        rk.panel(mut g, a.look, -196.0, -196.0, 392.0, 392.0, if i == 0 { b2d.hex(0xC9541C) } else { b2d.hex(0x2F5CC8) })
+        g.color(b2d.hex(0xFFEFC8))
+        g.round_rect(-176.0, -130.0, 170.0, 300.0, 12.0)
+        rk.words(mut g, a.look, if i == 0 { "Player 1" } else { "Player 2" }, 0.0, -160.0, 38.0, a.look.paper, .Middle)
+        let name = if h.share && pads { if i == 0 { "D-pad" } else { "A B X Y" } } else if pads { if i == 0 || !g.has_pad(1) { "Pad 1" } else { "Pad 2" } } else if i == 0 { "W A S D" } else { "Arrows" }
+        if i == 0 {
+            // He walks, and jumps when the button is down.
+            let up = rk.max(0.0, sin((beat - 0.9) * 3.4)) * (if beat > 0.9 && beat < 1.82 { 70.0 } else { 0.0 })
+            let hero = Hero { vx: if up > 0.0 { 0.0 } else { WALK * 0.8 }, on: if up > 0.0 { 0 } else { 1 }, walked: time * 150.0, vy: if up > 0.0 { -200.0 } else { 0.0 }, ..Hero.new(Spot { x: 0.0, y: 0.0 }) }
+            g.color(b2d.hex(0x2F9C94))
+            g.rect(-176.0, 118.0, 170.0, 40.0)
+            g.color(white())
+            g.rect(-176.0, 114.0, 170.0, 5.0)
+            fig.draw(mut g, a, hero, false, -92.0, 114.0 - up, 1.5, 9.0, time)
+            cross(mut g, a.look, 96.0, -64.0, 1.15, 1.0, [0, 2], false, time)
+            button(mut g, a.look, keys.jump, 96.0, 104.0, 1.2, 1.0, beat > 0.7 && beat < 1.4, 0.0)
+        } else {
+            // The lamp moves, and so does the shadow of the ball.
+            let lx = sin(time * 1.3) * 42.0
+            a.light(mut g, -91.0 + lx, -62.0, 84.0, b2d.hex(0xFFB840).with_alpha(0.7))
+            g.color(b2d.hex(0x232A66).with_alpha(0.85))
+            g.circle(-91.0 - lx * 0.62, 104.0, 36.0)
+            g.color(white())
+            rk.put_with(mut g, a.toy[5], -91.0, 24.0, time, 0.36, 0.36)
+            g.color(white())
+            a.put(mut g, "lamp_a", -91.0 + lx, -56.0, -sin(time * 1.3 + 1.57) * 0.12, 0.84, 0.84)
+            a.put(mut g, "l_open", -91.0 + lx, -61.0, 0.0, 0.84, 0.84)
+            cross(mut g, a.look, 96.0, -64.0, 1.15, 1.0, [0, 1, 2, 3], h.share && pads, time)
+            button(mut g, a.look, keys.l, 58.0, 104.0, 0.95, 1.0, false, time)
+            button(mut g, a.look, keys.r, 136.0, 104.0, 0.95, 1.0, false, time)
+        }
+        rk.plain(mut g, a.look, name, 96.0, 14.0, 26.0, a.look.paper, .Middle)
+        g.pop()
+    }
+    if age > 0.6 {
+        button(mut g, a.look, keys.ok, cx - 34.0, cy + 262.0, 1.0, 1.0, true, time)
+        g.color(white())
+        a.put(mut g, "arrow", cx + 40.0, cy + 266.0, 1.5708, 1.5, 1.5)
+    }
+    // One gamepad for two, or one for each.
+    if pads && !h.handheld { rk.plain(mut g, a.look, if h.share { "X: one gamepad each" } else { "X: share one gamepad" }, cx, cy + 320.0, 24.0, a.look.main, .Middle) }
+}

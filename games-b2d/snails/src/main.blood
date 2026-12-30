@@ -1,0 +1,27 @@
+/// Paint Snails: four snails race over a grey garden and leave thick wet paint.
+///
+/// Scenes for tests, with SCENE=NAME. The last digit is the garden from 0 to 7, and 8 is the empty paper. The digits before it
+/// change the chance. A test keeps nothing.
+///   title1  ask  ask2  join  pick3  pick9  solo2  shells4  gallery  look0     the menus, and an open picture
+///   round3  teams23  duo3  alone3  free8  cup0    the computer plays: a round, teams, 2 people, alone, free, and the whole cup
+///   hand3   a round that waits for a person       lesson0 to lesson3   a step of the lesson
+///   learn0  a hand that plays the whole lesson    pause3   the pause
+///   result3  won3  won13  table3  feast0  feast10  feast20  keep5     the screens after a round
+///   monkey1  presses keys by chance, and stops when something is at a wrong place
+///   work3    writes the work for each picture to RK_OUT
+///   measure  plays all gardens and cups without a picture and writes a table to RK_OUT
+///   long     300 seconds in each garden without a picture         stuck3   a map of what stays grey
+///   restart1  restart2    keep 3 pictures, and show them in a new run, only with RK_SAVE_TEST=yes
+namespace game
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Paint Snails", background: b2d.hex(0xEFEAE0) })?
+        defer g.close()
+        let scene = rk.scene()
+        if scene == "measure" { measure()?; return }
+        if scene == "long" { long_run()?; return }
+        if scene.starts_with("stuck") { stuck(number_in(scene))?; return }
+        run(mut g)?
+    }
+}

@@ -1,0 +1,160 @@
+/// What a dragon does: button A at a place, and the breath.
+namespace game
+
+// ---------------------------------------------------------------------------------------------- button A
+
+fn World.act(mut w: World, i: u64) {
+    let d = w.d[i]
+    d.a_age = 0.0
+    d.puff = false
+    let id = d.mark
+    if id == NONE { w.d[i] = d; return }
+    let (x, y) = w.point(id)
+    if id >= SEAT { w.act_seat(i, mut d, (id - SEAT).to_u64()); w.d[i] = d; return }
+    let q = id.to_u64()
+    let s = w.st[q]
+    let good = true
+    match s.kind {
+        0 => {
+            if d.dish != NONE { good = false }
+            else if d.hold == s.what { d.hold = NONE; s.sv -= 5.0; w.tell_who(E_BACK, x, s.y - 40.0, s.what, i) }
+            else { d.hold = s.what; s.sv += 9.0; d.sv += 6.0; w.tell_who(E_TAKE, s.x, s.y - 50.0, s.what, i) }
+        }
+        3 => {
+            if d.dish != NONE || d.hold != NONE {
+                w.tell_who(E_FEED, w.pet_x, w.pet_y - 30.0, if d.dish != NONE { 100 + d.dish } else { d.hold }, i)
+                w.pet_eat = 1.6
+                d.hold = NONE; d.dish = NONE
+            } else { w.tell_who(E_PAT, w.pet_x, w.pet_y - 40.0, 0, i); w.pet_eat = rk.max(w.pet_eat, 0.5) }
+        }
+        _ => {
+            if d.hold != NONE {
+                if w.fits(s, d.hold) {
+                    s.has[s.n] = d.hold
+                    s.n += 1
+                    s.p = 0.0
+                    s.dish = w.made(s)
+                    s.sv += 8.0
+                    w.tell_who(E_PUT, s.x, s.y - 60.0, d.hold, i)
+                    if s.dish != NONE { w.tell_who(E_READY, s.x, s.y - 60.0, s.dish, i) }
+                    d.hold = NONE
+                } else { good = false }
+            } else if d.dish != NONE {
+                if s.n == 0 && w.cooks(s, d.dish) {
+                    let need = DISHES[d.dish.to_u64()]
+                    s.has = need.needs
+                    s.n = need.n
+                    s.dish = d.dish
+                    s.p = d.p
+                    s.sv += 6.0
+                    w.tell_who(E_PUT, s.x, s.y - 60.0, 100 + d.dish, i)
+                    d.dish = NONE
+                } else { good = false }
+            } else if s.dish != NONE && s.p < GOOD_AT { d.puff = true }
+            else if s.dish != NONE && s.kind != BIG {
+                d.dish = s.dish
+                d.p = s.p
+                s.clear()
+                s.sv += 7.0
+                d.sv += 6.0
+                w.tell_who(E_LIFT, s.x, s.y - 60.0, d.dish, i)
+            }
+        }
+    }
+    if good { d.idle = 0.0 } else { d.no = 1.0; s.no = 1.0; w.tell_who(E_NO, d.x, d.y, 0, i) }
+    w.st[q] = s
+    w.d[i] = d
+}
+fn World.act_seat(mut w: World, i: u64, mut d: Dragon, k: u64) {
+    let x = seat_x(w.day.seats, k)
+    if w.giant.on {
+        if d.dish != NONE && done(d.p) != .Burnt && w.giant.wants(d.dish) {
+            w.feed_giant(d.dish, d.p, x)
+            w.tell_who(E_SERVE, d.x, d.y - 120.0, d.dish, i)
+            d.dish = NONE
+            d.idle = 0.0
+            d.glad = 1.0
+        } else if d.dish == NONE && d.hold == NONE { if w.giant.dirt > 0.0 { d.puff = true } else { w.tell_who(E_PAT, x, 230.0, 1, i) } }
+        else { d.no = 1.0; w.giant.no = 1.0; w.tell_who(E_NO, d.x, d.y, 1, i) }
+        return
+    }
+    let o = w.guests[k]
+    if d.dish != NONE && done(d.p) != .Burnt && o.wants_dish(d.dish) {
+        o.serve(d.dish, d.p)
+        if done(d.p) == .Perfect { w.perfect += 1 }
+        w.served += 1
+        w.tell_who(E_SERVE, d.x, d.y - 120.0, d.dish, i)
+        d.dish = NONE
+        d.idle = 0.0
+        d.glad = 1.0
+    } else if d.dish == NONE && d.hold == NONE {
+        if w.dirt[k] > 0.0 { d.puff = true }
+        else if o.on && o.state == .Wait { w.tell_who(E_PAT, x, 200.0, 1, i); o.sv += 7.0; if o.pats < 2 { o.pats += 1; o.patience = rk.min(1.0, o.patience + 0.04) } }
+    } else { d.no = 1.0; o.no = 1.0; w.tell_who(E_NO, d.x, d.y, 1, i) }
+    w.guests[k] = o
+}
+
+// ---------------------------------------------------------------------------------------------- breath
+
+fn World.breathe(mut w: World, i: u64, down: bool, dt: f32) {
+    let d = w.d[i]
+    if !down {
+        d.breath = rk.max(0.0, d.breath - dt * 6.0)
+        if d.breath <= 0.0 { d.aim = NONE }
+        w.d[i] = d
+        return
+    }
+    d.breath = rk.min(1.0, d.breath + dt * 5.0)
+    d.aim = w.find_aim(d)
+    if d.aim == NONE {
+        // Nothing near needs it: it goes to where the dragon looks.
+        d.ax = d.x + d.face * 230.0
+        d.ay = d.y - 60.0
+        w.d[i] = d
+        return
+    }
+    if d.aim >= SEAT {
+        let k = (d.aim - SEAT).to_u64()
+        d.kind = BUBBLES
+        d.ax = seat_x(w.day.seats, k)
+        d.ay = COUNTER - 16.0
+        d.idle = 0.0
+        if w.giant.dirt > 0.0 {
+            d.ax = 0.0
+            d.ay = 170.0
+            w.giant.dirt -= dt * 0.17 * d.breath
+            if w.giant.dirt <= 0.0 { w.giant.dirt = 0.0; w.giant.go(.Party); w.tell(E_CLEAN, 0.0, 170.0, 1) }
+        } else {
+            w.dirt[k] -= dt * 0.95 * d.breath
+            if w.dirt[k] <= 0.0 { w.dirt[k] = 0.0; w.gap[k] = 0.7; w.coins += 1; w.tell(E_CLEAN, d.ax, d.ay, 0) }
+        }
+    } else {
+        let q = d.aim.to_u64()
+        let s = w.st[q]
+        d.kind = s.breath(w.day.big)
+        d.ax = s.x
+        d.ay = s.y - (if s.kind == BIG { 88.0 } else { 62.0 })
+        d.idle = 0.0
+        // The breath pushes the dragon back a little, so that everybody can see the flame.
+        let room: f32 = if s.kind == BIG { 236.0 } else { 174.0 }
+        if std.f32.abs(d.x - s.x) < room {
+            let side: f32 = if s.x > 200.0 { -1.0 } else if s.x < -200.0 { 1.0 } else if d.x >= s.x { 1.0 } else { -1.0 }
+            d.x = rk.clamp(d.x + side * 260.0 * d.breath * dt, -FLOOR_X, FLOOR_X)
+        }
+        d.y += (rk.min(s.y + 10.0, FLOOR_LOW) - d.y) * rk.ease(3.0, dt) * d.breath
+        let was = s.p
+        // In the green part the time goes slower, so that a child can stop there.
+        let slow: f32 = if s.p >= LATE_AT { 0.55 } else if s.p >= PERFECT_AT { 0.50 } else { 1.0 }
+        if w.fast { slow *= if s.p >= PERFECT_AT { 1.9 } else { 1.3 } }
+        s.p += dt * slow * d.breath * 0.68 / DISHES[s.dish.to_u64()].time
+        s.hot = 1.0
+        if w.calm || w.day.lesson && w.served < 1 { s.p = rk.min(s.p, LATE_AT - 0.02) }
+        if s.kind == BIG { s.p = rk.min(s.p, 0.9) }
+        if was < GOOD_AT && s.p >= GOOD_AT { s.sv += 9.0; w.tell(E_GOOD, s.x, d.ay, s.dish); if s.dish == POPCORN { w.tell(E_POP, s.x, d.ay, 0) } }
+        if was < PERFECT_AT && s.p >= PERFECT_AT { s.sv += 7.0; w.tell(E_PERFECT, s.x, d.ay, s.dish) }
+        if was < 1.0 && s.p >= 1.0 { s.p = 1.0; s.sv -= 8.0; w.burnt += 1; w.tell(E_BURNT, s.x, d.ay, s.dish); d.puff = false }
+        w.st[q] = s
+    }
+    if std.f32.abs(d.ax - d.x) > 12.0 { d.face = if d.ax > d.x { 1.0 } else { -1.0 } }
+    w.d[i] = d
+}

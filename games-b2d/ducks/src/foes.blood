@@ -1,0 +1,251 @@
+/// How the foes think: where they go, and when they shoot. Each one shows what it does before it does it.
+namespace game
+
+/// The way to a goal around islands, edges and the plughole.
+fn World.steer(w: World, i: u64, gx: f32, gy: f32) -> (f32, f32) {
+    let s = w.ships[i]
+    let far = hyp(gx - s.x, gy - s.y)
+    if far < 16.0 { return (0.0, 0.0) }
+    let (dx, dy) = ((gx - s.x) / far, (gy - s.y) / far)
+    let look = rk.min(60.0 + s.speed() * 0.36, far + 30.0)
+    let (best, bx, by): (f32, f32, f32) = (-1.0e9, 0.0, 0.0)
+    for k in 0..16u32 {
+        let a = k.to_f32() * PI / 8.0
+        let (c, n) = (cos(a), sin(a))
+        let score = c * dx + n * dy
+        let (px, py) = (s.x + c * look, s.y + n * look)
+        let d = w.tub.depth(px, py)
+        if d < s.r + 10.0 { score -= (s.r + 10.0 - d) / 30.0 }
+        for q in w.islands { let o = q.r + s.r + 8.0 - hyp(px - q.x, py - q.y); if q.want > 0.0 && o > 0.0 { score -= o / 32.0 } }
+        let p = w.plug
+        if p.on && (p.open > 0.05 || p.want) { let o = p.reach * 0.66 - hyp(px - p.x, py - p.y); if o > 0.0 { score -= o / 70.0 } }
+        for t in w.things { if t.kind == T_BOMB && t.state > 0 { let o = 215.0 - hyp(px - t.x, py - t.y); if o > 0.0 { score -= o / 90.0 } } }
+        if score > best { best = score; bx = c; by = n }
+    }
+    (bx, by)
+}
+/// The person that is nearest to a point: 0 or 1.
+fn World.person(w: World, x: f32, y: f32) -> u64 {
+    let (best, to): (f32, u64) = (1.0e9, 0)
+    for j in 0..2u64 {
+        let o = w.ships[j]
+        if o.state == S_GONE { continue }
+        let d = hyp(o.x - x, o.y - y) + (if o.state != S_SAIL { 500.0 } else { 0.0 })
+        if d < best { best = d; to = j }
+    }
+    to
+}
+/// A free place in the water, away from people, islands and the plughole.
+fn World.place(mut w: World, room: f32, from_people: f32) -> (f32, f32) {
+    let (bx, by, best): (f32, f32, f32) = (0.0, 0.0, -1.0e9)
+    for _ in 0..40u32 {
+        let (x, y) = (w.dice.range(-w.tub.hx, w.tub.hx), w.dice.range(-w.tub.hy, w.tub.hy))
+        let score = rk.min(0.0, w.tub.depth(x, y) - room)
+        for j in 0..w.ships.len() {
+            let o = w.ships[j]
+            if o.state == S_GONE { continue }
+            score += rk.min(0.0, hyp(o.x - x, o.y - y) - (if j < 2 { from_people } else { 130.0 }))
+        }
+        for q in w.islands { score += rk.min(0.0, hyp(q.x - x, q.y - y) - q.r - room) }
+        for t in w.things { if t.kind == T_SPONGE || t.kind == T_FLOAT { score += rk.min(0.0, hyp(t.x - x, t.y - y) - t.r - room * 0.6) } }
+        if w.plug.on { score += rk.min(0.0, hyp(w.plug.x - x, w.plug.y - y) - 230.0) }
+        if score > best { best = score; bx = x; by = y }
+        if score >= 0.0 { break }
+    }
+    (bx, by)
+}
+fn World.new_foe(mut w: World, kind: u64, x: f32, y: f32) -> u64 {
+    let k = KIND[kind]
+    let (yaw, wait, think, seed) = (w.dice.range(0.0, 2.0 * PI), w.dice.range(0.7, 1.4), w.dice.range(0.0, 0.5), w.dice.range(0.0, 100.0))
+    let s = Ship { kind, team: 9, state: S_IN, x, y, z: -80.0, yaw, r: k.r, hp: k.hp, wait: k.wait * wait * 0.7 + 0.9, think, seed }
+    // Two people need more foes that hold out.
+    if w.people > 1 && kind != BUOY { s.hp *= 1.45 }
+    w.ships.push(s)
+    w.tell(E_COME, x, y, k.size, w.ships.len() - 1)
+    w.ships.len() - 1
+}
+/// Send a ball to the nearest person. `turn` is beside of the goal.
+fn World.spit(mut w: World, i: u64, kind: u64, turn: f32) {
+    let s = w.ships[i]
+    let o = w.ships[w.person(s.x, s.y)]
+    w.shoot(i, o.x, o.y, o.vx * 0.5, o.vy * 0.5, kind, KIND[s.kind].power, turn, 1.0)
+}
+
+fn World.think(mut w: World, i: u64, dt: f32) {
+    let s = w.ships[i]
+    let k = KIND[s.kind]
+    let o = w.ships[w.person(s.x, s.y)]
+    let (dx, dy) = (o.x - s.x, o.y - s.y)
+    let far = rk.max(1.0, hyp(dx, dy))
+    s.mode_t += dt
+    s.think -= dt
+    let calm = o.state != S_SAIL
+    match s.kind {
+        1 | 2 | 4 | 10 => {
+            // Ducks go around a person, and stop for a moment before they shoot.
+            if s.think <= 0.0 {
+                s.think = w.dice.range(0.7, 1.5)
+                let round = angle_of(-dx, -dy) + w.dice.range(-1.0, 1.0)
+                let keep = if s.kind == KNIGHT { 170.0 } else if s.kind == FIZZ { 330.0 } else { w.dice.range(230.0, 330.0) }
+                s.gx = o.x + cos(round) * keep
+                s.gy = o.y + sin(round) * keep
+            }
+            let (ax, ay) = { w.ships[i] = s; w.steer(i, s.gx, s.gy) }
+            s.ax = ax
+            s.ay = ay
+            if s.kind == KNIGHT {
+                // It always shows its shield, and turns slowly: go around it.
+                s.yaw += rk.turn_to(s.yaw, angle_of(dx, dy)) * rk.ease(1.5, dt)
+                if far < 210.0 { s.ax *= 0.3; s.ay *= 0.3 }
+            }
+            if s.mode == 0 && s.wait <= 0.0 && far < k.reach && !calm {
+                if s.kind == FIZZ {
+                    s.wait = k.wait
+                    s.quack = 0.3
+                    s.flat.v += 6.0
+                    w.drop_bomb(s.x - cos(s.yaw) * 60.0, s.y - sin(s.yaw) * 60.0)
+                } else { s.mode = 1; s.mode_t = 0.0; s.flat.v -= 7.0 }
+            }
+            if s.mode == 1 {
+                s.ax *= 0.15
+                s.ay *= 0.15
+                s.yaw += rk.turn_to(s.yaw, angle_of(dx, dy)) * rk.ease(3.0, dt)
+                if s.mode_t > 0.42 {
+                    s.mode = 0
+                    s.wait = k.wait * w.dice.range(0.85, 1.25)
+                    w.ships[i] = s
+                    w.spit(i, SPIT, 0.0)
+                    if s.kind == GUNNER { w.spit(i, SPIT, 0.24); w.spit(i, SPIT, -0.24) }
+                    s = w.ships[i]
+                }
+            }
+        }
+        3 => {
+            // The fish: it turns to you, winds itself up, and goes straight.
+            match s.mode {
+                0 => {
+                    let (ax, ay) = { w.ships[i] = s; w.steer(i, o.x, o.y) }
+                    s.ax = ax * 0.7
+                    s.ay = ay * 0.7
+                    if s.wait <= 0.0 && far < k.reach && !calm { s.mode = 1; s.mode_t = 0.0; w.tell(E_WIND, s.x, s.y, 1.0, i) }
+                }
+                1 => {
+                    s.ax = 0.0
+                    s.ay = 0.0
+                    s.yaw += rk.turn_to(s.yaw, angle_of(dx, dy)) * rk.ease(if s.mode_t < 0.6 { 7.0 } else { 0.0 }, dt)
+                    if s.mode_t > 0.85 { s.mode = 2; s.mode_t = 0.0; s.dash = 0.95; s.vx = cos(s.yaw) * 450.0; s.vy = sin(s.yaw) * 450.0; s.flat.v += 6.0; w.tell(E_DASH, s.x, s.y, 0.7, i) }
+                }
+                2 => { if s.dash <= 0.0 || s.speed() < 150.0 { s.dash = 0.0; s.mode = 3; s.mode_t = 0.0 } }
+                _ => { s.ax = 0.0; s.ay = 0.0; if s.mode_t > 1.1 { s.mode = 0; s.wait = k.wait * w.dice.range(0.5, 1.0) } }
+            }
+        }
+        5 => {
+            // The squid: a ring of balls, and then it goes to another place under the water.
+            s.ax = 0.0
+            s.ay = 0.0
+            s.yaw += rk.turn_to(s.yaw, angle_of(dx, dy)) * rk.ease(2.0, dt)
+            if s.mode == 0 && s.wait <= 0.0 && !calm { s.mode = 1; s.mode_t = 0.0; s.flat.v -= 10.0; w.tell(E_WIND, s.x, s.y, 0.6, i) }
+            if s.mode == 1 && s.mode_t > 0.6 {
+                s.mode = 0
+                s.wait = k.wait
+                s.flat.v += 12.0
+                s.gx += 1.0
+                w.ships[i] = s
+                for n in 0..7u32 { let a = s.yaw + n.to_f32() * 2.0 * PI / 7.0 + 0.45; w.shoot(i, s.x + cos(a) * 420.0, s.y + sin(a) * 420.0, 0.0, 0.0, SPIT, k.power, if n == 0 { 0.0 } else { 0.0001 }, 0.8) }
+                s = w.ships[i]
+                if s.gx >= 2.0 { s.gx = 0.0; s.state = S_DIVE; s.t = 0.0; w.tell(E_DIVE, s.x, s.y, 1.0, i) }
+            }
+        }
+        6 => {
+            // The submarine: up, one torpedo, and down again.
+            s.ax = cos(s.yaw) * 0.25
+            s.ay = sin(s.yaw) * 0.25
+            if s.mode == 0 {
+                s.yaw += rk.turn_to(s.yaw, angle_of(dx, dy)) * rk.ease(3.5, dt)
+                if s.mode_t > 0.9 && !calm { s.mode = 1; w.ships[i] = s; w.spit(i, TORPEDO, 0.0); s = w.ships[i]; s.flat.v += 5.0 }
+            } else if s.mode_t > 3.4 { s.state = S_DIVE; s.t = 0.0; s.mode = 0; s.mode_t = 0.0; w.tell(E_DIVE, s.x, s.y, 1.0, i) }
+        }
+        7 => {
+            // The frog sits, spits one time, and hops to another place.
+            s.ax = 0.0
+            s.ay = 0.0
+            if s.mode == 0 {
+                s.yaw += rk.turn_to(s.yaw, angle_of(dx, dy)) * rk.ease(4.0, dt)
+                if s.wait <= 0.0 && far < k.reach && !calm { s.wait = 99.0; w.ships[i] = s; w.spit(i, SPIT, 0.0); s = w.ships[i] }
+                if s.mode_t > 2.0 { s.mode = 1; s.mode_t = 0.0; s.flat.v -= 12.0; let (gx, gy) = w.frog_goal(i); s.gx = gx; s.gy = gy }
+            } else if s.mode == 1 {
+                s.yaw += rk.turn_to(s.yaw, angle_of(s.gx - s.x, s.gy - s.y)) * rk.ease(9.0, dt)
+                if s.mode_t > 0.4 { s.mode = 2; s.mode_t = 0.0; s.think = hyp(s.gx - s.x, s.gy - s.y); s.flat.v += 14.0; w.tell(E_HOP, s.x, s.y, 1.0, i) }
+            }
+        }
+        8 => {
+            // The swan goes around the tub like a dancer, and throws a ring that comes back.
+            let a = angle_of(s.x / w.tub.hx, s.y / w.tub.hy) + (if s.seed > 50.0 { 0.5 } else { -0.5 })
+            let (ax, ay) = { w.ships[i] = s; w.steer(i, cos(a) * w.tub.hx * 0.66, sin(a) * w.tub.hy * 0.64) }
+            s.ax = ax
+            s.ay = ay
+            if s.wait <= 0.0 && far < k.reach && !calm {
+                s.wait = k.wait * w.dice.range(0.9, 1.3)
+                w.ships[i] = s
+                w.shoot(i, o.x, o.y, o.vx * 0.4, o.vy * 0.4, BOOMERANG, k.power, 0.0, 0.66)
+                s = w.ships[i]
+            }
+        }
+        9 => {
+            // The paper boat only wants to go away with its treasure.
+            if s.think <= 0.0 {
+                s.think = w.dice.range(0.5, 0.9)
+                let a = angle_of(-dx, -dy) + w.dice.range(-0.9, 0.9)
+                s.gx = s.x + cos(a) * 260.0
+                s.gy = s.y + sin(a) * 260.0
+                if w.tub.depth(s.gx, s.gy) < 60.0 { s.gx = -s.x * 0.5 + w.dice.range(-200.0, 200.0); s.gy = -s.y * 0.5 + w.dice.range(-150.0, 150.0) }
+            }
+            let quick: f32 = if far < 330.0 { 1.0 } else { 0.45 }
+            let (ax, ay) = { w.ships[i] = s; w.steer(i, s.gx, s.gy) }
+            s.ax = ax * quick
+            s.ay = ay * quick
+        }
+        _ => { s.ax = 0.0; s.ay = 0.0 }
+    }
+    w.ships[i] = s
+}
+/// Where a frog hops to: a leaf that is free, or a free place in the water.
+fn World.frog_goal(mut w: World, i: u64) -> (f32, f32) {
+    let s = w.ships[i]
+    let list: Vec<(f32, f32)> = []
+    for t in w.things {
+        if t.kind != T_FLOAT || t.k > 0 { continue }
+        let d = hyp(t.x - s.x, t.y - s.y)
+        if d < 90.0 || d > 620.0 { continue }
+        let free = true
+        for j in 0..w.ships.len() { let q = w.ships[j]; if j != i && q.here() && hyp(q.x - t.x, q.y - t.y) < 80.0 { free = false } }
+        if free { list.push((t.x, t.y)) }
+    }
+    if list.len() > 0 { return list[w.dice.below(list.len())] }
+    let a = w.dice.range(0.0, 2.0 * PI)
+    let (x, y) = (s.x * 0.6 + cos(a) * 230.0, s.y * 0.6 + sin(a) * 190.0)
+    if w.tub.depth(x, y) > 70.0 { (x, y) } else { w.place(80.0, 160.0) }
+}
+/// A frog in the air: it flies from where it was to its goal.
+fn World.frog_flies(mut w: World, i: u64, dt: f32) {
+    let s = w.ships[i]
+    let long = 0.45 + s.think / 900.0
+    let left = rk.max(dt, long - s.mode_t)
+    s.x += (s.gx - s.x) * rk.min(1.0, dt / left)
+    s.y += (s.gy - s.y) * rk.min(1.0, dt / left)
+    let u = rk.min(1.0, s.mode_t / long)
+    s.z = 4.0 * (70.0 + s.think * 0.2) * u * (1.0 - u)
+    s.mode_t += dt
+    if u >= 1.0 {
+        s.z = 0.0
+        s.mode = 0
+        s.mode_t = 0.0
+        s.wait = w.dice.range(0.5, 1.1)
+        s.flat.v -= 14.0
+        s.vx = 0.0
+        s.vy = 0.0
+        w.waves.push(Wave { x: s.x, y: s.y, r: 40.0, speed: 330.0, hard: 210.0, long: 0.8 })
+        w.tell(E_HOP, s.x, s.y, 2.0, i)
+    }
+    w.ships[i] = s
+}

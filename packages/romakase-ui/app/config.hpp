@@ -35,6 +35,7 @@ struct Paths {
     std::string community_dir = "/userdata/system/community";      // covers and installed.json
     std::string schemes_dir = "/userdata/system/schemes";          // more colour schemes, <id>.conf
     std::string shaders_dir = "/userdata/system/shaders";          // more shaders, <id>.glsl
+    std::string zoneinfo_dir = "/usr/share/zoneinfo";
 };
 
 // The built-in colour schemes, then the ones of load_user_schemes().

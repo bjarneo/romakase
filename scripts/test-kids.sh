@@ -525,11 +525,53 @@ int main(int, char** argv) {
         check("left goes back to the groups", l.press("b a") != "");
     }
 
+    // Time zone picker and helpers.
+    {
+        check("time zone labels strip continent and underscores",
+              rk::format_timezone_label("UTC") == "UTC" &&
+              rk::format_timezone_label("America/New_York") == "New York" &&
+              rk::format_timezone_label("America/Argentina/Buenos_Aires") == "Argentina / Buenos Aires" &&
+              rk::format_timezone_label("Europe/Oslo") == "Oslo" &&
+              rk::format_timezone_label("Etc/GMT+5") == "Etc / GMT+5");
+        check("UTC offset formatting",
+              rk::format_utc_offset(0) == "UTC+0" &&
+              rk::format_utc_offset(-18000) == "UTC-5" &&
+              rk::format_utc_offset(3600) == "UTC+1" &&
+              rk::format_utc_offset(19800) == "UTC+5:30" &&
+              rk::format_utc_offset(-12600) == "UTC-3:30");
+        const std::time_t winter = 1798389300; // 2026-12-27 16:35:00 UTC
+        check("TZif UTC offsets match expected zones",
+              rk::timezone_utc_offset(paths.zoneinfo_dir, "UTC", winter) == 0 &&
+              rk::timezone_utc_offset(paths.zoneinfo_dir, "Asia/Tokyo", winter) == 9 * 3600 &&
+              rk::timezone_utc_offset(paths.zoneinfo_dir, "America/New_York", winter) == -5 * 3600 &&
+              !rk::timezone_utc_offset(paths.zoneinfo_dir, "No/Zone", winter));
+    }
     write(paths.conf_path, "ui.welcome=done\nsystem.timezone=Asia/Tokyo\n");
     {
         Launcher l(paths);
         const std::time_t noon = 12 * 3600; // in UTC
-        check("the clock has the time zone from romakase.conf", std::localtime(&noon)->tm_hour == 21);
+        check("the clock has the time zone from romakase.conf", std::localtime(&noon)->tm_hour == 21 && l.ui.timezone() == "Asia/Tokyo");
+        // System > Time zone opens on the active region (Asia) and city (Tokyo); B cancels cleanly.
+        l.press("start up a down down down a a b b b b");
+        check("B leaves the time zone picker without changing it", l.ui.timezone() == "Asia/Tokyo");
+        // Pick UTC directly from the region list (jump up from Asia to UTC or wrap).
+        // Regions: UTC, Africa, America, Antarctica, Arctic, Asia, ...
+        l.press("start up a down down down a up up up up up a");
+        check("selecting UTC updates romakase.conf and TZ immediately",
+              l.ui.timezone() == "UTC" && has(read(paths.conf_path), "system.timezone=UTC\n") &&
+              std::localtime(&noon)->tm_hour == 12);
+        // From Main menu (cursor still on Time zone), open again -> cursor on UTC -> down x2 = America -> A -> R1 (B*) -> A.
+        l.press("a down down a r1 a");
+        const std::string picked = l.ui.timezone();
+        check("picking a city after R1 letter jump saves and applies it",
+              picked.starts_with("America/B") && has(read(paths.conf_path), ("system.timezone=" + picked + "\n").c_str()));
+        // Open again -> cursor starts on America -> A -> L1 jumps back to 'A' -> A selects an America/A* zone.
+        l.press("a a l1 a");
+        check("L1 jumps back to the previous letter", l.ui.timezone().starts_with("America/A"));
+    }
+    {
+        Launcher l(paths);
+        check("selected time zone persists after restart", l.ui.timezone().starts_with("America/A"));
     }
     unsetenv("TZ");
     write(paths.conf_path, "ui.welcome=done\nsystem.timezone=No/Zone\n");
@@ -651,6 +693,23 @@ int main(int, char** argv) {
         const auto counts = rk::sleep_counts(data / "stats");
         const auto none = rk::sleep_counts(data / "no-stats");
         check("the launcher reads how often the device slept", counts.done == 4 && counts.failed == 1 && none.done == 0 && none.failed == 0);
+
+        write(data / "backlight/panel/bl_power", "0\n");
+        rk::set_backlight_power(false, data / "backlight");
+        check("backlight blanks before sleep", read(data / "backlight/panel/bl_power") == "4\n");
+        rk::set_backlight_power(true, data / "backlight");
+        check("backlight unblanks after sleep", read(data / "backlight/panel/bl_power") == "0\n");
+
+        // A slow suspend whose CLOCK_MONOTONIC jump exceeds the timeout still succeeds once stats increment.
+        write(data / "stats/success", "4\n");
+        write(data / "stats/fail", "0\n");
+        write(data / "bin/systemctl", "#!/bin/sh\n(sleep 0.015; echo 5 > \"" + (data / "stats/success").string() + "\") >/dev/null 2>&1 &\n");
+        std::filesystem::permissions(data / "bin/systemctl", std::filesystem::perms::owner_all);
+        const char* old_path = std::getenv("PATH");
+        const std::string test_path = (data / "bin").string() + ":" + (old_path ? old_path : "");
+        setenv("PATH", test_path.c_str(), 1);
+        check("sleep_device succeeds when suspend finishes past the timeout", rk::sleep_device(data / "stats", 0.01));
+        if (old_path) setenv("PATH", old_path, 1);
     }
 
     std::printf(failures ? "%d checks failed\n" : "All checks passed\n", failures);

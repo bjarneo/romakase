@@ -33,7 +33,10 @@ ROMS, PICTURES = "/userdata/roms/romakase", "/userdata/media/romakase/screenshot
 
 # A scene with much on the screen for each game. The games explain their scenes in src/main.blood.
 SCENES = {
+    "clouds": ["won 2", "end", "two 2 30"],
     "curling": ["title", "run2"],
+    "dragon": ["day5-work", "day10-work", "day15-work"],
+    "ducks": ["fight 15 work", "fight 14 work", "ending"],
     "farhaul": ["title", "space 2 11", "ground 0 0", "ground 16 3", "boss 9", "inside 6 0", "dock 2 1"],
     "firefly": ["title", "play 4 10 2 1 2", "feast 7 0 2"],
     "fishing": ["title", "dive 0", "dive 300", "duel 2"],
@@ -41,9 +44,16 @@ SCENES = {
     "golf": ["title", "play2000", "play2130", "play2300"],
     "graveyard": ["night 0 2 1", "night 1 13 2", "crowd 1 2"],
     "grudge": ["title", "map 6", "map 11"],
+    "moofo": ["n-5", "t-11", "album"],
+    "picnic": ["long 10 100", "long 8 100", "long 9 100"],
     "pinball": ["table0", "multi1", "multi2"],
     "powder": ["zone2", "night", "race1"],
+    "shadows": ["scene 5", "scene2 18", "scene 11", "title"],
+    "snails": ["work6", "work3", "work7"],
+    "spin": ["way 9 5", "way 17 4", "way 24 4", "title"],
     "sumo": ["title", "arena1"],
+    "underbed": ["race 7", "race 4", "race 3"],
+    "yarn": ["win-0", "play-4", "play-11"],
 }
 
 

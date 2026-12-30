@@ -1,0 +1,140 @@
+/// The tests that need no picture: the proof for each room, many plays of each room, and one long play of the whole game.
+namespace game
+
+/// "solve FROM TO MOST": the proof for these rooms, in the file RK_OUT. `quick` stops at the first way out, for rooms with much water.
+fn solve_all(levels: Vec<Level>, from: u64, to: u64, most: u64, quick: bool) needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let out = ""
+    for i in from..std.num.min(to, levels.len()) {
+        let l = levels[i]
+        let a = solve_from(World.new(l), false, most, quick)
+        out.push("${i + 1} ${l.name}: states ${a.nodes}${if a.open { " (not all)" } else { "" }}, way ${a.way} (${a.way.len()} acts, ${a.turns} turns), dead ${a.dead}")
+        let (won, t, coins, _) = replay(l, a.way, 1, 0.0)
+        out.push(", replay ${won} ${t} s, ${coins} coins\n")
+        if a.dead > 0 { let (_, _, _, w) = replay(l, a.first_dead, 1, 0.0); out.push("dead after ${a.first_dead}\n${w.show()}") }
+        let b = solve(l, true, if quick { most } else { most * 3 })
+        let (won, t, coins, _) = replay(l, b.rich, 1, 0.0)
+        out.push("  rich ${b.rich} (${b.rich.len()} acts, states ${b.nodes}), replay ${won} ${t} s, ${coins} coins\n")
+        b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(out))?
+    }
+}
+/// "measure FROM TO TIMES": the computer plays each room with other pauses each time. When a pause was too long for the recorded way,
+/// it looks for a new way from there, as a child does. The last column counts that.
+fn measure(levels: Vec<Level>, ways: Vec<str>, from: u64, to: u64, times: u32) needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let out = "room                     won     seconds          coins  stars  par   new ways\n"
+    let bad: u32 = 0
+    for i in from..std.num.min(to, levels.len()) {
+        let l = levels[i]
+        let (wins, coins, star_n, again): (u32, u32, u32, u32) = (0, 0, 0, 0)
+        let (lo, hi, sum): (f32, f32, f32) = (999.0, 0.0, 0.0)
+        for k in 0..times {
+            // Each player is slower than the one before.
+            let slow = k.to_f32() * 0.35
+            let (won, t, c, w, plans) = play_room(l, ways[i], (k * 31 + 7).to_u64() + i, slow)
+            again += plans
+            if !won { out.push("not won: hero ${w.h.x} ${w.h.y}, found ${w.found}\n${w.show()}") }
+            if !w.inside() { bad += 1 }
+            if won { wins += 1; star_n += 1; if c.to_u64() == w.coins.len() { star_n += 1 }; if t <= l.par { star_n += 1 } }
+            coins += c
+            lo = rk.min(lo, t)
+            hi = rk.max(hi, t)
+            sum += t
+        }
+        let name = "${i + 1} ${l.name}"
+        while name.len() < 24 { name.push(" ") }
+        out.push("${name} ${wins}/${times}     ${one(lo)}-${one(hi)} (${one(sum / times.to_f32())})   ${coins}/${times * 3}   ${star_n}/${times * 3}   ${one(l.par)}   ${again}\n")
+        b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(out))?
+    }
+    out.push("outside of the world: ${bad}\n")
+    b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(out))?
+}
+/// "child FROM TO SECONDS": a child presses buttons without a plan. After each 15 seconds the solver looks whether there is still a way out.
+fn child(levels: Vec<Level>, from: u64, to: u64, seconds: f32) needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let out = "room                     wins  sleeps  looks  no way  outside\n"
+    for i in from..std.num.min(to, levels.len()) {
+        let l = levels[i]
+        let w = World.new(l)
+        let dice = b2d.Random.new(i * 17 + 5)
+        let (wins, sleeps, looks, stuck, bad): (u32, u32, u32, u32, u32) = (0, 0, 0, 0, 0)
+        let t: f32 = 0.0
+        let look: f32 = 15.0
+        let hand = rk.Hand {}
+        let left: f32 = 0.0
+        let lost = ""
+        while t < seconds {
+            if left <= 0.0 {
+                // Hold a direction for a time, and press the other buttons in between.
+                left = dice.range(0.1, 0.9)
+                hand = rk.Hand { x: if dice.chance(0.25) { 0.0 } else if dice.chance(0.5) { 1.0 } else { -1.0 }, a: dice.chance(0.45), b: dice.chance(0.04) }
+                hand.a_hit = hand.a
+                if dice.chance(0.16) { if dice.chance(0.5) { hand.l_hit = true } else { hand.r_hit = true } }
+            }
+            w.step(hand)
+            hand = no_hits(hand)
+            left -= DT
+            t += DT
+            for e in w.evs { if e.what == .Asleep { sleeps += 1 } }
+            w.evs.clear()
+            if !w.inside() { bad += 1 }
+            if w.won { wins += 1; w = World.new(l); look = t + 15.0; continue }
+            if t >= look {
+                look = t + 15.0
+                looks += 1
+                if solve_from(w.clone(), false, 40000, true).way == "" && w.h.mode != .Asleep { stuck += 1; if lost == "" { lost = "no way after ${t} s\n${w.show()}" } }
+            }
+        }
+        let name = "${i + 1} ${l.name}"
+        while name.len() < 24 { name.push(" ") }
+        out.push("${name} ${wins}     ${sleeps}      ${looks}      ${stuck}      ${bad}\n${lost}")
+        b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(out))?
+    }
+}
+fn one(x: f32) -> str { let q = (x * 10.0 + 0.5).to_u32(); "${q / 10}.${q % 10}" }
+/// Whether everything is inside of the drum and is a real number.
+fn World.inside(w: World) -> bool {
+    let n = w.n.to_f32()
+    if !(w.h.x > 0.0 && w.h.x < n && w.h.y > 0.0 && w.h.y < n) { return false }
+    for b in w.btns { if !(b.x > 0.0 && b.x < n && b.y > 0.0 && b.y < n) { return false } }
+    for c in w.coins { if !(c.x > 0.0 && c.x < n && c.y > 0.0 && c.y < n) { return false } }
+    true
+}
+/// "long SECONDS N": the real game with all its screens, and the computer as the player.
+fn long_run(mut g: b2d.Game, mut o: App, seconds: f32, first: u64) needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let t: f32 = 0.0
+    let (rooms, out_of, pictures): (u32, u32, u32) = (0, 0, 0)
+    let (work, worst): (f32, f32) = (0.0, 0.0)
+    let slow_n: u32 = 0
+    // The sums for one room: pictures, work, the worst work, and the most quads and draws.
+    let (n, sum, top, quads, draws): (u32, f32, f32, u64, u64) = (0, 0.0, 0.0, 0, 0)
+    let log = ""
+    for i in 0..first { o.save.got[i] = 1 }
+    o.level = first
+    o.enter(mut g, .Title)
+    // This counts only when no picture is asked for: then the run has the speed of the real game.
+    g.frame_rate(60.0)
+    let was: Where = .Title
+    let level: u64 = 99
+    let hands = rk.Hands.new()
+    while t < seconds && g.next() {
+        o.update(mut g, hands)
+        o.draw(mut g)
+        t += rk.min(0.05, g.dt())
+        pictures += 1
+        let q = g.stats().work
+        n += 1
+        sum += q
+        top = rk.max(top, q)
+        if g.stats().quads > quads { quads = g.stats().quads }
+        if g.stats().draws > draws { draws = g.stats().draws }
+        work += q
+        worst = rk.max(worst, q)
+        if q > 6.0 && slow_n < 20 { slow_n += 1; log.push("slow: ${one(t)} s ${q} ms, plans ${o.pilot.plans}\n") }
+        if o.here == .Play && !o.room.w.inside() { out_of += 1 }
+        if o.here != was || (o.here == .Play && level != o.level) { was = o.here; level = o.level; rooms += 1
+            log.push("  mean ${sum / rk.max(1.0, n.to_f32())} ms, worst ${top} ms, quads ${quads}, draws ${draws}\n")
+            n = 0; sum = 0.0; top = 0.0; quads = 0; draws = 0
+            log.push("${one(t)} s ${match was { .Title => "title", .Map => "map", .Drawer => "drawer", .Play => "room ${level + 1}", .End => "end" }}\n")
+        }
+    }
+    log.push("${one(t)} s, ${pictures} pictures, ${rooms} screens, outside ${out_of}, work ${work / pictures.to_f32()} ms, worst ${worst} ms, stars ${o.save.stars()}\n")
+    b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(log))?
+}

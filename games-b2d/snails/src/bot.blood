@@ -1,0 +1,146 @@
+/// The computer: it likes to draw loops. It also shoots at others, and goes to presents.
+namespace game
+
+/// Ask what a computer snail does now. The answer looks like the hand of a person.
+fn World.think(mut w: World, i: u64, mut s: Snail, dt: f32) -> rk.Hand {
+    s.plan -= dt
+    s.dodge = rk.max(0.0, s.dodge - dt)
+    if s.st == .Load {
+        // Let go when the spin is strong enough.
+        let need = if s.mode == 3 { 0.35 + 0.4 * s.skill } else { 0.55 }
+        let (sn, cs) = std.f32.sin_cos(std.f32.atan2(s.ay - s.y, s.ax - s.x))
+        return rk.Hand { x: cs, y: sn, a: s.load < need }
+    }
+    if s.st != .Slide { return rk.Hand {} }
+    if s.plan <= 0.0 { w.make_plan(i, mut s) }
+    let (hx, hy): (f32, f32) = (0.0, 0.0)
+    if s.mode == 0 {
+        // Go around a circle.
+        let (dx, dy) = (s.x - s.ax, s.y - s.ay)
+        let far = rk.max(1.0, std.f32.hypot(dx, dy))
+        let pull = rk.clamp((far - s.ar) / 26.0, -1.0, 1.0)
+        hx = -dy / far * s.side - dx / far * pull
+        hy = dx / far * s.side - dy / far * pull
+        s.left -= s.v / rk.max(30.0, s.ar) * dt
+        if s.left <= 0.0 { s.plan = 0.0 }
+    } else {
+        // Go to a place.
+        let (dx, dy) = (s.ax - s.x, s.ay - s.y)
+        let far = rk.max(1.0, std.f32.hypot(dx, dy))
+        hx = dx / far
+        hy = dy / far
+        if far < 26.0 { s.plan = 0.0 }
+        let off = std.f32.abs(rk.turn_to(s.dir, std.f32.atan2(dy, dx)))
+        if s.mode >= 2 && off < 0.35 && s.tired <= 0.0 { s.mode = 3; return rk.Hand { x: hx, y: hy, a: true } }
+    }
+    // Look ahead for walls.
+    let (sn, cs) = std.f32.sin_cos(s.dir)
+    let d = w.a.space(s.x + cs * 46.0, s.y + sn * 46.0, true)
+    if d < BODY + 2.0 {
+        let (nx, ny) = w.a.away(s.x + cs * 30.0, s.y + sn * 30.0, true)
+        hx += nx * 1.4
+        hy += ny * 1.4
+    }
+    rk.Hand { x: hx, y: hy }
+}
+
+/// Choose what to do next: a loop, a present, or a shot.
+fn World.make_plan(mut w: World, i: u64, mut s: Snail) {
+    let sharp = s.skill
+    s.mode = 0
+    s.plan = 0.6
+    // A present that is near.
+    for q in w.things {
+        let good = q.kind == .Balloon || q.kind == .Berry || q.kind == .Brush || (q.kind == .Gnome && q.c != s.c)
+        if !good || q.n != 0 || q.age < 0.5 { continue }
+        let far = std.f32.hypot(q.x - s.x, q.y - s.y)
+        if far < 130.0 + 190.0 * sharp && w.dice.chance(0.25 + 0.5 * sharp) && w.clear(s.x, s.y, q.x, q.y) {
+            s.mode = 1
+            s.ax = q.x
+            s.ay = q.y
+            s.plan = far / 120.0 + 0.4
+            return
+        }
+    }
+    // Another snail in front.
+    if w.dice.chance(0.12 + 0.3 * sharp) {
+        for k in 0..w.snails.len() {
+            let o = w.snails[k]
+            if k == i || o.team == s.team || o.st == .Fly { continue }
+            let far = std.f32.hypot(o.x - s.x, o.y - s.y)
+            if far > 90.0 && far < 330.0 && w.clear(s.x, s.y, o.x, o.y) {
+                let (sn, cs) = std.f32.sin_cos(o.dir)
+                s.mode = 2
+                s.ax = o.x + cs * o.v * 0.7 * sharp
+                s.ay = o.y + sn * o.v * 0.7 * sharp
+                s.plan = 2.4
+                return
+            }
+        }
+    }
+    // The best loop of a few: how much new ground it wins for its way.
+    let best: f32 = 0.0
+    let tries = 8 + (sharp * 16.0).to_u32()
+    for _ in 0..tries {
+        let r = w.dice.range(48.0, 74.0 + 80.0 * sharp)
+        let a = s.dir + w.dice.range(-2.0, 2.0)
+        let (sn, cs) = std.f32.sin_cos(a)
+        let (cx, cy) = (s.x + cs * r, s.y + sn * r)
+        let bad: u32 = 0
+        for q in 0..12u32 {
+            let (qs, qc) = std.f32.sin_cos(q.to_f32() * 0.5236)
+            if w.a.space(cx + qc * r, cy + qs * r, true) < 12.0 { bad += 1 }
+        }
+        if bad > 1 { continue }
+        let new_: f32 = 0.0
+        for q in 0..20u32 {
+            // Points that fill the disc evenly.
+            let rr = r * std.f32.sqrt((q.to_f32() + 0.5) / 20.0)
+            let (qs, qc) = std.f32.sin_cos(q.to_f32() * 2.39996)
+            let c = w.owner(cx + qc * rr, cy + qs * rr)
+            if c == 0 { new_ += 1.0 } else if w.team_of(c) != s.team { new_ += 1.15 }
+        }
+        let risk: f32 = 1.0
+        for k in 0..w.snails.len() { let o = w.snails[k]; if k != i && o.team != s.team && std.f32.hypot(o.x - cx, o.y - cy) < r + 40.0 { risk -= 0.18 } }
+        let win = new_ / 20.0 * r * r * 3.14159 * rk.max(0.3, risk) / (r * 6.2832 + 40.0)
+        if win > best {
+            best = win
+            s.ax = cx
+            s.ay = cy
+            s.ar = r
+            // Turn to the side that is nearer to the way it looks.
+            let (hs, hc) = std.f32.sin_cos(s.dir)
+            s.side = if (s.x - cx) * hs - (s.y - cy) * hc > 0.0 { 1.0 } else { -1.0 }
+        }
+    }
+    if best > 9.0 {
+        s.left = 6.9
+        s.plan = 9.0
+        return
+    }
+    // Nothing near is worth a loop: go to where more is left.
+    s.mode = if w.dice.chance(0.3 + 0.5 * sharp) { 2 } else { 1 }
+    let most: f32 = -1.0
+    for _ in 0..(10 + (sharp * 20.0).to_u32()) {
+        let (x, y) = (w.dice.range(40.0, FW - 40.0), w.dice.range(40.0, FH - 40.0))
+        if w.a.space(x, y, true) < 20.0 { continue }
+        let new_: f32 = 0.0
+        for q in 0..9u32 {
+            let c = w.owner(x + (q % 3).to_f32() * 32.0 - 32.0, y + (q / 3).to_f32() * 32.0 - 32.0)
+            if c == 0 { new_ += 1.0 } else if w.team_of(c) != s.team { new_ += 0.9 }
+        }
+        let far = std.f32.hypot(x - s.x, y - s.y)
+        let win = new_ * (if w.clear(s.x, s.y, x, y) { 1.0 } else { 0.45 }) / (110.0 + far)
+        if win > most { most = win; s.ax = x; s.ay = y; s.plan = rk.min(4.0, far / 130.0 + 0.5) }
+    }
+}
+/// Whether the straight way is free.
+fn World.clear(w: World, x0: f32, y0: f32, x1: f32, y1: f32) -> bool {
+    let far = std.f32.hypot(x1 - x0, y1 - y0)
+    let n = (far / 28.0).to_u32()
+    for i in 1..n {
+        let k = i.to_f32() / n.to_f32()
+        if w.a.space(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, true) < BODY - 3.0 { return false }
+    }
+    true
+}

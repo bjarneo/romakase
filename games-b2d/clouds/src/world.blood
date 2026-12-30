@@ -1,0 +1,245 @@
+/// One land while it is played: the winds, the clouds, the wishes and the time.
+namespace game
+
+// What happened, for the sounds.
+const N_GUST: u32 = 0
+const N_FULL: u32 = 1
+const N_DRY: u32 = 2
+const N_RAIN: u32 = 3
+const N_SNOW: u32 = 4
+const N_YAWN: u32 = 5
+const N_ICE: u32 = 6
+const N_JOIN: u32 = 7
+const N_PART: u32 = 8
+const N_WISH: u32 = 9
+const N_STAGE: u32 = 10
+const N_ALL: u32 = 11
+const N_CATCH: u32 = 12
+const N_WRONG: u32 = 13
+const N_BOW: u32 = 14
+const N_GOLD: u32 = 15
+/// A figure is glad: its number is added.
+const N_VOICE: u32 = 100
+
+// What sprays, for the picture.
+const S_BURP: u32 = 0
+const S_ICE: u32 = 1
+const S_JOIN: u32 = 2
+const S_WISH: u32 = 3
+const S_STAGE: u32 = 4
+const S_GOLD: u32 = 5
+
+@derive(Copy)
+struct Spark { kind: u32, x: f32, y: f32, n: u32 }
+
+@derive(Copy)
+struct Wish {
+    x: f32
+    y: f32
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    stage: u64 = 0
+    /// How much of the need it has.
+    got: f32 = 0.0
+    done: f32 = NEVER
+    /// It gets something now.
+    served: f32 = 0.0
+    /// The wrong thing came.
+    wrong: f32 = 0.0
+    hop: Spring = Spring { at: 0.0, v: 0.0 }
+    voice: f32 = 0.0
+    /// How far the rain near it has let the grass around it grow.
+    wet: f32 = 0.0
+}
+
+struct World {
+    land: Land
+    people: u64
+    winds: [Wind; 2]
+    clouds: Vec<Cloud>
+    wishes: Vec<Wish>
+    soil: Soil
+    time: f32
+    dt: f32
+    /// True ten times in a second.
+    tick: bool
+    until: f32
+    /// How many points of the ground woke in this step.
+    woke: u32
+    awake: f32
+    /// The river: 0 is dry, 1 is full.
+    river: f32
+    runs: bool
+    /// Since when the rainbow stands, and where.
+    bow: f32
+    bow_x: f32
+    bow_y: f32
+    /// When the last wish was done.
+    over: f32
+    /// When the golden seed got its rain, and how much it has.
+    gold: f32
+    gold_got: f32
+    /// Seconds without anything new, for the help.
+    idle: f32
+    want_water: f32
+    noises: Vec<Noise>
+    sparks: Vec<Spark>
+    dice: b2d.Random
+}
+
+fn World.new(move l: Land, people: u64, seed: u64) -> World {
+    let soil = Soil.new(l)
+    let clouds: Vec<Cloud> = []
+    for i in 0..l.clouds.len() { let (x, y, k) = l.clouds[i]; clouds.push(Cloud { x, y, water: k, id: i.to_u32(), who: 1u32 << i.to_u32(), age: i.to_f32() * 3.0 }) }
+    let wishes: Vec<Wish> = []
+    for p in l.wishes { wishes.push(Wish { x: p.x, y: p.y }) }
+    let (x, y) = l.wind
+    World {
+        land: move l, people, winds: [Wind { x, y }, Wind { x: x + 90.0, y: y + 60.0, fx: -1.0 }], clouds, wishes, soil, time: 0.0, dt: 0.016, tick: false, until: 0.0, woke: 0, awake: 0.0
+        river: 0.0, runs: false, bow: NEVER, bow_x: 0.0, bow_y: 0.0, over: NEVER, gold: NEVER, gold_got: 0.0, idle: 0.0, want_water: 0.0, noises: [], sparks: [], dice: b2d.Random.new(seed + 1)
+    }
+}
+fn World.noise(mut w: World, what: u32, x: f32, loud: f32) { if w.noises.len() < 40 { w.noises.push(Noise { what, x, loud, pitch: w.dice.range(0.95, 1.05) }) } }
+fn World.spray(mut w: World, kind: u32, x: f32, y: f32, n: u32) { if w.sparks.len() < 40 { w.sparks.push(Spark { kind, x, y, n }) } }
+/// Something new happened, so nobody needs help now.
+fn World.fresh(mut w: World) { w.idle = 0.0 }
+
+fn World.need(w: World, k: u64) -> Need { w.land.wishes[k].needs[std.num.min(1u64, w.wishes[k].stage)] }
+/// The place where a wish wants its rain, its wind or its shade.
+fn World.spot_of(w: World, k: u64) -> (f32, f32) {
+    if w.need(k) == .Bow { if w.land.sun is .Some(s) { return s } }
+    (w.wishes[k].x, w.wishes[k].y)
+}
+fn World.done_count(w: World) -> u64 { let n: u64 = 0; for q in w.wishes { if q.done < NEVER { n += 1 } }; n }
+
+/// Give a wish something. When it has enough, it is glad, and the ground around it wakes.
+fn World.serve(mut w: World, k: u64, much: f32, dt: f32) {
+    let q = w.wishes[k]
+    if q.done < NEVER { return }
+    q.got += much
+    q.served = 0.4
+    w.idle = 0.0
+    let need = w.need(k)
+    if q.got >= need.much() {
+        q.got = 0.0
+        q.hop.hit(9.0)
+        if need == .Bow { w.bow = w.time; let (x, y) = w.spot_of(k); w.bow_x = x; w.bow_y = y; w.noise(N_BOW, x, 1.0) }
+        if q.stage + 1 < w.land.wishes[k].stages {
+            q.stage += 1
+            w.noise(N_STAGE, q.x, 0.9)
+            w.spray(S_STAGE, q.x, q.y, 12)
+        } else {
+            q.done = w.time
+            w.noise(N_WISH, q.x, 1.0)
+            w.noise(N_VOICE + w.land.wishes[k].who.to_u32(), q.x, 0.9)
+            w.spray(S_WISH, q.x, q.y, 22)
+            w.woke += w.soil.wave(q.x, q.y, 270.0, w.time, 230.0)
+            if w.land.river_wish == k { w.runs = true }
+        }
+    }
+    w.wishes[k] = q
+}
+
+/// Wishes that need no rain: wind, shade, grass, and things that the wind carries.
+fn World.tend(mut w: World, k: u64, dt: f32) {
+    let q = w.wishes[k]
+    q.served = rk.max(0.0, q.served - dt)
+    q.wrong = rk.max(0.0, q.wrong - dt)
+    q.voice = rk.max(0.0, q.voice - dt)
+    q.hop.step(0.0, 120.0, 7.0, dt)
+    let need = w.need(k)
+    let plan = w.land.wishes[k]
+    let give: f32 = 0.0
+    if q.done >= NEVER {
+        match need {
+            .Wind | .Carry => {
+                for i in 0..w.people {
+                    let b = w.winds[i]
+                    let (dx, dy) = (q.x - b.x, (q.y - b.y) * 1.3)
+                    let along = dx * b.fx + dy * b.fy
+                    let side = hyp(dx - b.fx * along, dy - b.fy * along)
+                    let far = hyp(dx, dy)
+                    let blown: f32 = if b.blow > 0.3 && along > -60.0 && along < 380.0 && side < 125.0 { b.blow } else { 0.0 }
+                    // To fly past is also wind.
+                    let passed: f32 = if b.moves && far < 125.0 { 0.62 } else { 0.0 }
+                    let k = rk.max(blown, passed)
+                    if k <= 0.0 { continue }
+                    if need == .Wind { give = rk.max(give, k * dt) } else {
+                        // It goes with the wind, as a cloud does.
+                        if passed > 0.0 && along < 0.0 && blown == 0.0 { continue }
+                        let e = rk.ease(3.4 * k, dt)
+                        q.vx += (b.fx * 190.0 - (dx - b.fx * along) * 1.2 - q.vx) * e
+                        q.vy += (b.fy * 160.0 - (dy - b.fy * along) * 0.9 - q.vy) * e
+                        q.served = 0.3
+                    }
+                }
+            }
+            .Shade => { for c in w.clouds { if below(c, q.x, q.y) < c.reach() + 6.0 && hyp(c.vx, c.vy) < 95.0 { give = dt } } }
+            .Grow => { if w.tick { let near = w.soil.near(q.x, q.y, 165.0, w.time); if near > q.got { q.served = 0.4 }; q.got = near; if near >= need.much() { give = 0.01 } } }
+            _ => {}
+        }
+        if need == .Carry {
+            let (dx, dy) = (plan.tx - q.x, plan.ty - q.y)
+            let far = apart(dx, dy)
+            if far < 190.0 { q.vx += dx * 2.4 * dt; q.vy += dy * 2.4 * dt }
+            if far < 46.0 { give = 1.0 }
+            // It never stays at an edge, where the wind cannot get behind it.
+            if q.x < 210.0 { q.vx += (210.0 - q.x) * 1.4 * dt }
+            if q.x > WIDE - 210.0 { q.vx -= (q.x - WIDE + 210.0) * 1.4 * dt }
+            if q.y < HOR + 160.0 { q.vy += (HOR + 160.0 - q.y) * 1.4 * dt }
+            if q.y > HIGH - 120.0 && plan.ty < HIGH - 100.0 { q.vy -= (q.y - HIGH + 120.0) * 1.4 * dt }
+            let calm = std.f32.exp(-1.7 * dt)
+            q.vx *= calm
+            q.vy *= calm
+            q.x = rk.clamp(q.x + q.vx * dt, 70.0, WIDE - 70.0)
+            q.y = rk.clamp(q.y + q.vy * dt, HOR + 40.0, HIGH - 40.0)
+        }
+    } else if need == .Carry {
+        let e = rk.ease(4.0, dt)
+        q.x += (plan.tx - q.x) * e
+        q.y += (plan.ty - q.y) * e
+    }
+    w.wishes[k] = q
+    if give > 0.0 { w.serve(k, give, dt) }
+}
+
+/// Let time pass.
+fn World.step(mut w: World, dt: f32, hands: [rk.Hand; 2]) {
+    w.dt = dt
+    w.time += dt
+    w.idle += dt
+    w.want_water = rk.max(0.0, w.want_water - dt)
+    w.woke = 0
+    w.tick = false
+    w.until -= dt
+    if w.until <= 0.0 { w.until += 0.1; w.tick = true }
+    for i in 0..w.people { w.fly(i, hands[i], dt) }
+    for n in 0..w.clouds.len() { w.drift(n, dt) }
+    for n in 0..w.clouds.len() { w.weather(n, dt) }
+    w.mingle()
+    // Two clouds became one: the number that a wind remembers can be too high now.
+    for i in 0..2u64 { if w.winds[i].cloud > w.clouds.len() { w.winds[i].cloud = 0 } }
+    for k in 0..w.wishes.len() { w.tend(k, dt) }
+    if w.runs { w.river = rk.min(1.0, w.river + dt * 0.3) }
+    // Rain in the light of the sun makes a rainbow, also without a wish.
+    if w.land.sun is .Some(s) {
+        let (x, y) = s
+        for c in w.clouds { if c.rain > 0.5 && c.cold < 0.5 && apart(c.x - x, c.y - y) < 120.0 && (w.bow >= NEVER || w.time - w.bow > 14.0) { w.bow = w.time; w.bow_x = x; w.bow_y = y; w.noise(N_BOW, x, 1.0) } }
+    }
+    if w.tick {
+        w.awake = w.soil.awake(w.time)
+    }
+    if w.over >= NEVER && w.wishes.len() > 0 && w.done_count() == w.wishes.len() {
+        w.over = w.time
+        w.noise(N_ALL, WIDE * 0.5, 1.0)
+        // The last wave goes over the whole land.
+        let (x, y) = w.last_place()
+        w.woke += w.soil.wave(x, y, 2600.0, w.time + 0.9, 420.0)
+    }
+}
+/// Where the last wish came true.
+fn World.last_place(w: World) -> (f32, f32) {
+    let (t, x, y) = (-1.0f32, WIDE * 0.5, 500.0f32)
+    for q in w.wishes { if q.done < NEVER && q.done > t { t = q.done; x = q.x; y = q.y } }
+    (x, y)
+}

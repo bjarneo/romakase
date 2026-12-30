@@ -1,0 +1,86 @@
+/// Everything that ants can carry: how many ants it needs, and how large it is.
+namespace game
+
+const CRUMB: u8 = 0
+const SUGAR: u8 = 1
+const RASPBERRY: u8 = 2
+const POPCORN: u8 = 3
+const MALLOW: u8 = 4
+const SWEET: u8 = 5
+const GRAPE: u8 = 6
+const CHERRY: u8 = 7
+const STRAWBERRY: u8 = 8
+const CHEESE: u8 = 9
+const BISCUIT: u8 = 10
+const SAUSAGE: u8 = 11
+const EGG: u8 = 12
+const PRETZEL: u8 = 13
+const DOUGHNUT: u8 = 14
+const CUPCAKE: u8 = 15
+const LOLLY: u8 = 16
+const SANDWICH: u8 = 17
+const BANANA: u8 = 18
+const BURGER: u8 = 19
+const CONE: u8 = 20
+const PIZZA: u8 = 21
+const MELON: u8 = 22
+const WHEEL: u8 = 23
+const PANCAKES: u8 = 24
+const CAKE: u8 = 25
+const BASKET: u8 = 26
+/// These are tools and not food.
+const FORK: u8 = 27
+const NAPKIN: u8 = 28
+const FOODS: u64 = 27
+const KINDS: u64 = 29
+
+@derive(Copy)
+struct Kind {
+    need: u32
+    /// Half of its width and of its depth on the ground.
+    rx: f32
+    ry: f32
+    /// How high it stands above the ground in the picture.
+    tall: f32
+}
+/// The names of the pictures, and the words for them.
+const ARTS: [str; 29] = [
+    "crumb", "sugar", "raspberry", "popcorn", "mallow", "sweet", "grape", "cherry", "strawberry", "cheese", "biscuit", "sausage", "egg", "pretzel", "doughnut", "cupcake", "lolly", "sandwich", "banana", "burger", "cone", "pizza", "melon", "wheel", "pancakes", "cake", "basket", "fork", "napkin"
+]
+const WORDS: [str; 29] = [
+    "Crumb", "Golden sugar", "Raspberry", "Popcorn", "Marshmallow", "Sweet", "Grape", "Cherry", "Strawberry", "Cheese", "Biscuit", "Sausage", "Egg", "Pretzel", "Doughnut", "Cupcake", "Ice lolly", "Sandwich", "Banana", "Burger", "Ice cream", "Pizza", "Melon", "Cheese wheel", "Pancakes", "The whole cake", "The whole basket", "Fork", "Napkin"
+]
+const KIND: [Kind; 29] = [
+    Kind { need: 3, rx: 15.0, ry: 11.0, tall: 18.0 }
+    Kind { need: 5, rx: 17.0, ry: 13.0, tall: 30.0 }
+    Kind { need: 6, rx: 20.0, ry: 15.0, tall: 34.0 }
+    Kind { need: 5, rx: 22.0, ry: 16.0, tall: 30.0 }
+    Kind { need: 8, rx: 23.0, ry: 17.0, tall: 36.0 }
+    Kind { need: 10, rx: 30.0, ry: 16.0, tall: 30.0 }
+    Kind { need: 12, rx: 25.0, ry: 19.0, tall: 42.0 }
+    Kind { need: 16, rx: 28.0, ry: 20.0, tall: 50.0 }
+    Kind { need: 20, rx: 32.0, ry: 23.0, tall: 58.0 }
+    Kind { need: 25, rx: 38.0, ry: 27.0, tall: 48.0 }
+    Kind { need: 40, rx: 52.0, ry: 40.0, tall: 40.0 }
+    Kind { need: 50, rx: 66.0, ry: 26.0, tall: 40.0 }
+    Kind { need: 60, rx: 46.0, ry: 34.0, tall: 58.0 }
+    Kind { need: 70, rx: 68.0, ry: 48.0, tall: 50.0 }
+    Kind { need: 80, rx: 70.0, ry: 52.0, tall: 58.0 }
+    Kind { need: 90, rx: 56.0, ry: 42.0, tall: 120.0 }
+    Kind { need: 100, rx: 92.0, ry: 40.0, tall: 48.0 }
+    Kind { need: 120, rx: 92.0, ry: 58.0, tall: 78.0 }
+    Kind { need: 150, rx: 104.0, ry: 50.0, tall: 56.0 }
+    Kind { need: 200, rx: 88.0, ry: 64.0, tall: 118.0 }
+    Kind { need: 220, rx: 126.0, ry: 62.0, tall: 84.0 }
+    Kind { need: 260, rx: 128.0, ry: 92.0, tall: 70.0 }
+    Kind { need: 300, rx: 132.0, ry: 78.0, tall: 120.0 }
+    Kind { need: 400, rx: 128.0, ry: 92.0, tall: 104.0 }
+    Kind { need: 500, rx: 138.0, ry: 102.0, tall: 140.0 }
+    Kind { need: 800, rx: 176.0, ry: 126.0, tall: 230.0 }
+    Kind { need: 650, rx: 208.0, ry: 132.0, tall: 230.0 }
+    Kind { need: 25, rx: 96.0, ry: 24.0, tall: 20.0 }
+    Kind { need: 30, rx: 62.0, ry: 48.0, tall: 26.0 }
+]
+/// How many new ants the queen gives for food that needs so many.
+fn worth_of(need: u32) -> u32 { need + (if need < 20 { 2 } else { 0 }) }
+fn kind_of(k: u8) -> Kind { KIND[k.to_u64()] }

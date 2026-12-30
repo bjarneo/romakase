@@ -332,6 +332,15 @@ pub fn Menu.update(mut m: Menu, g: b2d.Game, h: Hand, n: u64) -> Option<u64> {
     if h.a_hit && m.age > 0.25 { return .Some(m.at) }
     .None
 }
+/// The line under the mouse or the finger, when it goes down there. `x` and `y` are those of `draw`, in units of the view.
+pub fn Menu.tap(mut m: Menu, g: b2d.Game, v: View, n: u64, x: f32, y: f32) -> Option<u64> needs { b2d.Host } {
+    if m.age < 0.25 || !g.mouse_pressed(.Left) { return .None }
+    let p = g.mouse()
+    for i in 0..n {
+        if std.f32.abs(p.x / v.s - x) < 170.0 && std.f32.abs(p.y / v.s - y - i.to_f32() * 78.0) < 37.0 { m.at = i; return .Some(i) }
+    }
+    .None
+}
 /// Draw the list with its middle at `x` and its first line at `y`.
 pub fn Menu.draw(m: Menu, mut g: b2d.Game, l: Look, lines: [str], x: f32, y: f32) needs { b2d.Host } {
     let wide: f32 = 260.0
@@ -378,7 +387,10 @@ pub fn Pause.update(mut p: Pause, mut g: b2d.Game, h: Hands, playing: bool) -> W
     }
     if !p.on { return .Nothing }
     if h.all.b_hit { p.on = false; g.pause_music(false); return .Nothing }
-    if p.menu.update(g, h.all, 3) is .Some(n) {
+    let v = View.of(g)
+    let chosen = p.menu.update(g, h.all, 3)
+    if p.menu.tap(g, v, 3, v.w * 0.5, v.h * 0.5 - 30.0) is .Some(n) { chosen = .Some(n) }
+    if chosen is .Some(n) {
         p.on = false
         g.pause_music(false)
         if n == 1 { return .Again }

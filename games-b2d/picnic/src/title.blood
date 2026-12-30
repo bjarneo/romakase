@@ -1,0 +1,59 @@
+/// The title: ants carry the letters of the name in, one after the other, while the computer plays behind them.
+namespace game
+
+/// One ant for a menu or a picture: `dx` and `dy` say where it looks.
+fn small_ant(mut to: Vec<b2d.Spot>, x: f32, y: f32, dx: f32, dy: f32, step: f32, carries: bool, blue: bool, size: f32) {
+    let angle = std.f32.atan2(dy, abs(dx))
+    let d = rk.clamp((angle + 1.5708) / 0.3927 + 0.5, 0.0, 8.0).to_u32()
+    let cell = d * 12 + (if carries { 6 } else { 0 }) + (std.f32.fract(step) * 6.0).to_u32() % 6 + (if blue { 128 } else { 0 })
+    to.push(b2d.Spot { x, y, angle: 0.0, size: if dx < 0.0 { -size } else { size }, cell, tint: 0xFFFFFFFF })
+}
+
+const LETTERS: [str; 11] = ["l_p", "l_i", "l_c", "l_n", "l_i", "l_c", "l_h", "l_e", "l_i", "l_s", "l_t"]
+/// Where the middle of each letter is, and its line.
+const LETTER_X: [f32; 11] = [-268.0, -186.0, -98.0, 26.0, 116.0, 204.0, -186.0, -72.0, 20.0, 104.0, 218.0]
+
+/// Draw the logo with its middle at (x, y). `age` is the time since it began to walk in.
+fn logo(mut g: b2d.Game, a: Art, x: f32, y: f32, k: f32, age: f32, time: f32) needs { b2d.Host } {
+    let ants: Vec<b2d.Spot> = []
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    // First all ants and all shadows, then the letters over them.
+    for i in 0..11u64 {
+        let n = i.to_f32()
+        let row: f32 = if i < 6 { 0.0 } else { 1.0 }
+        let come = rk.clamp((age - n * 0.12) / 1.5, 0.0, 1.0)
+        let off = (1.0 - rk.smooth(come)) * (if row > 0.0 { 900.0 } else { -900.0 })
+        let (lx, ly) = (LETTER_X[i] + off, row * 142.0 + sin(time * 3.0 + n) * 1.5)
+        let walks = come < 1.0
+        let dir: f32 = if row > 0.0 { -1.0 } else { 1.0 }
+        for j in 0..7u32 {
+            let f = j.to_f32()
+            let wide: f32 = if i == 1 || i == 4 || i == 8 { 30.0 } else { 74.0 }
+            let ax = lx + (f / 6.0 - 0.5) * wide
+            let ay = ly + 74.0 + (if j % 2 == 0 { 0.0 } else { 11.0 })
+            small_ant(mut ants, ax, ay, if walks { dir } else { sin(f * 2.4 + n) * 0.5 }, if walks { 0.0 } else { 0.8 }, if walks { time * 3.4 + f * 0.17 } else { time * 0.7 + f * 0.31 }, true, false, 0.98)
+        }
+    }
+    g.color(white())
+    g.many(a.ants, 72.0, 72.0, ants)
+    for i in 0..11u64 {
+        let n = i.to_f32()
+        let row: f32 = if i < 6 { 0.0 } else { 1.0 }
+        let come = rk.clamp((age - n * 0.12) / 1.5, 0.0, 1.0)
+        let off = (1.0 - rk.smooth(come)) * (if row > 0.0 { 900.0 } else { -900.0 })
+        // A letter lands with a small jump, and rocks a little all the time.
+        let land = rk.clamp((age - n * 0.12 - 1.5) / 0.4, 0.0, 1.0)
+        let hop = sin(land * 3.1416) * 16.0
+        let rock = if come < 1.0 { sin(time * 13.0 + n) * 0.05 } else { sin(time * 1.6 + n * 0.9) * 0.025 }
+        a.sign(mut g, LETTERS[i], LETTER_X[i] + off, row * 142.0 + sin(time * 3.0 + n) * 1.5 - hop, rock, 1.0)
+    }
+    g.pop()
+}
+/// A soft dark edge at the top and the bottom, so that words are easy to read over a picnic.
+fn veil(mut g: b2d.Game, a: Art, v: rk.View, much: f32) needs { b2d.Host } {
+    let (c, z) = (b2d.hex(0x2A1236).with_alpha(much), b2d.hex(0x2A1236).with_alpha(much * 0.25))
+    rk.sky(mut g, a.white, 0.0, 0.0, v.w, v.h * 0.5, c, z)
+    rk.sky(mut g, a.white, 0.0, v.h * 0.5, v.w, v.h * 0.5, z, c)
+}

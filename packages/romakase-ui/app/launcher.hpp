@@ -34,8 +34,11 @@ struct SleepCounts {
 };
 SleepCounts sleep_counts(const std::string& stats_dir = "/sys/power/suspend_stats");
 
+// Turn the screen backlight off before sleep and back on after it.
+void set_backlight_power(bool on, const std::string& backlight_dir = "/sys/class/backlight");
+
 // Let the device sleep, and return true after it wakes. Returns false when it stays awake.
-bool sleep_device();
+bool sleep_device(const std::string& stats_dir = "/sys/power/suspend_stats", double timeout_seconds = 10.0);
 
 // Set the password for SSH and Web Drop. `current` is empty when there is no password.
 // Returns the answer of romakase-access for the player.

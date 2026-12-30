@@ -1,0 +1,353 @@
+/// A snail: it always slides. In its shell it loads a spin, and then it shoots.
+namespace game
+
+@derive(Copy, Eq)
+enum St { Slide, Load, Shot, Dizzy, Fly }
+
+/// How far the middle of a snail stays away from a wall. Its paint reaches a little further.
+const BODY: f32 = 17.0
+const TRAIL: f32 = 21.0
+const PACE: f32 = 168.0
+
+@derive(Copy)
+struct Snail {
+    x: f32
+    y: f32
+    dir: f32
+    v: f32
+    st: St = St.Slide
+    /// Seconds in this state.
+    t: f32 = 0.0
+    load: f32 = 0.0
+    /// The colour of its paint, its team, and the number of the person, or -1.
+    c: u8
+    team: u8
+    person: i32 = -1
+    /// The pattern of its shell.
+    shell: u64 = 0
+    spin: f32 = 0.0
+    tired: f32 = 0.0
+    brush: f32 = 0.0
+    rainbow: f32 = 0.0
+    /// Where the last stroke ended.
+    sx: f32
+    sy: f32
+    fresh: bool = false
+    /// The height over the ground, for a hop and a flight.
+    z: f32 = 0.0
+    zv: f32 = 0.0
+    fx: f32 = 0.0
+    fy: f32 = 0.0
+    /// How it looks: the body behind the shell, springs, eyes and moods.
+    bx: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    by: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    out: f32 = 1.0
+    out_v: f32 = 0.0
+    squash: f32 = 1.0
+    squash_v: f32 = 0.0
+    eye: f32 = 0.0
+    eye_v: f32 = 0.0
+    lx: f32 = 0.0
+    ly: f32 = 1.0
+    blink: f32 = 1.0
+    glad: f32 = 0.0
+    oh: f32 = 0.0
+    slow: f32 = 0.0
+    /// How far it went, for the waves of its foot.
+    way: f32 = 0.0
+    /// The computer.
+    skill: f32 = 0.5
+    /// How fast a computer snail is: 1 is as fast as a person.
+    pace: f32 = 1.0
+    plan: f32 = 0.0
+    mode: u32 = 0
+    ax: f32 = 0.0
+    ay: f32 = 0.0
+    ar: f32 = 0.0
+    side: f32 = 1.0
+    left: f32 = 0.0
+    want: bool = false
+    dodge: f32 = 0.0
+}
+fn Snail.new(x: f32, y: f32, dir: f32, c: u8) -> Snail {
+    let s = Snail { x, y, dir, v: 0.0, c, team: c, sx: x, sy: y }
+    s.lay()
+    s
+}
+/// Put the tail in a straight line behind the head.
+fn Snail.lay(mut s: Snail) {
+    let (sn, cs) = std.f32.sin_cos(s.dir)
+    for i in 0..4u64 { let d = (i.to_f32() + 1.0) * 11.0; s.bx[i] = s.x - cs * d; s.by[i] = s.y - sn * d }
+}
+fn Snail.hop(mut s: Snail, v: f32) { s.z = 0.5; s.zv = v; s.squash_v += 4.0 }
+fn Snail.shell_in(s: Snail) -> bool { s.st == .Load || s.st == .Shot || s.st == .Fly }
+
+/// Move one snail for one step, with its paint.
+fn World.slide(mut w: World, i: u64, mut s: Snail, h: rk.Hand, dt: f32) {
+    let who = i.to_u32()
+    s.t += dt
+    s.tired = rk.max(0.0, s.tired - dt)
+    s.brush = rk.max(0.0, s.brush - dt)
+    s.rainbow = rk.max(0.0, s.rainbow - dt)
+    s.glad = rk.max(0.0, s.glad - dt)
+    s.oh = rk.max(0.0, s.oh - dt)
+    let long = std.f32.hypot(h.x, h.y)
+    let steer = long > 0.25
+    let to = std.f32.atan2(h.y, h.x)
+
+    // On the ground, or in the air.
+    if s.st == .Fly { w.fly(mut s, dt, who); s.show(w.time, dt); return }
+    if s.z > 0.0 {
+        s.zv -= 900.0 * dt
+        s.z += s.zv * dt
+        if s.z <= 0.0 { s.z = 0.0; s.zv = 0.0; s.squash_v -= 5.0 }
+    }
+    let here = w.owner(s.x, s.y)
+    let mine = here == s.c || (here != 0 && w.team_of(here) == s.team)
+    let grip: f32 = if w.a.kind == SNOW && w.icy(s.x, s.y) { 0.22 } else { 1.0 }
+
+    match s.st {
+        .Slide => {
+            let pace = if s.person >= 0 { PACE } else { PACE * s.pace }
+            let k: f32 = if mine || (s.rainbow > 0.0 && here != 0) { 1.32 } else if here != 0 { 0.62 } else { 1.0 }
+            s.slow += ((if k < 0.9 { 1.0 } else { 0.0 }) - s.slow) * rk.ease(6.0, dt)
+            s.v += (pace * k - s.v) * rk.ease(5.0 * grip, dt)
+            if steer {
+                let d = rk.turn_to(s.dir, to)
+                let most = 6.4 * dt * (0.35 + 0.65 * grip)
+                s.dir += rk.clamp(d, -most, most)
+            }
+            if h.a && s.tired <= 0.0 { s.st = .Load; s.t = 0.0; s.load = 0.0; s.squash_v -= 3.0; w.say(.Load, s.x, s.y, 0.0, s.c, who) }
+        }
+        .Load => {
+            s.v *= std.f32.exp(-7.0 * grip * dt)
+            s.load = rk.min(1.0, s.load + dt * 1.35)
+            if steer { let d = rk.turn_to(s.dir, to); s.dir += rk.clamp(d, -9.0 * dt, 9.0 * dt) }
+            s.spin += (5.0 + 26.0 * s.load) * dt
+            if !h.a {
+                s.st = .Shot
+                s.t = 0.0
+                s.v = 330.0 + 670.0 * s.load
+                s.squash_v += 7.0
+                w.say(.Shoot, s.x, s.y, s.load, s.c, who)
+                if s.load > 0.35 { w.splash(s.c, s.x, s.y, 24.0 + 16.0 * s.load) }
+            }
+        }
+        .Shot => {
+            let drag: f32 = if w.a.kind == MOON { 1.35 } else { 2.2 }
+            s.v *= std.f32.exp(-drag * rk.max(0.45, grip) * dt)
+            // The hand bends the way a little.
+            if steer { let d = rk.turn_to(s.dir, to); s.dir += rk.clamp(d, -1.5 * dt, 1.5 * dt) }
+            s.spin += s.v * 0.035 * dt
+            if s.v < 215.0 {
+                s.st = .Slide
+                s.tired = 0.28
+                s.t = 0.0
+                s.out_v += 9.0
+                if s.load > 0.3 { w.splash(s.c, s.x, s.y, 26.0 + 14.0 * s.load) }
+                s.load = 0.0
+            }
+        }
+        .Dizzy => {
+            s.v *= std.f32.exp(-3.2 * dt)
+            s.spin += s.v * 0.03 * dt
+            if s.t > 0.75 { s.st = .Slide; s.t = 0.0; s.out_v += 6.0 }
+        }
+        .Fly => {}
+    }
+
+    // Move in small pieces, so that nothing passes a wall.
+    let pieces = (s.v * dt / 9.0).to_u32() + 1
+    for _ in 0..pieces {
+        let (sn, cs) = std.f32.sin_cos(s.dir)
+        s.x += cs * s.v * dt / pieces.to_f32()
+        s.y += sn * s.v * dt / pieces.to_f32()
+        w.stop(mut s, who)
+    }
+    if w.a.wraps {
+        let over: f32 = if s.x < 0.0 { FW } else if s.x > FW { -FW } else { 0.0 }
+        if over != 0.0 {
+            s.x += over
+            s.sx += over
+            for k in 0..4u64 { s.bx[k] += over }
+            w.say(.Wrap, s.x, s.y, 0.0, s.c, who)
+        }
+    }
+    s.way += s.v * dt
+    w.leave_paint(mut s)
+    s.show(w.time, dt)
+}
+
+/// The paint behind a snail.
+fn World.leave_paint(mut w: World, mut s: Snail) {
+    let r = TRAIL + std.f32.sin(s.way * 0.06) * 1.2
+    if s.st == .Shot { r = 24.0 + 13.0 * s.load * rk.clamp(s.v / 700.0, 0.35, 1.0) }
+    if s.st == .Dizzy { r = 17.0 }
+    if s.brush > 0.0 { r *= 1.75 }
+    let step = std.f32.hypot(s.x - s.sx, s.y - s.sy)
+    if step < 3.5 { return }
+    if step > 200.0 { s.sx = s.x; s.sy = s.y; return }
+    if w.a.wet(s.x, s.y) > 4.0 {
+        if w.dice.chance(step * 0.016) { w.say(.Skip, s.x, s.y, 1.0, s.c, 0) }
+        s.sx = s.x
+        s.sy = s.y
+        return
+    }
+    let got = w.dab(s.c, s.sx, s.sy, s.x, s.y, r)
+    if got > 0 { s.fresh = true }
+    let (sn, cs) = std.f32.sin_cos(s.dir)
+    if s.st == .Shot && w.dice.chance(rk.min(0.9, step * 0.05)) {
+        // Drops fly to both sides.
+        let side: f32 = if w.dice.chance(0.5) { 1.0 } else { -1.0 }
+        let far = r + w.dice.range(4.0, 18.0 + 22.0 * s.load)
+        let (x, y) = (s.x - sn * side * far, s.y + cs * side * far)
+        let _ = w.dab(s.c, x, y, x + cs * 5.0, y + sn * 5.0, w.dice.range(3.5, 8.5))
+    } else if w.dice.chance(step * 0.006) {
+        let side: f32 = if w.dice.chance(0.5) { 1.0 } else { -1.0 }
+        let far = r + w.dice.range(2.0, 11.0)
+        let (x, y) = (s.x - sn * side * far, s.y + cs * side * far)
+        let _ = w.dab(s.c, x, y, x, y, w.dice.range(2.5, 5.5))
+    }
+    s.sx = s.x
+    s.sy = s.y
+}
+
+/// The fence, walls and shores.
+fn World.stop(mut w: World, mut s: Snail, who: u32) {
+    // A shot jumps over water as a flat stone does.
+    let dry = s.st != .Shot
+    let d = w.a.space(s.x, s.y, dry)
+    if d >= BODY { return }
+    let (nx, ny) = w.a.away(s.x, s.y, dry)
+    if nx == 0.0 && ny == 0.0 { return }
+    s.x += nx * rk.min(BODY - d, 12.0)
+    s.y += ny * rk.min(BODY - d, 12.0)
+    s.knock(nx, ny, mut w, who)
+}
+/// Turn away from something hard. `(nx, ny)` points away from it.
+fn Snail.knock(mut s: Snail, nx: f32, ny: f32, mut w: World, who: u32) {
+    let (sn, cs) = std.f32.sin_cos(s.dir)
+    let come = -(cs * nx + sn * ny)
+    if come <= 0.0 { return }
+    if s.st == .Shot || s.st == .Dizzy {
+        s.dir = std.f32.atan2(sn + 2.0 * come * ny, cs + 2.0 * come * nx)
+        if come > 0.25 {
+            s.v *= 0.86
+            s.squash_v -= 5.0
+            w.say(.Bounce, s.x - nx * BODY, s.y - ny * BODY, s.v, s.c, who)
+        }
+        return
+    }
+    // A slow snail follows the wall.
+    let (tx, ty) = (-ny, nx)
+    let along = cs * tx + sn * ty
+    let k: f32 = if along < 0.0 { -1.0 } else { 1.0 }
+    let want = std.f32.atan2(ty * k + ny * 0.12, tx * k + nx * 0.12)
+    s.dir += rk.turn_to(s.dir, want) * 0.6
+}
+
+/// The round ice in the snow garden.
+fn World.icy(w: World, x: f32, y: f32) -> bool { std.f32.hypot(x - 450.0, y - 300.0) < 128.0 }
+
+/// Snails touch each other.
+fn World.meet(mut w: World) {
+    let n = w.snails.len()
+    for i in 0..n {
+        for k in i + 1..n {
+            let a = w.snails[i]
+            let b = w.snails[k]
+            if a.z > 26.0 || b.z > 26.0 || a.st == .Fly || b.st == .Fly { continue }
+            let (dx, dy) = (b.x - a.x, b.y - a.y)
+            let far = rk.max(0.5, std.f32.hypot(dx, dy))
+            if far > 40.0 { continue }
+            let (nx, ny) = (dx / far, dy / far)
+            let over = 40.0 - far
+            a.x -= nx * over * 0.5
+            a.y -= ny * over * 0.5
+            b.x += nx * over * 0.5
+            b.y += ny * over * 0.5
+            let (sa, sb) = (a.st == .Shot, b.st == .Shot)
+            if sa || sb {
+                let (x, y) = ((a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
+                let v = rk.max(if sa { a.v } else { 0.0 }, if sb { b.v } else { 0.0 })
+                w.say(.Hit, x, y, v, if sa { a.c } else { b.c }, i.to_u32())
+                if sa && a.load > 0.2 { w.splash(a.c, b.x, b.y, 40.0) }
+                if sb && b.load > 0.2 { w.splash(b.c, a.x, a.y, 40.0) }
+                // A shell stops a shell. Only a snail that is outside gets dizzy.
+                a.struck(-nx, -ny, sb && a.c != b.c, v)
+                b.struck(nx, ny, sa && a.c != b.c, v)
+            }
+            w.snails[i] = a
+            w.snails[k] = b
+        }
+    }
+}
+fn Snail.struck(mut s: Snail, nx: f32, ny: f32, by_shot: bool, v: f32) {
+    if s.st == .Shot || s.st == .Load {
+        if s.st == .Shot { s.dir = std.f32.atan2(ny, nx); s.v = rk.max(s.v * 0.8, 260.0) }
+        s.squash_v -= 5.0
+        return
+    }
+    if !by_shot { return }
+    s.st = .Dizzy
+    s.t = 0.0
+    s.dir = std.f32.atan2(ny, nx)
+    s.v = rk.clamp(v * 0.75, 240.0, 520.0)
+    s.plan = 0.0
+    s.squash_v += 6.0
+}
+fn World.team_of(w: World, c: u8) -> u8 {
+    for s in w.snails { if s.c == c { return s.team } }
+    c
+}
+
+/// A flight from one place to another: a vent on the roof does this.
+fn World.fly(mut w: World, mut s: Snail, dt: f32, who: u32) {
+    let k = rk.clamp(s.t / 0.95, 0.0, 1.0)
+    let left = rk.max(0.02, 0.95 - s.t)
+    s.x += (s.fx - s.x) * rk.min(1.0, dt / left)
+    s.y += (s.fy - s.y) * rk.min(1.0, dt / left)
+    s.z = std.f32.sin(k * 3.14159) * 170.0
+    s.spin += 11.0 * dt
+    if k >= 1.0 {
+        s.z = 0.0
+        s.st = .Slide
+        s.t = 0.0
+        s.sx = s.x
+        s.sy = s.y
+        s.v = 120.0
+        s.out_v += 8.0
+        s.squash_v -= 8.0
+        s.tired = 0.2
+        s.lay()
+        w.splash(s.c, s.x, s.y, 74.0)
+        s.fresh = true
+        w.say(.Land, s.x, s.y, 1.0, s.c, who)
+    }
+}
+
+/// The springs of the figure.
+fn Snail.show(mut s: Snail, time: f32, dt: f32) {
+    let want: f32 = if s.shell_in() { 0.0 } else if s.st == .Dizzy { 0.72 } else { 1.0 }
+    s.out_v += (want - s.out) * 260.0 * dt - s.out_v * 17.0 * dt
+    s.out = rk.clamp(s.out + s.out_v * dt, 0.0, 1.35)
+    s.squash_v += (1.0 - s.squash) * 210.0 * dt - s.squash_v * 9.0 * dt
+    s.squash = rk.clamp(s.squash + s.squash_v * dt, 0.62, 1.4)
+    // The eyes lean to the back when it gets quick.
+    let lean = rk.clamp(s.v / 230.0, 0.0, 1.0)
+    s.eye_v += (lean - s.eye) * 120.0 * dt - s.eye_v * 8.0 * dt
+    s.eye += s.eye_v * dt
+    s.blink -= dt
+    if s.blink < -0.13 { s.blink = 1.4 + b2d.noise(time * 3.0, s.c.to_f32() * 7.0, 5) * 3.4 }
+    // The tail follows.
+    let (px, py) = (s.x, s.y)
+    let gap = 10.5 * rk.max(0.12, rk.min(1.15, s.out))
+    for i in 0..4u64 {
+        let (dx, dy) = (s.bx[i] - px, s.by[i] - py)
+        let l = rk.max(0.01, std.f32.hypot(dx, dy))
+        s.bx[i] = px + dx / l * gap
+        s.by[i] = py + dy / l * gap
+        px = s.bx[i]
+        py = s.by[i]
+    }
+}

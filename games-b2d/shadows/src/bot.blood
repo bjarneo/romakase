@@ -1,0 +1,127 @@
+/// The computer player. It does the orders of a set, one after the other. The help for a child uses the same orders.
+///   w X        walk to X
+///   j X [H]    jump to X, and hold the button for H seconds
+///   l X Y      move the lamp to this place
+///   n Z        near (above 0) or far (below 0)
+///   a D        turn the toy to D degrees
+///   c C        wear this colour: 0 is amber, and 1 is blue
+///   t S        wait
+///   e D S      walk in the direction D for S seconds
+///   v I X R    wait until the shadow number I of this set is at X, or at most R away
+///   u I Y R    the same with its height
+///   d          fall through a shadow
+///   f X Y      go to the open flower at X, and fly to Y
+///   b          wait until the hero stands
+///   ( and )    the orders between them are the way to the star, which the help does not show
+namespace game
+
+struct Bot {
+    set: u64
+    i: u64
+    t: f32
+    begun: bool
+    down: bool
+    /// A child is slower: it waits before each order.
+    slow: f32
+    rest: f32
+    luck: b2d.Random
+    /// How often it began a set again, and the order that did not work.
+    again: u32
+    stuck: str
+    /// It also goes for the star.
+    star: bool
+    lost: bool
+    /// Where it was before, and how long something stops it. Then it jumps.
+    px: f32, stops: f32
+}
+fn Bot.new(slow: f32, seed: u64) -> Bot { Bot { set: 0, i: 0, t: 0.0, begun: false, down: false, slow, rest: 0.0, luck: b2d.Random.new(seed), again: 0, stuck: "", star: true, lost: false, px: 0.0, stops: 0.0 } }
+fn Bot.next(mut b: Bot) {
+    b.i += 1
+    b.t = 0.0
+    b.begun = false
+    b.rest = if b.slow > 0.0 { b.luck.range(0.0, b.slow) } else { 0.0 }
+}
+fn steer(far: f32, soft: f32) -> f32 { let k = rk.clamp(far / soft, -1.0, 1.0); if abs(k) < 0.3 { 0.3 * sign(k) } else { k } }
+
+fn Bot.drive(mut b: Bot, w: World, dt: f32) -> Drive {
+    let d = Drive {}
+    if w.h.lost > 0.0 { b.lost = true; return d }
+    if b.lost || w.at != b.set {
+        if b.lost { b.again += 1 }
+        b.lost = false
+        b.set = w.at
+        b.i = 0
+        b.t = 0.0
+        b.begun = false
+        b.rest = 0.0
+    }
+    let list = w.plan.sets[b.set].orders
+    b.t += dt
+    if list.len() == 0 || w.won >= 0.0 { return d }
+    // The last jump was too short: all orders again.
+    if b.i >= list.len() { if b.t > 3.0 { b.i = 0; b.t = 0.0; b.begun = false; b.again += 1 }; return d }
+    if b.rest > 0.0 { b.rest -= dt; b.t = 0.0; return d }
+    let o = list[b.i]
+    if b.t > (if o.op == 'v' || o.op == 'u' { 25.0 } else { 9.0 }) { if b.stuck.len() < 60 { b.stuck.push(" [set ${b.set + 1} order ${b.i + 1} x ${w.h.x.to_i32()} y ${w.h.y.to_i32()}]") }; b.i = 0; b.t = 0.0; b.begun = false; b.again += 1; return d }
+    let h = w.h
+    let lamp = w.lamps[w.my_lamp()]
+    match o.op {
+        'w' => {
+            let far = o.a - h.x
+            if abs(far) < 5.0 && h.on != 0 { b.next() } else {
+                d.x = steer(far, 26.0)
+                b.stops = if abs(h.x - b.px) < 0.4 { b.stops + dt } else { 0.0 }
+                b.px = h.x
+                if b.stops > 0.7 && b.stops < 1.1 { d.jump = true; d.jump_hit = b.stops - dt <= 0.7 }
+                if b.stops > 1.5 { b.stops = 0.0 }
+            }
+        }
+        'j' => {
+            // The button goes up first, before it can go down again.
+            if !b.begun { if h.on != 0 && b.t > 0.05 { d.jump = true; d.jump_hit = true; b.begun = true; b.t = 0.0 }; return d }
+            d.jump = b.t < (if o.b > 0.0 { o.b } else { 9.0 })
+            d.x = if abs(o.a - h.x) < 4.0 { 0.0 } else { steer(o.a - h.x, 22.0) }
+            if h.on != 0 && b.t > 0.12 { b.next() }
+        }
+        'f' => {
+            if h.thrown { b.begun = true }
+            d.x = steer((if b.begun { o.b } else { o.a }) - h.x, 22.0)
+            if b.begun && abs(o.b - h.x) < 4.0 { d.x = 0.0 }
+            if b.begun && h.on != 0 { b.next() }
+        }
+        'l' => {
+            let (fx, fy) = (rk.clamp(o.a, lamp.plan.x0, lamp.plan.x1) - lamp.x, rk.clamp(o.b, lamp.plan.y0, lamp.plan.y1) - lamp.y)
+            if abs(fx) < 4.0 && abs(fy) < 4.0 && (h.on != 0 || h.thrown) { b.next() } else {
+                d.grab = true
+                d.lx = if abs(fx) < 2.0 { 0.0 } else { steer(fx, 26.0) }
+                d.ly = if abs(fy) < 2.0 { 0.0 } else { steer(fy, 26.0) }
+            }
+        }
+        'n' => {
+            let far = rk.clamp(o.a, lamp.plan.z0, lamp.plan.z1) - lamp.z
+            if abs(far) < 0.012 { b.next() } else if far > 0.0 { d.r = true } else { d.l = true }
+        }
+        'a' => {
+            let now: f32 = 0.0
+            for t in w.toys { if t.plan.set == b.set && t.plan.turns { now = t.turn } }
+            let far = o.a * 0.0174533 - now
+            if abs(far) < 0.10 { b.next() } else if far > 0.0 { d.r = true } else { d.l = true }
+        }
+        'c' => { if h.color.to_f32() == o.a { b.next() } else { d.swap = b.t % 0.2 < 0.1 } }
+        'e' => { d.x = o.a; if b.t >= o.b { b.next() } }
+        't' => { if b.t >= o.a { b.next() } }
+        'v' | 'u' => {
+            let k = 0u64
+            for q in w.pairs {
+                if w.toys[q.toy].plan.set != b.set { continue }
+                k += 1
+                if k == o.a.to_u64() { let at = if o.op == 'v' { q.now.x } else { q.now.y }; if abs(at - o.b) < o.c { b.next(); b.rest = rk.min(b.rest, 0.4) } }
+            }
+        }
+        'd' => { d.down = true; if h.on == 0 && b.t > 0.1 { b.next() } }
+        '(' => { if !b.star || w.got { while b.i < list.len() && list[b.i].op != ')' { b.i += 1 } }; b.next(); b.rest = 0.0 }
+        ')' => { b.next(); b.rest = 0.0 }
+        _ => { if h.on != 0 { b.next() } }
+    }
+    d
+}

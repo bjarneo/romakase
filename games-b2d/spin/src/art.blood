@@ -1,0 +1,50 @@
+/// All pictures of the game.
+namespace game
+
+@derive(Copy)
+struct Art {
+    white: b2d.Image
+    glow: b2d.Image
+    sock: SockArt
+    // The room.
+    btns: [rk.Part; 5], holes: [rk.Part; 2], flaps: [rk.Part; 2], marks: [rk.Part; 2]
+    zip: rk.Part, zip_open: rk.Part, slider: rk.Part, coin: rk.Part, peg: rk.Part, peg_on: rk.Part, snap: rk.Part, snap_shut: rk.Part
+    lamp: rk.Part, lamp_on: rk.Part, wing: rk.Part, moth: rk.Part, wool: rk.Part, wool_bit: rk.Part, bottle: rk.Part, bubble: rk.Part
+    magnet: rk.Part, switch: rk.Part, switch_on: rk.Part, foam: rk.Part, suds: rk.Part, suds_2: rk.Part, fleck: rk.Part, tap: rk.Part, wheel: rk.Part
+    door_ring: rk.Part, door_light: rk.Part, door: rk.Part, round: rk.Part, arrow: rk.Part, pad: rk.Part, star: rk.Part, star_no: rk.Part, clock: rk.Part, spark: rk.Part, ring: rk.Part, flake: rk.Part
+    fold: rk.Part, motif: [rk.Part; 9], extra: [rk.Part; 6]
+    // Behind the glass.
+    bath: [rk.Part; 4]
+    cat_ear: rk.Part, cat_head: rk.Part, cat_smile: rk.Part, cat_open: rk.Part, cat_eye: rk.Part, cat_pupil: rk.Part, cat_big: rk.Part, cat_shut: rk.Part, cat_glad: rk.Part, cat_lid: rk.Part
+    cat_paw: rk.Part, cat_pads: rk.Part, cat_body: rk.Part, cat_tail: rk.Part
+    // Around the drum.
+    pipe: rk.Part, collar: rk.Part, bend: rk.Part, wheel_big: rk.Part, gauge: rk.Part, needle: rk.Part, spring: rk.Part, bolt: rk.Part, vent: rk.Part, plate: rk.Part
+    lint: rk.Part, lint_2: rk.Part, key: rk.Part, marble: rk.Part, comb: rk.Part, belt_bit: rk.Part
+    mons: [rk.Part; 3], mon_pupil: rk.Part, mon_shut: rk.Part, mon_glad: rk.Part, mon_mouth: rk.Part, mon_yell: rk.Part, mon_hand: rk.Part
+    logo: [rk.Part; 9]
+}
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let t = rk.Sheet.open(mut g, "things")?
+    let b = rk.Sheet.open(mut g, "bath")?
+    let w = rk.Sheet.open(mut g, "wall")?
+    let logo: [rk.Part; 9] = [w.part("logo_0")?; 9]
+    for i in 0..9u64 { logo[i] = w.part("logo_${i}")? }
+    Art {
+        white: rk.white(mut g), glow: rk.glow(mut g), sock: SockArt.load(mut g)?
+        btns: [t.part("btn_0")?, t.part("btn_1")?, t.part("btn_2")?, t.part("btn_3")?, t.part("btn_4")?], holes: [t.part("hole_0")?, t.part("hole_1")?], flaps: [t.part("flap_0")?, t.part("flap_1")?]
+        marks: [t.part("mark_0")?, t.part("mark_1")?], zip: t.part("zip")?, zip_open: t.part("zip_open")?, slider: t.part("slider")?, coin: t.part("coin")?, peg: t.part("peg")?, peg_on: t.part("peg_on")?
+        snap: t.part("snap")?, snap_shut: t.part("snap_shut")?, lamp: t.part("lamp")?, lamp_on: t.part("lamp_on")?, wing: t.part("wing")?, moth: t.part("moth")?, wool: t.part("wool")?, wool_bit: t.part("wool_bit")?
+        bottle: t.part("bottle")?, bubble: t.part("bubble")?, magnet: t.part("magnet")?, switch: t.part("switch")?, switch_on: t.part("switch_on")?, foam: t.part("foam")?, suds: t.part("suds")?, suds_2: t.part("suds_2")?
+        fleck: t.part("fleck")?, tap: t.part("tap")?, wheel: t.part("wheel")?, door_ring: t.part("door_ring")?, door_light: t.part("door_light")?, door: t.part("door")?, round: t.part("round")?, arrow: t.part("arrow")?
+        pad: t.part("pad")?, star: t.part("star")?, star_no: t.part("star_no")?, clock: t.part("clock")?, spark: t.part("spark")?, ring: t.part("ring")?, flake: t.part("flake")?, fold: t.part("fold")?
+        motif: [t.part("m_star")?, t.part("m_flower")?, t.part("m_heart")?, t.part("m_moon")?, t.part("m_drop")?, t.part("m_leaf")?, t.part("m_ring")?, t.part("m_flash")?, t.part("m_cross")?]
+        extra: [t.part("pocket")?, t.part("tag")?, t.part("patch_heart")?, t.part("patch_star")?, t.part("patch_sun")?, t.part("little")?]
+        bath: [b.part("bath_0")?, b.part("bath_1")?, b.part("bath_2")?, b.part("bath_3")?]
+        cat_ear: b.part("cat_ear")?, cat_head: b.part("cat_head")?, cat_smile: b.part("cat_smile")?, cat_open: b.part("cat_open")?, cat_eye: b.part("cat_eye")?, cat_pupil: b.part("cat_pupil")?, cat_big: b.part("cat_big")?
+        cat_shut: b.part("cat_shut")?, cat_glad: b.part("cat_glad")?, cat_lid: b.part("cat_lid")?, cat_paw: b.part("cat_paw")?, cat_pads: b.part("cat_pads")?, cat_body: b.part("cat_body")?, cat_tail: b.part("cat_tail")?
+        pipe: w.part("pipe")?, collar: w.part("collar")?, bend: w.part("bend")?, wheel_big: w.part("wheel_big")?, gauge: w.part("gauge")?, needle: w.part("needle")?, spring: w.part("spring")?, bolt: w.part("bolt")?
+        vent: w.part("vent")?, plate: w.part("plate")?, lint: w.part("lint")?, lint_2: w.part("lint_2")?, key: w.part("key")?, marble: w.part("marble")?, comb: w.part("comb")?, belt_bit: w.part("belt_bit")?
+        mons: [w.part("mon_0")?, w.part("mon_1")?, w.part("mon_2")?], mon_pupil: w.part("mon_pupil")?, mon_shut: w.part("mon_shut")?, mon_glad: w.part("mon_glad")?, mon_mouth: w.part("mon_mouth")?, mon_yell: w.part("mon_yell")?
+        mon_hand: w.part("mon_hand")?, logo
+    }
+}

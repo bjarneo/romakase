@@ -1,0 +1,89 @@
+/// All sounds and the music. The rules only say what happened and where: this plays it.
+namespace game
+
+const N_LAND: u32 = 0
+const N_THUD: u32 = 1
+const N_IN: u32 = 2
+const N_BEAM: u32 = 3
+const N_CATCH: u32 = 4
+const N_DROP: u32 = 5
+const N_BOOST: u32 = 6
+const N_THROW: u32 = 7
+const N_BONK: u32 = 8
+const N_HEY: u32 = 9
+const N_DOOR: u32 = 10
+const N_GULP: u32 = 11
+const N_DARK: u32 = 12
+const N_CLOTH: u32 = 13
+const N_BOING: u32 = 14
+const N_PRESS: u32 = 15
+const N_WISH: u32 = 16
+const N_CROW: u32 = 17
+const N_MOO: u32 = 18
+const N_BIG: u32 = 19
+const N_WIN: u32 = 20
+const N_POP: u32 = 21
+const N_STAR: u32 = 22
+const N_MOVE: u32 = 23
+const N_CHUTE: u32 = 24
+const N_LONG: u32 = 25
+const N_VOICE: u32 = 100
+
+const FILES: [str; 26] = ["land", "thud", "in", "beam", "catch", "drop", "boost", "throw", "bonk", "v_hey", "door", "gulp", "dark", "cloth", "boing", "press", "wish", "crow", "giant", "big", "m_win", "pop", "star", "move", "chute", "long"]
+/// How loud each file is in the game.
+const LOUD: [f32; 26] = [0.55, 0.9, 0.7, 0.45, 0.55, 0.45, 0.5, 0.6, 0.8, 0.7, 0.8, 0.8, 0.5, 0.8, 0.6, 0.5, 0.8, 0.6, 1.0, 0.8, 1.0, 0.6, 0.7, 0.5, 0.7, 0.8]
+const VOICES: [str; 9] = ["v_cow", "v_calf", "v_sheep", "v_pig", "v_chicken", "v_bull", "v_goat", "v_dog", "v_whoa"]
+
+struct Band { sounds: Vec<b2d.Sound>, voices: Vec<b2d.Sound>, cow2: b2d.Sound, beams: [b2d.Loop; 2], wind: b2d.Loop, song: str, want: str }
+
+fn Band.load(mut g: b2d.Game) -> Band needs { b2d.Host } fails { b2d.Error } {
+    let sounds: Vec<b2d.Sound> = []
+    for n in FILES { sounds.push(g.load_sound("${n}.ogg")?) }
+    let voices: Vec<b2d.Sound> = []
+    for n in VOICES { voices.push(g.load_sound("${n}.ogg")?) }
+    let hum = g.load_sound("l_beam.ogg")?
+    let whine = g.load_sound("l_wind.ogg")?
+    let quiet = b2d.Play { volume: 0.0 }
+    Band { sounds, voices, cow2: g.load_sound("v_cow2.ogg")?, beams: [g.play_loop(hum, quiet), g.play_loop(hum, b2d.Play { volume: 0.0, pitch: 1.26 })], wind: g.play_loop(whine, quiet), song: "", want: "" }
+}
+fn Band.play(b: Band, mut g: b2d.Game, what: u32, volume: f32, pitch: f32, pan: f32) needs { b2d.Host } {
+    if what >= N_VOICE {
+        let k = (what - N_VOICE).to_u64()
+        if k >= b.voices.len() { return }
+        let s = if k == 0 && g.chance(0.4) { b.cow2 } else { b.voices[k] }
+        g.play_with(s, b2d.Play { volume: volume * 0.62, pitch, pan })
+    } else { g.play_with(b.sounds[what.to_u64()], b2d.Play { volume: volume * LOUD[what.to_u64()], pitch, pan }) }
+}
+/// Everything that happened on the farm in this step, from where it happened.
+fn Band.farm(b: Band, mut g: b2d.Game, mut f: Farm, c: Cam, volume: f32) needs { b2d.Host } {
+    if volume > 0.0 {
+        for n in f.noises {
+            let far = (n.x - c.x) / 700.0
+            let k = rk.clamp(1.25 - abs(far) * 0.5, 0.0, 1.0)
+            if k > 0.0 { b.play(mut g, n.what, n.loud * k * volume, n.pitch, rk.clamp(far * 0.6, -0.7, 0.7)) }
+        }
+    }
+    f.noises.clear()
+}
+/// The hum of the beams, which gets lower with a heavy load, and the wind.
+fn Band.hum(b: Band, mut g: b2d.Game, f: Farm, volume: f32) needs { b2d.Host } {
+    for i in 0..2u64 {
+        let s = f.ships[i]
+        let k = if i < f.people { s.beam } else { 0.0 }
+        g.change_loop(b.beams[i], b2d.Play { volume: k * 0.20 * volume, pitch: (if i == 0 { 1.0 } else { 1.26 }) * (1.12 - 0.07 * rk.min(5.0, s.load)) + s.vy * -0.00012 })
+    }
+    g.change_loop(b.wind, b2d.Play { volume: (if f.plan.wind { 0.07 + 0.4 * abs(f.blow) } else { 0.0 }) * volume, pitch: 1.0 + 0.2 * abs(f.blow) })
+}
+fn Band.hush(b: Band, mut g: b2d.Game) needs { b2d.Host } {
+    for i in 0..2u64 { g.change_loop(b.beams[i], b2d.Play { volume: 0.0 }) }
+    g.change_loop(b.wind, b2d.Play { volume: 0.0 })
+}
+/// Ask for a song. `music` starts it when it is read.
+fn Band.tune(mut b: Band, name: str) { b.want = name.clone() }
+/// Call this in each frame. A song is read in the background first, so that no frame gets long.
+fn Band.music(mut b: Band, mut g: b2d.Game) needs { b2d.Host } {
+    if b.song == b.want || !g.prepare_music("m_${b.want}.ogg") { return }
+    b.song = b.want.clone()
+    g.play_music_with("m_${b.song}.ogg", b2d.Song { fade: 0.7 }) catch { _ => {} }
+}
+fn song_of(place: u64) -> str { match place { 0 => "meadow", 1 => "corn", 2 => "snow", 3 => "city", _ => "giant" } }

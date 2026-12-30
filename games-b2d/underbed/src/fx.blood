@@ -1,0 +1,154 @@
+/// Sparks, smoke, dust and confetti: small pictures in the air that look at the camera.
+namespace game
+
+@derive(Copy, Eq)
+enum Puff { Spark, Smoke, Paper }
+@derive(Copy)
+struct Bit { at: b2d.V3, v: b2d.V3, age: f32, life: f32, size: f32, grow: f32, color: b2d.Color, kind: Puff, pull: f32 }
+
+const MOST_BITS: u64 = 260
+
+struct Fx { bits: Vec<Bit>, dice: b2d.Random, air: Vec<b2d.V3>, dot: b2d.Image, ring: b2d.Image, white: b2d.Image, busy: f32 }
+
+fn Fx.new(mut g: b2d.Game) -> Fx needs { b2d.Host } {
+    let dice = b2d.Random.new(5)
+    let air: Vec<b2d.V3> = []
+    for _ in 0..70u32 { air.push(b2d.v3(dice.range(0.0, 60.0), dice.range(0.0, 24.0), dice.range(0.0, 60.0))) }
+    // A soft ball for smoke: nearly flat in its middle, with a soft edge.
+    let px: Vec<u8> = Vec.with_capacity(32 * 32 * 4)
+    for y in 0..32u32 { for x in 0..32u32 {
+        let r = std.f32.hypot(x.to_f32() - 15.5, y.to_f32() - 15.5) / 15.5
+        let a = rk.smooth(rk.clamp((1.0 - r) * 2.2, 0.0, 1.0))
+        let v = (225.0 + 30.0 * rk.clamp(1.0 - y.to_f32() / 20.0, 0.0, 1.0)).to_u8()
+        px.push(v); px.push(v); px.push(255); px.push((a * 255.0).to_u8())
+    } }
+    let ring = g.make_texture(32, 32, move px, b2d.Coat { repeat: false })
+    let paper: Vec<u8> = Vec.filled<u8>(4 * 4 * 4, 255)
+    let white = g.make_texture(4, 4, move paper, b2d.Coat { repeat: false })
+    Fx { bits: [], dice, air: move air, dot: g.soft_dot(), ring, white, busy: 0.0 }
+}
+fn Fx.add(mut f: Fx, b: Bit) { if f.bits.len() < MOST_BITS { f.bits.push(b) } }
+
+/// Sparks that fly to all sides.
+fn Fx.burst(mut f: Fx, at: b2d.V3, n: u32, color: b2d.Color, fast: f32, size: f32) {
+    for _ in 0..n {
+        let (a, up) = (f.dice.range(0.0, 2.0 * PI), f.dice.range(0.2, 1.0))
+        let v = b2d.v3(std.f32.sin(a) * fast * f.dice.range(0.4, 1.0), up * fast, std.f32.cos(a) * fast * f.dice.range(0.4, 1.0))
+        f.add(Bit { at, v, age: 0.0, life: f.dice.range(0.35, 0.8), size: size * f.dice.range(0.6, 1.2), grow: -0.8, color, kind: .Spark, pull: 14.0 })
+    }
+}
+fn Fx.smoke(mut f: Fx, at: b2d.V3, n: u32, color: b2d.Color, size: f32) {
+    for _ in 0..n {
+        let a = f.dice.range(0.0, 2.0 * PI)
+        f.add(Bit { at: at.add(b2d.v3(std.f32.sin(a) * 0.4, 0.2, std.f32.cos(a) * 0.4)), v: b2d.v3(std.f32.sin(a) * 2.4, f.dice.range(0.8, 2.4), std.f32.cos(a) * 2.4), age: 0.0, life: f.dice.range(0.4, 0.8), size: size * f.dice.range(0.7, 1.2), grow: 1.6, color, kind: .Smoke, pull: -1.0 })
+    }
+}
+/// Paper of all colours, for a win.
+fn Fx.confetti(mut f: Fx, at: b2d.V3, n: u32, wide: f32) {
+    let tones: [u32; 6] = [0xFF5B6E, 0xFFD24A, 0x4FB4FF, 0x5DDB8A, 0xC79BFF, 0xFF9DC4]
+    for _ in 0..n {
+        let c = b2d.hex(tones[f.dice.below(6)])
+        f.add(Bit { at: at.add(b2d.v3(f.dice.range(-wide, wide), f.dice.range(0.0, 3.0), f.dice.range(-wide, wide))), v: b2d.v3(f.dice.range(-2.5, 2.5), f.dice.range(-1.0, 5.0), f.dice.range(-2.5, 2.5)), age: 0.0, life: f.dice.range(1.6, 3.2), size: f.dice.range(0.22, 0.36), grow: 0.0, color: c, kind: .Paper, pull: 3.2 })
+    }
+}
+
+fn Fx.step(mut f: Fx, dt: f32) {
+    let k: u64 = 0
+    while k < f.bits.len() {
+        let b = f.bits[k]
+        b.age += dt
+        if b.age >= b.life { let _ = try f.bits.swap_remove(k); continue }
+        b.v.y -= b.pull * dt
+        if b.kind != .Spark { b.v = b.v.mul(std.f32.exp(-1.8 * dt)) }
+        b.at = b.at.plus(b.v, dt)
+        f.bits[k] = b
+        k += 1
+    }
+}
+
+/// What the cars leave behind them in each moment: smoke and sparks of a drift, and stars of a boost.
+fn Fx.follow(mut f: Fx, r: Race, eye: b2d.V3, dt: f32) {
+    f.busy += dt
+    if f.busy < 1.0 / 40.0 { return }
+    f.busy = 0.0
+    for i in 0..r.cars.len() {
+        let c = r.cars[i]
+        let far = c.at.far(eye)
+        if far > 55.0 { continue }
+        let mine = i == 0
+        if !mine && f.dice.chance(0.6) { continue }
+        let m = c.place().matrix()
+        let back = way(c.yaw).mul(-1.0)
+        if c.drift != 0.0 && !c.air {
+            let tone = match c.level() { 0 => b2d.hex(0xBFD0FF), 1 => b2d.hex(0x58B8FF), 2 => b2d.hex(0xFFB03A), _ => b2d.hex(0xFF6AD5) }
+            for s in [-0.85f32, 0.85] {
+                let at = m.point(b2d.v3(s, 0.2, -0.95))
+                if c.level() > 0 { f.add(Bit { at, v: back.mul(6.0).add(b2d.v3(f.dice.range(-3.0, 3.0), f.dice.range(2.0, 6.0), f.dice.range(-3.0, 3.0))), age: 0.0, life: 0.32, size: 0.62, grow: -0.5, color: tone, kind: .Spark, pull: 16.0 }) }
+                if f.dice.chance(0.4) { f.add(Bit { at, v: back.mul(2.0).add(b2d.v3(0.0, 1.0, 0.0)), age: 0.0, life: 0.5, size: 0.8, grow: 1.8, color: b2d.Color { r: 0.8, g: 0.84, b: 1.0, a: 0.4 }, kind: .Smoke, pull: -1.0 }) }
+            }
+        }
+        if c.boost > 0.0 && f.dice.chance(0.7) { f.add(Bit { at: m.point(b2d.v3(f.dice.range(-0.7, 0.7), f.dice.range(0.2, 0.9), -1.6)), v: back.mul(4.0).add(b2d.v3(f.dice.range(-1.5, 1.5), f.dice.range(0.0, 3.0), f.dice.range(-1.5, 1.5))), age: 0.0, life: 0.4, size: 0.7, grow: -0.7, color: b2d.hex(0xFFB457), kind: .Spark, pull: 2.0 }) }
+        if c.slow > 0.0 && f.dice.chance(0.3) { f.add(Bit { at: m.point(b2d.v3(f.dice.range(-0.8, 0.8), 0.2, -0.8)), v: b2d.v3(0.0, 1.6, 0.0), age: 0.0, life: 0.5, size: 0.5, grow: 0.6, color: b2d.Color { r: 1.0, g: 0.55, b: 0.8, a: 0.8 }, kind: .Smoke, pull: 3.0 }) }
+        if c.spin > 0.0 && f.dice.chance(0.5) { let a = c.clock * 9.0; f.add(Bit { at: c.at.add(b2d.v3(std.f32.sin(a) * 1.1, 2.6, std.f32.cos(a) * 1.1)), v: b2d.V3 {}, age: 0.0, life: 0.4, size: 0.8, grow: -0.6, color: b2d.hex(0xFFE46A), kind: .Spark, pull: 0.0 }) }
+    }
+}
+
+/// Light and small pictures for the things that happened.
+fn Fx.hear(mut f: Fx, r: Race, eye: b2d.V3) {
+    for e in r.evs {
+        let far = e.at.far(eye)
+        if far > 60.0 { continue }
+        let up = e.at.add(b2d.v3(0.0, 0.8, 0.0))
+        let dust = b2d.Color { r: 0.85, g: 0.86, b: 1.0, a: 0.55 }
+        match e.what {
+            .Land => { f.smoke(e.at, 5 + (e.hard * 8.0).to_u32(), dust, 1.0) }
+            .Wall => { f.burst(up, 4 + (e.hard * 8.0).to_u32(), b2d.hex(0xFFE0A0), 8.0, 0.6) }
+            .Bump => { f.burst(up, 5, b2d.hex(0xFFF2C8), 7.0, 0.6) }
+            .Boost | .Pad => { f.burst(up, 10, b2d.hex(0xFFA040), 9.0, 0.8); f.smoke(e.at, 3, dust, 1.0) }
+            .Level => { f.burst(e.at, 6, b2d.hex(0x9FE0FF), 6.0, 0.7) }
+            .Box => { f.burst(e.at, 14, b2d.hex(0xC08AFF), 10.0, 0.9); f.burst(e.at, 6, b2d.hex(0xFFD85A), 8.0, 0.9) }
+            .Star => { f.burst(e.at, 26, b2d.hex(0xD8FF8A), 12.0, 1.1); f.burst(e.at, 8, b2d.hex(0xFFFFFF), 6.0, 0.9) }
+            .Hit | .Tail => { f.burst(up, 14, b2d.hex(0xFFE46A), 11.0, 0.9); f.smoke(e.at, 4, dust, 1.1) }
+            .Stick => { f.burst(up, 8, b2d.hex(0xFF8AC8), 6.0, 0.9) }
+            .Spring => { f.smoke(e.at, 6, dust, 1.0); f.burst(e.at, 6, b2d.hex(0x7CF0A0), 8.0, 0.8) }
+            .Pop => { f.burst(e.at, 10, b2d.hex(0xA8D8FF), 8.0, 0.8) }
+            .Float | .Fall => { f.burst(up, 8, b2d.hex(0xFF9DB4), 6.0, 0.8) }
+            .Finish => { if e.who == 0 { f.confetti(e.at.add(b2d.v3(0.0, 5.0, 0.0)), 90, 9.0) } }
+            _ => {}
+        }
+    }
+}
+
+/// Dust in the light. It stays around the camera, and moves slowly.
+fn Fx.draw(f: Fx, mut g: b2d.Game, air: Air, eye: b2d.V3, time: f32) needs { b2d.Host } {
+    let shine: Vec<b2d.Spot3> = []
+    let smoke: Vec<b2d.Spot3> = []
+    let paper: Vec<b2d.Spot3> = []
+    for b in f.bits {
+        // Near the camera a small thing would be very large, so it goes away there.
+        let near = rk.clamp((b.at.far(eye) - 1.4) / 2.6, 0.0, 1.0)
+        if near < 0.03 { continue }
+        let k = b.age / b.life
+        let size = b.size * rk.max(0.05, 1.0 + b.grow * k)
+        match b.kind {
+            .Spark => { let a = (1.0 - k * k) * near; shine.push(b2d.Spot3 { at: b.at, size, tint: b2d.Color { r: b.color.r * a, g: b.color.g * a, b: b.color.b * a }.bits() }) }
+            .Smoke => { smoke.push(b2d.Spot3 { at: b.at, size, tint: b.color.with_alpha(b.color.a * (1.0 - k) * near).bits() }) }
+            .Paper => { paper.push(b2d.Spot3 { at: b.at, size, angle: b.age * 7.0 + b.at.x, tint: b.color.with_alpha(rk.min(1.0, (1.0 - k) * 5.0) * near).bits() }) }
+        }
+    }
+    let n: u64 = if air.snow { 70 } else { 44 }
+    for i in 0..n {
+        let q = f.air[i]
+        // Each grain goes around in a room of 60 by 24 by 60, and the room moves with the camera.
+        let (x, y, z) = (wrap(q.x + time * 0.7 - eye.x, 60.0) - 30.0, wrap(q.y + time * air.rise + 0.8 * std.f32.sin(time * 0.6 + i.to_f32()) - eye.y, 24.0) - 10.0, wrap(q.z + std.f32.sin(time * 0.4 + i.to_f32()) - eye.z, 60.0) - 30.0)
+        let far = std.f32.hypot(x, z)
+        let a = rk.clamp((far - 2.0) / 5.0, 0.0, 1.0) * rk.clamp((30.0 - far) / 12.0, 0.0, 1.0) * (0.55 + 0.45 * std.f32.sin(time * 1.3 + i.to_f32() * 2.1))
+        if a < 0.05 { continue }
+        let c = air.dust
+        shine.push(b2d.Spot3 { at: eye.add(b2d.v3(x, y, z)), size: if air.snow { 0.42 } else { 0.24 }, tint: b2d.Color { r: c.r * a, g: c.g * a, b: c.b * a }.bits() })
+    }
+    if smoke.len() > 0 { g.sprites(b2d.Look { image: .Some(f.ring.anchored(0.5, 0.5)), cover: .Clear, glow: 1.0 }, .Camera, smoke) }
+    if paper.len() > 0 { g.sprites(b2d.Look { image: .Some(f.white.anchored(0.5, 0.5)), cover: .Clear, glow: 1.0 }, .Camera, paper) }
+    if shine.len() > 0 { g.sprites(b2d.Look { image: .Some(f.dot.anchored(0.5, 0.5)), cover: .Add, glow: 1.0, fog: false }, .Camera, shine) }
+}
+fn wrap(x: f32, n: f32) -> f32 { x - std.f32.floor(x / n) * n }

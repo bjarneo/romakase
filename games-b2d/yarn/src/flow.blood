@@ -1,0 +1,30 @@
+/// A test of all menus: a pilot presses the buttons of a new player, from the title to the end and through each screen after it.
+namespace game
+
+/// What the pilot presses on the title after he saw the end. One letter is one press: up, down, left, right, A, B, or P for the pause.
+const TOUR: str = "d d a a r a d a a b d a b d a a l a P a P d a P d d a a r b u a"
+
+struct Pilot { on: bool, t: f32, at: u64, seen_end: bool, log: str, frames: u32 }
+fn Pilot.new(on: bool) -> Pilot { Pilot { on, t: 0.0, at: 0, seen_end: false, log: "", frames: 0 } }
+fn name_of(p: Place) -> str { match p { .Title => "title", .Join => "join", .Map => "blanket", .Play => "level", .Shop => "wardrobe", .End => "end" } }
+/// The buttons of this frame. `calm` is true when the screen can take a press, and `won` when the card is there.
+fn Pilot.press(mut p: Pilot, place: Place, calm: bool, won: bool, level: u64, book: Book, dt: f32) -> (rk.Hand, bool) {
+    if !p.on { return (rk.Hand {}, false) }
+    p.frames += 1
+    p.t += dt
+    if place == .End { p.seen_end = true }
+    let tour = p.seen_end && place != .End
+    let every: f32 = if place == .End { 3.0 } else { 1.5 }
+    if !calm || p.t < every || !tour && place == .Play && !won { return (rk.Hand {}, false) }
+    p.t = 0.0
+    let key = "a"
+    if tour {
+        let keys = TOUR.split(" ")
+        if p.at >= keys.len() { return (rk.Hand {}, false) }
+        key = keys[p.at].clone()
+        p.at += 1
+    }
+    p.log.push("${p.frames} ${name_of(place)} ${level + 1}: ${key}   bells ${book.bells()} purse ${book.purse()} own ${book.own} hat ${book.hat} scarf ${book.scarf} newest ${book.newest() + 1} ends ${book.end}\n")
+    let one: (i32, i32) = match key { "u" => (0, -1), "d" => (0, 1), "l" => (-1, 0), "r" => (1, 0), _ => (0, 0) }
+    (rk.Hand { a_hit: key == "a", b_hit: key == "b", step_x: one.0, step_y: one.1 }, key == "P")
+}

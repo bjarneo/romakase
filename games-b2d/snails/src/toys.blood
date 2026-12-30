@@ -1,0 +1,311 @@
+/// How the things in the gardens look, and the walls, the water and the rails.
+namespace game
+
+fn shadow(mut g: b2d.Game, x: f32, y: f32, w: f32, h: f32, k: f32) needs { b2d.Host } {
+    g.color(ink().with_alpha(0.24 * k))
+    g.ellipse(x, y, w, h)
+    g.color(paper())
+}
+/// A part that is grey until it has a colour. `tint` parts take the colour of the paint.
+fn show_two(mut g: b2d.Game, p: Two, c: u8, tint: bool, x: f32, y: f32, angle: f32, sx: f32, sy: f32) needs { b2d.Host } {
+    if c == 0 { rk.put_with(mut g, p.grey, x, y, angle, sx, sy) } else if tint { tinted(mut g, p.real, x, y, angle, sx, sy, hue(c)) } else { rk.put_with(mut g, p.real, x, y, angle, sx, sy) }
+}
+/// A light ring under a present, so that it stands out on every paint.
+fn halo(mut g: b2d.Game, x: f32, y: f32, t: f32) needs { b2d.Host } {
+    let k = std.f32.sin(t * 4.0) * 0.5 + 0.5
+    g.color(paper().with_alpha(0.55))
+    g.ellipse(x, y + 8.0, 27.0 + k * 3.0, 19.0 + k * 2.0)
+    g.color(paper())
+    g.line_width(3.5)
+    g.ellipse_line(x, y + 8.0, 31.0 + k * 5.0, 22.0 + k * 3.5)
+}
+
+fn Thing.draw(q: Thing, mut g: b2d.Game, a: Art, w: World, t: f32) needs { b2d.Host } {
+    let come = rk.pop(q.age * 2.6)
+    let (sx, sy) = ((2.0 - q.squash) * come, q.squash * come)
+    let bob = std.f32.sin(t * 3.4 + q.hx) * 3.0
+    match q.kind {
+        .Balloon => {
+            let y = q.y - q.z
+            if q.n == 0 { halo(mut g, q.x, q.y, t) } else { shadow(mut g, q.x + 3.0, q.y + 10.0, 22.0, 14.0, 1.0 - q.z / 130.0) }
+            // Nobody owns it yet, so it changes through the colours of the race.
+            let c: u8 = if q.c > 0 { q.c } else { ((t * 2.2 + q.hx).to_u32() % 4 + 1).to_u8() }
+            let wob = std.f32.sin(t * 9.0 + q.hx) * 0.045
+            tinted(mut g, a.balloon, q.x, y + 6.0 + (if q.n == 0 { bob } else { 0.0 }), std.f32.sin(t * 2.0 + q.hx) * 0.12 + q.a, sx * (0.8 + wob), sy * (0.8 - wob), hue(c))
+        }
+        .Berry => {
+            halo(mut g, q.x, q.y, t)
+            g.line_width(4.0)
+            for i in 0..6u32 {
+                let r = t * 1.4 + i.to_f32() * 1.047
+                let (s, c) = std.f32.sin_cos(r)
+                g.color(rainbow(i.to_f32() / 6.0))
+                g.line(q.x + c * 37.0, q.y - 14.0 + s * 34.0, q.x + c * 46.0, q.y - 14.0 + s * 42.0)
+            }
+            g.color(paper())
+            rk.put_with(mut g, a.berry, q.x, q.y + 18.0 + bob, std.f32.sin(t * 2.4) * 0.12, sx * 0.72, sy * 0.72)
+        }
+        .Brush => {
+            halo(mut g, q.x, q.y, t)
+            rk.put_with(mut g, a.brush, q.x - 8.0, q.y + 24.0 + bob, 0.5 + std.f32.sin(t * 2.6) * 0.18, sx * 0.55, sy * 0.55)
+        }
+        .Gnome => { gnome(mut g, a, q, t) }
+        .Salt => {
+            let n = (std.f32.hypot(q.hx - q.x, q.hy - q.y) / 25.0).to_u32()
+            for i in 0..n + 1 {
+                let k = i.to_f32() / n.to_f32()
+                let (x, y) = (rk.mix(q.x, q.hx, k), rk.mix(q.y, q.hy, k))
+                if q.t > 0.8 {
+                    for j in 0..3u32 { let z = i.to_f32() * 2.3 + j.to_f32() * 1.7; rk.put_with(mut g, a.grain, x + std.f32.sin(z * 3.1) * 22.0, y + std.f32.cos(z * 2.3) * 14.0, z, 0.6, 0.6) }
+                } else {
+                    let up = rk.pop((0.8 - q.t - k * 0.4) * 2.5)
+                    if up > 0.0 { shadow(mut g, x + 2.0, y + 5.0, 17.0, 9.0, 1.0); rk.put_with(mut g, a.salt, x, y + 8.0, 0.0, 0.62 * up * (if i % 2 == 0 { 1.0 } else { -1.0 }), 0.62 * up) }
+                }
+            }
+        }
+        .Frog => { frog(mut g, a, q, t) }
+        .Tulip => {
+            shadow(mut g, q.x + 3.0, q.y + 9.0, 32.0, 14.0, 1.0)
+            show_two(mut g, a.tulip[0], q.c, false, q.x, q.y + 8.0, 0.0, 1.0, 1.0)
+            let on = q.t > 0.0
+            let lean = if on { std.f32.sin(q.a * 1.0) * 0.18 } else { std.f32.sin(t * 1.4 + q.hx) * 0.05 }
+            show_two(mut g, a.tulip[1], q.c, false, q.x, q.y + 6.0, lean * 0.5, 1.0, 1.0)
+            let puff: f32 = if on { 1.0 + 0.12 * std.f32.sin(t * 24.0) } else { 0.94 }
+            show_two(mut g, a.tulip[2], q.c, true, q.x + lean * 34.0, q.y - 26.0, lean, sx * puff, sy * puff)
+            // It is happy in its colour.
+            if on { face_on(mut g, a, q.x + lean * 40.0, q.y - 38.0, true) } else if q.c > 0 { face_on(mut g, a, q.x + lean * 40.0, q.y - 38.0, false) }
+        }
+        .Piece => {
+            shadow(mut g, q.x + 2.0, q.y + 10.0, 27.0, 13.0, 1.0 - q.z / 150.0)
+            show_two(mut g, a.piece[q.n.to_u64()], q.c, true, q.x, q.y + 6.0 - q.z, std.f32.sin(q.z * 0.05) * 0.12, sx * 0.98, sy * 0.98)
+        }
+        .Engine => {
+            let (s, c) = std.f32.sin_cos(q.a)
+            shadow(mut g, q.x + 3.0, q.y + 9.0, 40.0 - 12.0 * std.f32.abs(s), 26.0 + 12.0 * std.f32.abs(s), 1.2)
+            show_two(mut g, a.engine, q.c, true, q.x, q.y - 4.0, q.a, sx * 0.86, sy * 0.86)
+            let _ = c
+        }
+        .Wagon => {
+            let (s, _) = std.f32.sin_cos(q.a)
+            shadow(mut g, q.x + 3.0, q.y + 8.0, 28.0 - 4.0 * std.f32.abs(s), 21.0 + 6.0 * std.f32.abs(s), 1.2)
+            show_two(mut g, a.wagon, q.c, false, q.x, q.y - 3.0, q.a, 0.9, 0.9)
+            show_two(mut g, a.load, q.c, true, q.x, q.y - 3.0, q.a, 0.9, 0.9)
+        }
+        .Vent => {
+            let c = w.own[cell_at(rk.clamp(q.x, 0.0, FW - 1.0), rk.clamp(q.y + 40.0, 0.0, FH - 1.0))]
+            show_two(mut g, a.vent, c, false, q.x, q.y, 0.0, sx, sy)
+            show_two(mut g, a.blades, c, false, q.x, q.y, q.a, sx, sy)
+            show_two(mut g, a.grate, c, false, q.x, q.y, 0.0, sx, sy)
+            // Small arrows show where the wind blows.
+            let dir = std.f32.atan2(q.hy - q.y, q.hx - q.x)
+            let (s, k) = std.f32.sin_cos(dir)
+            for i in 0..3u32 {
+                let f = t * 1.3 + i.to_f32() / 3.0
+                let far = 34.0 + (f - std.f32.floor(f)) * 58.0
+                let fade = std.f32.sin((f - std.f32.floor(f)) * 3.14159)
+                rk.put_with(mut g, a.get("arrow"), q.x + k * far, q.y + s * far - fade * 16.0, dir, 0.5 * fade, 0.5 * fade)
+            }
+        }
+        .Ball => {
+            if q.t < 0.0 { return }
+            let k = q.r / 25.0
+            shadow(mut g, q.x + 4.0, q.y + q.r * 0.55, q.r * 1.08, q.r * 0.72, 1.0)
+            let y = q.y - q.r * 0.2 - (1.0 - rk.min(1.0, q.age * 2.4)) * 220.0
+            show_two(mut g, a.ball, q.c, true, q.x, y, 0.0, k * (2.0 - q.squash), k * q.squash)
+            show_two(mut g, a.spots, q.c, true, q.x, y, q.a, k * 0.96, k * 0.96)
+            rk.put_with(mut g, a.ball_shine, q.x, y, 0.0, k, k)
+        }
+        .Jelly => {
+            shadow(mut g, q.x + 3.0, q.y + 14.0, 37.0, 15.0, 1.1)
+            let wob = std.f32.sin(t * 3.0 + q.hx) * 0.025
+            show_two(mut g, a.jelly, q.c, true, q.x, q.y + 9.0, 0.0, sx * (0.96 + wob), sy * (0.96 - wob))
+            show_two(mut g, a.jelly_top, q.c, false, q.x + (q.squash - 1.0) * 12.0, q.y + 9.0 + (1.0 - sy * (0.96 - wob)) * 38.0, (q.squash - 1.0) * 0.6, 0.92, 0.92)
+        }
+        .Cloud => {}
+    }
+}
+/// Eyes and a mouth for something that got its colour.
+fn face_on(mut g: b2d.Game, a: Art, x: f32, y: f32, joy: bool) needs { b2d.Host } {
+    for side in [-1.0f32, 1.0] { if joy { rk.put_with(mut g, a.glad, x + side * 7.0, y - 1.0, 0.0, 0.4, 0.4) } else { rk.put_with(mut g, a.pupil, x + side * 7.0, y - 1.0, 0.0, 0.62, 0.62) } }
+    rk.put_with(mut g, if joy { a.grin } else { a.smile }, x, y + 6.0, 0.0, 0.42, 0.42)
+}
+
+fn gnome(mut g: b2d.Game, a: Art, q: Thing, t: f32) needs { b2d.Host } {
+    let joy = q.c > 0
+    let jump = if q.t > 0.8 { std.f32.abs(std.f32.sin((2.5 - q.t) * 7.5)) * 16.0 } else { 0.0 }
+    let sway = std.f32.sin(t * (if joy { 4.0 } else { 1.5 }) + q.hx) * (if joy { 0.05 } else { 0.02 })
+    let (sx, sy) = ((2.0 - q.squash) * 0.86, q.squash * 0.86 * (1.0 + 0.015 * std.f32.sin(t * 2.6 + q.hx)))
+    let (x, y) = (q.x, q.y + 12.0 - jump)
+    shadow(mut g, q.x + 3.0, q.y + 14.0, 26.0, 11.0, 1.0)
+    show_two(mut g, a.gnome[0], q.c, false, x, y, 0.0, sx, sy)
+    let lift = if joy { 2.5 + std.f32.sin(t * 9.0 + q.hx) * 0.3 } else { 3.0 }
+    // The arms: down when it is grey, and up for joy.
+    for side in [-1.0f32, 1.0] {
+        let arm: f32 = if joy { 0.55 + std.f32.sin(t * 9.0 + q.hx) * 0.25 } else { lift - 0.5 }
+        show_two(mut g, a.gnome[5], q.c, true, x + side * 14.0 * sx, y - 22.0 * sy, side * arm + sway, side * sx, sy)
+    }
+    show_two(mut g, a.gnome[1], q.c, true, x, y, sway * 0.5, sx, sy)
+    let face: u64 = if joy { 3 } else { 2 }
+    show_two(mut g, a.gnome[face], q.c, false, x + sway * 20.0, y, sway, sx, sy)
+    show_two(mut g, a.gnome[4], q.c, true, x + sway * 24.0, y, sway * 1.6, sx, sy)
+}
+
+fn frog(mut g: b2d.Game, a: Art, q: Thing, t: f32) needs { b2d.Host } {
+    let fat = 1.0 + 0.11 * q.n.to_f32()
+    let (sx, sy) = ((2.0 - q.squash) * 0.74 * fat, q.squash * 0.74 * (1.0 + 0.04 * q.n.to_f32()) * (1.0 + 0.02 * std.f32.sin(t * 3.0)))
+    let y = q.y + 13.0 - q.z
+    shadow(mut g, q.x + 3.0, q.y + 12.0, 32.0 * fat, 14.0, 1.0 - q.z / 120.0)
+    let part = if q.a == 1.0 { a.frog[1] } else { a.frog[0] }
+    rk.put_with(mut g, part, q.x, y + (if q.a == 1.0 { 14.0 } else { 0.0 }), 0.0, sx, sy)
+    if q.n > 0 { tinted(mut g, a.frog[3], q.x, y + (if q.a == 1.0 { 14.0 } else { 0.0 }), 0.0, sx, sy, hue(if q.c > 0 { q.c } else { 1 })) }
+    if q.a == 2.0 {
+        // The long tongue goes to the ground and back.
+        let k = std.f32.sin(rk.clamp(1.0 - q.t / 0.7, 0.0, 1.0) * 3.14159)
+        g.color(ink())
+        g.line_width(13.0)
+        g.line(q.x, y - 24.0 * sy, q.x, y - 24.0 * sy + 34.0 * k)
+        g.color(b2d.hex(0xFF6A94))
+        g.line_width(7.0)
+        g.line(q.x, y - 24.0 * sy, q.x, y - 24.0 * sy + 34.0 * k)
+        g.color(paper())
+        rk.put_with(mut g, a.frog[4], q.x, y - 24.0 * sy + 34.0 * k, 0.0, 0.7, 0.7)
+    } else if q.n > 0 && std.f32.sin(t * 1.7 + q.hx) > 0.9 { rk.put_with(mut g, a.frog[2], q.x, y, 0.0, sx, sy) }
+}
+
+/// The rain cloud is over everything else.
+fn rain_cloud(mut g: b2d.Game, a: Art, q: Thing, t: f32) needs { b2d.Host } {
+    g.color(b2d.hex(0x5AA8E0))
+    g.line_width(4.0)
+    if q.n == 0 {
+        for i in 0..7u32 {
+            let f = t * 1.9 + i.to_f32() * 0.37
+            let k = f - std.f32.floor(f)
+            let x = q.x + (i.to_f32() - 3.0) * 11.0
+            g.line(x, q.y - 52.0 + k * 50.0, x - 2.0, q.y - 40.0 + k * 50.0)
+        }
+    }
+    g.color(paper())
+    let puff = 1.0 + 0.02 * std.f32.sin(t * 2.2)
+    rk.put_with(mut g, a.cloud, q.x, q.y - 62.0, rk.clamp(q.vx * 0.0006, -0.2, 0.2), (2.0 - q.squash) * puff * 0.92, q.squash * puff * 0.92)
+    if q.n > 0 { for side in [-1.0f32, 1.0] { rk.put_with(mut g, a.drop, q.x + side * 46.0, q.y - 100.0 + std.f32.sin(t * 20.0) * 3.0, side * 0.6, 0.6, 0.6) } }
+}
+
+/// What belongs to the ground but is drawn over the paint: water, beds, craters and rails.
+fn walls(mut g: b2d.Game, a: Art, w: World, t: f32) needs { b2d.Host } {
+    match w.a.kind {
+        0 => { water(mut g, a, w, t) }
+        1 => {
+            for f in w.a.walls {
+                let c = w.own[w.near_cell(f.x, f.y + f.hh + 16.0)]
+                g.color(ink().with_alpha(0.24))
+                g.round_rect(f.x - f.hw - 1.0, f.y - f.hh + 8.0, f.hw * 2.0 + 10.0, f.hh * 2.0 + 12.0, 13.0)
+                g.color(ink())
+                f.draw(mut g, 1.0)
+                g.round_rect(f.x - f.hw - 1.0, f.y - f.hh - 1.0, f.hw * 2.0 + 2.0, f.hh * 2.0 + 10.0, 12.0)
+                g.color(if c == 0 { b2d.hex(0xBDB8C6) } else { b2d.hex(0xB86A34) })
+                g.round_rect(f.x - f.hw + 3.0, f.y + 4.0, f.hw * 2.0 - 6.0, f.hh + 1.0, 8.0)
+                g.color(if c == 0 { b2d.hex(0xE2DEE6) } else { b2d.hex(0xF0A35E) })
+                g.round_rect(f.x - f.hw + 3.0, f.y - f.hh + 3.0, f.hw * 2.0 - 6.0, f.hh * 2.0 - 5.0, 9.0)
+                g.color(ink())
+                g.round_rect(f.x - f.hw + 9.0, f.y - f.hh + 9.0, f.hw * 2.0 - 18.0, f.hh * 2.0 - 17.0, 6.0)
+                g.color(if c == 0 { b2d.hex(0x9A94A4) } else { b2d.hex(0x7A4630) })
+                g.round_rect(f.x - f.hw + 12.0, f.y - f.hh + 14.0, f.hw * 2.0 - 24.0, f.hh * 2.0 - 25.0, 4.0)
+            }
+            g.color(paper())
+        }
+        3 => {
+            // The track, and the platform of the station.
+            let r = rails()
+            let n = (r.long() / 30.0).to_u32()
+            let on = w.share(0) < 0.75
+            g.color(if on { b2d.hex(0x7C4227) } else { b2d.hex(0xA7A1B0) })
+            g.line_width(7.0)
+            for i in 0..n { let (x, y, q) = r.walk((i.to_f32() + 0.5) * r.long() / n.to_f32()); let (s, c) = std.f32.sin_cos(q); g.line(x - s * 19.0, y + c * 19.0, x + s * 19.0, y - c * 19.0) }
+            for side in [-12.0f32, 12.0] { rail(mut g, r, side, 7.0, ink()); rail(mut g, r, side, 3.0, b2d.hex(0xE4E8F4)) }
+            for f in w.a.walls {
+                g.color(ink())
+                f.draw(mut g, 2.0)
+                g.color(if on { b2d.hex(0xC98C5C) } else { b2d.hex(0xCFCAD6) })
+                f.draw(mut g, -2.0)
+                g.color(if on { b2d.hex(0xF0C090) } else { b2d.hex(0xEDEAF0) })
+                g.round_rect(f.x - f.hw + 6.0, f.y - f.hh + 6.0, f.hw * 2.0 - 12.0, f.hh * 2.0 - 20.0, 8.0)
+            }
+            g.color(paper())
+        }
+        6 => {
+            for i in 0..w.a.walls.len() {
+                let f = w.a.walls[i]
+                let c = w.own[w.near_cell(f.x, f.y + f.r + 16.0)]
+                let base = if c == 0 { b2d.hex(0xD6D0E2) } else { hue(c).mix(b2d.hex(0xD8CCFF), 0.45) }
+                g.color(ink().with_alpha(0.26))
+                g.circle(f.x + 3.0, f.y + 7.0, f.r + 3.0)
+                g.color(ink())
+                g.circle(f.x, f.y, f.r + 2.0)
+                g.color(base)
+                g.circle(f.x, f.y, f.r - 2.0)
+                g.color(base.mix(paper(), 0.55))
+                g.line_width(4.0)
+                g.arc(f.x, f.y, f.r - 6.0, 3.5, 5.2)
+                g.color(ink())
+                g.circle(f.x, f.y + 1.0, f.r * 0.74)
+                g.color(b2d.hex(0x2C2450))
+                g.circle(f.x, f.y + 4.0, f.r * 0.74 - 5.0)
+                g.color(paper())
+                if f.r > 40.0 {
+                    // Somebody lives here, and looks out now and then.
+                    let z = std.f32.sin(t * 0.9 + i.to_f32() * 2.4)
+                    let up = rk.smooth(z * 2.2 + 0.7)
+                    if up > 0.02 {
+                        show_two(mut g, a.alien, c, false, f.x + std.f32.sin(t * 2.0) * 3.0, f.y + 14.0, std.f32.sin(t * 3.0) * 0.06, up * 0.9, up * 0.9)
+                        g.color(b2d.hex(0x2C2450))
+                        g.ellipse(f.x, f.y + f.r * 0.44, f.r * 0.52, f.r * 0.2)
+                        g.color(ink())
+                        g.line_width(5.0)
+                        g.arc(f.x, f.y + 1.0, f.r * 0.74 - 2.0, 0.5, 2.64)
+                        g.color(paper())
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The pond: it gets blue when there is paint at its shore.
+fn water(mut g: b2d.Game, a: Art, w: World, t: f32) needs { b2d.Host } {
+    let near: f32 = 0.0
+    let c: u8 = 0
+    for i in 0..10u32 {
+        let (s, k) = std.f32.sin_cos(i.to_f32() * 0.628)
+        let o = w.owner(450.0 + k * 190.0, 300.0 + s * 125.0)
+        if o != 0 { near += 0.1; c = o }
+    }
+    g.color(ink())
+    for f in w.a.water { f.draw(mut g, 1.0) }
+    let blue = b2d.hex(0xBFD3DE).mix(b2d.hex(0x35B6F2), rk.min(1.0, near * 1.3))
+    g.color(blue.mix(b2d.hex(0x1B5FB8), 0.4))
+    for f in w.a.water { f.draw(mut g, -4.0) }
+    g.color(blue)
+    for f in w.a.water { let q = f; q.y += 5.0; q.draw(mut g, -9.0) }
+    // Rings run over the water, and light lies on it.
+    g.line_width(3.5)
+    for i in 0..4u32 {
+        let f = t * 0.22 + i.to_f32() * 0.25
+        let k = f - std.f32.floor(f)
+        g.color(paper().with_alpha(0.6 * (1.0 - k)))
+        let (x, y): (f32, f32) = if i % 2 == 0 { (398.0, 262.0) } else { (512.0, 330.0) }
+        g.ellipse_line(x, y, 10.0 + k * 40.0, 7.0 + k * 28.0)
+    }
+    g.color(paper().with_alpha(0.75))
+    g.line_width(5.0)
+    g.arc(415.0, 290.0, 74.0, 3.6, 4.5)
+    g.arc(505.0, 318.0, 55.0, 5.4, 5.9)
+    g.color(paper())
+    let grey: u8 = if near > 0.05 { 1 } else { 0 }
+    for i in 0..5u32 {
+        let (x, y) = [(372.0f32, 318.0f32), (452.0, 246.0), (478.0, 352.0), (540.0, 292.0), (425.0, 344.0)][i.to_u64()]
+        let z = std.f32.sin(t * 1.1 + i.to_f32() * 1.9)
+        show_two(mut g, a.pad_leaf, grey, false, x + z * 3.0, y + z, i.to_f32() * 1.3, 0.8, 0.8)
+        if i % 2 == 0 { show_two(mut g, a.lily, if grey > 0 { c } else { 0 }, true, x + z * 3.0 + 3.0, y - 5.0 + z, 0.0, 0.95, 0.95) }
+    }
+}

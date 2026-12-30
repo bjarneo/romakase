@@ -1,0 +1,211 @@
+/// What is in the way and is alive: a sprinkler, waves, a curious puppy, and a ladybird that wants a sweet.
+namespace game
+
+const SPRINKLER: u8 = 0
+const WAVE: u8 = 1
+
+/// Water that comes and goes. A sprinkler is an ellipse. A wave comes from the left or the right side over a box.
+@derive(Copy)
+struct Rain { kind: u8, x: f32, y: f32, rx: f32, ry: f32, on: f32, off: f32, phase: f32, id: u8, was: bool = false, told: bool = false }
+/// Where it is in its rhythm: below 0 it sleeps, and from 0 to 1 it rains.
+fn Rain.state(r: Rain, time: f32) -> f32 {
+    let all = r.on + r.off
+    let at = std.f32.fract((time + r.phase) / all) * all
+    if at < r.off { (at - r.off) } else { (at - r.off) / r.on }
+}
+/// How far a wave has come over its box, from 0 to 1.
+fn Rain.front(r: Rain, time: f32) -> f32 {
+    let s = r.state(time)
+    if s < 0.0 { return 0.0 }
+    sin(s * 3.1416)
+}
+/// A wave is round at its two ends: how much of it comes at this y, from 0 to 1.
+fn Rain.round(r: Rain, y: f32) -> f32 {
+    let f = rk.min(1.0, abs(y - r.y) / r.ry)
+    std.f32.sqrt(std.f32.sqrt(rk.max(0.0, 1.0 - f * f * f * f)))
+}
+fn Rain.hits(r: Rain, time: f32, x: f32, y: f32) -> bool {
+    let s = r.state(time)
+    if s < 0.0 { return false }
+    if r.kind == SPRINKLER { return oval(x - r.x, y - r.y, r.rx, r.ry) < 1.0 }
+    if abs(y - r.y) > r.ry { return false }
+    let front = r.front(time) * r.rx * 2.0 * r.round(y)
+    if r.phase >= 0.0 { x > r.x + r.rx - front && x < r.x + r.rx + 60.0 } else { x < r.x - r.rx + front }
+}
+/// Whether it is wise to wait at the edge of a zone: it rains, or it is about to.
+fn World.wet(w: World, zone: u8) -> bool {
+    if zone == 0 || zone == LADY_ZONE { return false }
+    for r in w.rains { if r.id == zone { let s = r.state(w.time); return s > -0.9 && s < 0.97 } }
+    false
+}
+fn World.weather(mut w: World, dt: f32) {
+    for n in 0..w.rains.len() {
+        let r = w.rains[n]
+        let s = r.state(w.time)
+        if s > -1.1 && s < 0.0 && !r.told { r.told = true; w.note(N_RATTLE, r.x, r.y, r.kind.to_f32()) }
+        if s >= 0.0 && !r.was { w.note(N_WET, r.x, r.y, r.kind.to_f32()) }
+        r.was = s >= 0.0
+        if r.was { r.told = false }
+        w.rains[n] = r
+        if s < 0.02 { continue }
+        for i in 0..w.people {
+            let p = w.scouts[i]
+            if p.dizzy <= 0.0 && r.hits(w.time, p.x, p.y) {
+                let (ux, uy) = r.away(p.x, p.y)
+                p.vx = ux * 420.0
+                p.vy = uy * 420.0
+                p.dizzy = 0.55
+                p.hop.kick(8.0)
+                w.scouts[i] = p
+            }
+        }
+        for i in 0..w.ants.len() {
+            let a = w.ants[i]
+            // Those who hold something are safe below it.
+            if a.state == HOLD || a.state == FLY || a.state == SPAN || a.state == LAUGH && a.age < 0.2 { continue }
+            if !r.hits(w.time, a.x, a.y) || !w.dice.chance(dt * 7.0) { continue }
+            let (ux, uy) = r.away(a.x, a.y)
+            let far = w.dice.range(110.0, 240.0)
+            w.fling(mut a, a.x + ux * far + w.dice.range(-50.0, 50.0), a.y + uy * far + w.dice.range(-50.0, 50.0))
+            w.ants[i] = a
+        }
+    }
+}
+fn Rain.away(r: Rain, x: f32, y: f32) -> (f32, f32) {
+    if r.kind == WAVE { return (if r.phase >= 0.0 { -1.0 } else { 1.0 }, 0.0) }
+    let l = rk.max(1.0, hyp(x - r.x, y - r.y))
+    ((x - r.x) / l, (y - r.y) / l)
+}
+/// An ant flies through the air, lands and laughs.
+fn World.fling(mut w: World, mut a: Ant, x: f32, y: f32) {
+    let (tx, ty) = w.land.near_open(rk.clamp(x, 30.0, w.level.w - 30.0), rk.clamp(y, 30.0, w.level.h - 30.0))
+    // Not on a box without a ramp: from there is no way back. Try a shorter flight, and at last the same place.
+    let e = if w.race { a.team.to_u64() } else { 0 }
+    for k in 1..5u32 {
+        if w.home[e].reaches(w.land, tx, ty) { break }
+        let f = 1.0 - k.to_f32() * 0.25
+        let (px, py) = w.land.near_open(rk.mix(a.x, x, f), rk.mix(a.y, y, f))
+        tx = px
+        ty = py
+    }
+    throw(mut a, tx, ty, w.dice.range(0.6, 1.05))
+    a.stuck = -1.0
+}
+
+// ---------------------------------------------------------------------------------------------- the puppy
+
+const P_SNIFF: u8 = 0
+const P_BREATHE: u8 = 1
+const P_SNEEZE: u8 = 2
+const P_REST: u8 = 3
+/// It got a sausage, and dreams.
+const P_CHEW: u8 = 4
+
+@derive(Copy)
+struct Puppy {
+    on: bool
+    /// The middle of its way, and how far it goes to both sides.
+    x: f32
+    y: f32
+    wide: f32
+    /// Where its nose is now, and where it wants to be.
+    nose: f32
+    goal: f32
+    state: u8 = 0
+    age: f32 = 0.0
+    tickle: f32 = 0.0
+    sniff: f32 = 0.0
+    speed: f32 = 0.0
+}
+fn Puppy.new(l: Level) -> Puppy { Puppy { on: l.puppy, x: l.px, y: l.py, wide: l.pwide, nose: l.px, goal: l.px } }
+fn Puppy.feed(mut p: Puppy) { p.state = P_CHEW; p.age = 0.0 }
+/// How far its sneeze goes, and how wide it is there.
+const SNEEZE: f32 = 400.0
+fn Puppy.blows(p: Puppy, x: f32, y: f32) -> bool {
+    let dy = y - p.y + 40.0
+    dy > 0.0 && dy < SNEEZE + 40.0 && abs(x - p.nose) < 90.0 + dy * 0.42
+}
+fn World.beasts(mut w: World, dt: f32) {
+    w.lady.age += dt
+    if !w.puppy.on { return }
+    let p = w.puppy
+    p.age += dt
+    let was = p.nose
+    match p.state {
+        0 => {
+            // It goes to the nearest ant that it can reach, and an ant at the nose tickles.
+            let (best, near) = (1.0e9f32, 0u32)
+            for k in 0..w.ants.len() {
+                if (k.to_u32() + w.frame) % 4 != 0 { continue }
+                let a = w.ants[k]
+                if a.state == FLY { continue }
+                let (dx, dy) = (a.x - p.nose, a.y - p.y)
+                if abs(dy) > 250.0 || abs(a.x - p.x) > p.wide + 120.0 { continue }
+                let d = hyp(dx, dy * 1.4)
+                if d < best { best = d; p.goal = a.x }
+                if d < 195.0 { near += 4 }
+            }
+            for i in 0..w.people { if hyp(w.scouts[i].x - p.nose, w.scouts[i].y - p.y) < 130.0 { near += 5 } }
+            if best > 1.0e8 { p.goal = p.x + sin(w.time * 0.35) * p.wide }
+            p.goal = rk.clamp(p.goal, p.x - p.wide, p.x + p.wide)
+            p.speed += (rk.clamp((p.goal - p.nose) * 1.6, -105.0, 105.0) - p.speed) * rk.ease(4.0, dt)
+            p.nose += p.speed * dt
+            p.tickle = rk.clamp(p.tickle + (if near > 0 { rk.min(0.9, 0.34 + near.to_f32() * 0.012) } else { -0.1 }) * dt, 0.0, 1.1)
+            p.sniff -= dt * (0.8 + p.tickle * 1.6)
+            if p.sniff < 0.0 { p.sniff = 0.8; w.puppy = p; w.note(N_SNIFF, p.nose, p.y, p.tickle); p = w.puppy }
+            if p.tickle >= 1.0 { p.state = P_BREATHE; p.age = 0.0; w.note(N_RATTLE, p.nose, p.y, 5.0) }
+        }
+        1 => {
+            // A deep breath pulls the small ones a little.
+            for k in 0..w.ants.len() {
+                let a = w.ants[k]
+                if a.state == FLY || a.state == HOLD || a.state == SPAN || !p.blows(a.x, a.y) { continue }
+                a.vx += (p.nose - a.x) * dt * 1.4
+                a.vy += (p.y - a.y) * dt * 1.4
+                w.ants[k] = a
+            }
+            if p.age > 1.25 {
+                p.state = P_SNEEZE
+                p.age = 0.0
+                w.puppy = p
+                w.note(N_SNEEZE, p.nose, p.y, 1.0)
+                w.sneeze(p)
+            }
+        }
+        2 => { if p.age > 0.55 { p.state = P_REST; p.age = 0.0; p.tickle = 0.0 } }
+        3 => { if p.age > 5.0 { p.state = P_SNIFF; p.age = 0.0 } }
+        _ => { p.nose += (p.x - p.nose) * rk.ease(1.5, dt) }
+    }
+    if p.state != P_SNIFF { p.speed = (p.nose - was) / rk.max(dt, 0.001) }
+    w.puppy = p
+}
+fn World.sneeze(mut w: World, p: Puppy) {
+    for k in 0..w.ants.len() {
+        let a = w.ants[k]
+        if a.state == FLY || a.state == SPAN || !p.blows(a.x, a.y) { continue }
+        let d = rk.max(1.0, hyp(a.x - p.nose, a.y - p.y + 90.0))
+        let far = w.dice.range(190.0, 380.0) * rk.clamp(1.3 - d / 700.0, 0.5, 1.0)
+        w.fling(mut a, a.x + (a.x - p.nose) / d * far + w.dice.range(-60.0, 60.0), a.y + (a.y - p.y + 90.0) / d * far + w.dice.range(-40.0, 40.0))
+        w.ants[k] = a
+    }
+    for i in 0..w.people {
+        let s = w.scouts[i]
+        if !p.blows(s.x, s.y) { continue }
+        let d = rk.max(1.0, hyp(s.x - p.nose, s.y - p.y + 90.0))
+        s.vx = (s.x - p.nose) / d * 520.0
+        s.vy = (s.y - p.y + 90.0) / d * 520.0
+        s.dizzy = 0.8
+        s.hop.kick(10.0)
+        w.scouts[i] = s
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the ladybird
+
+/// The cells around the ladybird have this zone, so that they open when it leaves.
+const LADY_ZONE: u8 = 200
+const LADY_ROOM: f32 = 52.0
+@derive(Copy)
+struct Lady { on: bool, x: f32, y: f32, fed: bool = false, age: f32 = 0.0 }
+fn Lady.new(l: Level) -> Lady { Lady { on: l.lady, x: l.lx, y: l.ly } }
+fn Lady.feed(mut l: Lady) { l.fed = true; l.age = 0.0 }

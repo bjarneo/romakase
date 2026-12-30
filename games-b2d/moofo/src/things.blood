@@ -1,0 +1,268 @@
+/// What each thing does by itself: it falls, gets up, walks, and flies into the hatch.
+namespace game
+
+/// How far a thing is above the ground.
+fn Farm.above(f: Farm, t: Thing) -> f32 { f.land(t.x) - (t.y + KIND[t.kind].h * 0.5) }
+
+fn Farm.step_thing(mut f: Farm, mut w: b2d.World, i: u64, dt: f32) needs { b2d.Host } {
+    let t = f.things[i]
+    if t.state == GONE { return }
+    let k = KIND[t.kind]
+    t.t += dt
+    t.blink -= dt
+    if t.blink < -0.12 { t.blink = f.dice.range(1.0, 4.5) }
+    t.joy = rk.max(0.0, t.joy - dt)
+    t.wow = rk.max(0.0, t.wow - dt)
+    t.sv += (-t.s * 230.0 - t.sv * 11.0) * dt
+    t.s = rk.clamp(t.s + t.sv * dt, -0.4, 0.4)
+    t.lit += ((if f.in_beam(t.x, t.y) { 1.0f32 } else { 0.0 }) - t.lit) * rk.ease(9.0, dt)
+    match t.state {
+        WALK => f.walk(mut w, i, mut t, dt)
+        HELD => f.hang(mut w, i, mut t, dt)
+        FALL => {
+            f.into_hatch(mut w, mut t)
+            // It falls softly, and wants to land on its feet.
+            let most: f32 = if t.kind == CHICKEN { 120.0 } else if k.beast { 380.0 } else { 560.0 }
+            if t.vy > most { t.vy = most; w.set_speed(t.body, t.vx, t.vy) }
+            if k.beast {
+                t.wow = 0.6
+                t.step += dt * 16.0
+                let want = rk.turn_to(t.a, 0.0) * 5.0
+                w.set_spin(t.body, w.spin(t.body) + (want - w.spin(t.body)) * rk.ease(4.0, dt))
+            }
+            let down = f.above(t)
+            if t.t > 0.05 && f.bounce(mut w, mut t) {
+                t.hop += 1
+                f.hops += 1
+                if t.hop >= 4 { t.state = if k.beast { WALK } else { REST }; t.t = 0.0 }
+            } else if (down < 9.0 && t.t > 0.05) || (t.t > 0.35 && abs(t.vy) < 12.0) { f.touch_down(mut w, mut t, i) }
+        }
+        LAND => {
+            // It lies there for a moment, gets up with a hop, and walks on.
+            if t.t < 0.7 { t.wow = 0.3 }
+            if f.icy(t.x) { w.set_speed(t.body, t.vx * std.f32.exp(-0.5 * dt), rk.max(t.vy, -300.0)) }
+            let turned = rk.turn_to(t.a, 0.0)
+            if t.t > 0.45 && abs(turned) > 0.5 && t.mood < 50.0 {
+                t.mood += 100.0
+                w.set_speed(t.body, t.vx * 0.5, -300.0)
+            }
+            if t.t > 0.45 { w.set_spin(t.body, turned * 9.0) }
+            if t.t > (if abs(turned) > 0.3 { 1.6 } else { 0.8 }) {
+                if t.mood >= 50.0 { t.mood -= 100.0 }
+                t.state = WALK
+                t.t = 0.0
+                t.think = 0.3
+                t.joy = 1.2
+            }
+        }
+        SUCK => f.fly_in(mut t, i, dt)
+        CHUTE => f.sail(mut w, mut t, dt)
+        PIN => {
+            t.x = f.giant.x - 60.0
+            t.y = f.giant_back() - k.h * 0.5 + 3.0
+            t.a = 0.0
+            w.move_to(t.body, t.x, t.y, 0.0)
+            w.set_speed(t.body, 0.0, 0.0)
+        }
+        _ => { if f.plan.castle > 0.0 { let _ = f.bounce(mut w, mut t) } }
+    }
+    // Nothing gets lost.
+    if t.state != GONE && t.state != SUCK && t.state != CHUTE && (t.y > f.land(t.x) + 260.0 || t.x < -40.0 || t.x > f.plan.wide + 40.0) {
+        t.x = rk.clamp(t.x, 80.0, f.plan.wide - 80.0)
+        t.y = f.land(t.x) - 200.0
+        w.move_to(t.body, t.x, t.y, 0.0)
+        w.set_speed(t.body, 0.0, 0.0)
+    }
+    f.things[i] = t
+}
+
+/// It meets the ground after a fall.
+fn Farm.touch_down(mut f: Farm, mut w: b2d.World, mut t: Thing, i: u64) needs { b2d.Host } {
+    let k = KIND[t.kind]
+    let hard = rk.clamp(abs(t.vy) / 380.0, 0.2, 1.0)
+    t.sv -= 7.0 * hard
+    t.t = 0.0
+    t.lift = 0
+    t.hop = 0
+    t.state = if k.beast { LAND } else { REST }
+    let low = t.y + k.h * 0.5
+    f.burst(B_DUST, 5 + (hard * 5.0).to_u32(), t.x, low, 120.0, 20.0, 0.7, 0.5 + 0.35 * rk.min(2.0, k.heavy), dust_of(f.plan.place))
+    if t.kind == HAY || t.kind == SCARE { f.burst(B_STRAW, 8, t.x, t.y, 200.0, 120.0, 0.9, 0.9, 0xFFFFFF) }
+    if k.heavy > 1.5 { f.shake += 7.0 }
+    let pitch = f.dice.range(0.9, 1.15)
+    f.noise(if k.beast { N_LAND } else { N_THUD }, t.x, 0.35 + 0.4 * hard, pitch)
+    if k.beast { f.voice(t, 0.6, 1.25); f.bit(Bit { part: B_WHAT, x: t.x, y: t.y - k.h * 0.9, vx: 0.0, vy: -40.0, life: 0.8, size: 0.9, drag: 2.0 }) }
+    let _ = i
+    let _ = w
+}
+
+/// A being walks, eats, and looks up at the lights.
+fn Farm.walk(mut f: Farm, mut w: b2d.World, i: u64, mut t: Thing, dt: f32) needs { b2d.Host } {
+    let k = KIND[t.kind]
+    let _ = i
+    t.think -= dt
+    if f.done >= 0.0 {
+        // The order is done: they look up and wave with a small hop.
+        t.goal = 0.0
+        t.think = 1.0
+        t.joy = 0.5
+        if f.above(t) < 9.0 && f.dice.chance(dt * 1.2) { t.vy = -210.0; w.set_speed(t.body, t.vx, t.vy) }
+    } else if t.kind == FARMER { f.watch(mut t, dt) }
+    else if t.kind == DOG { f.chase(mut w, mut t, dt) }
+    else if t.kind == GOAT { f.graze(mut t, dt) }
+    if t.think <= 0.0 && t.kind != FARMER {
+        t.think = f.dice.range(1.0, 3.6)
+        t.goal = if f.dice.chance(0.45) { 0.0 } else if f.dice.chance(0.5) { 1.0 } else { -1.0 }
+        if t.x < t.home - 190.0 { t.goal = 1.0 }
+        if t.x > t.home + 190.0 { t.goal = -1.0 }
+    }
+    if t.lit > 0.4 && t.kind != FARMER { t.wow = rk.max(t.wow, 0.2); t.goal = 0.0 }
+    if t.kind != FARMER && f.bounce(mut w, mut t) { return }
+    let on = f.above(t) < 12.0 || abs(t.vy) < 8.0
+    if !on && t.t > 0.4 && f.above(t) > 40.0 && abs(t.vy) > 120.0 { t.state = FALL; t.t = 0.0; return }
+    let want = t.goal * k.walk
+    if t.goal != 0.0 { t.look = t.goal; if t.kind != FARMER && abs(t.vx) < 3.0 && t.think < 0.6 { t.goal = -t.goal; t.think = 1.0 } }
+    if on && f.icy(t.x) {
+        // On the ice the legs run, but the being hardly moves.
+        w.set_speed(t.body, t.vx + (want * 1.6 - t.vx) * rk.ease(0.7, dt), t.vy)
+        w.set_spin(t.body, (rk.turn_to(t.a, 0.0) + 0.12 * sin(f.time * 9.0 + t.phase) * sign(want)) * 9.0)
+        t.step += abs(want) * dt * 0.3
+        if t.goal != 0.0 { t.wow = 0.2 }
+    } else if on {
+        w.set_speed(t.body, t.vx + (want - t.vx) * rk.ease(8.0, dt), t.vy)
+        w.set_spin(t.body, rk.turn_to(t.a, 0.0) * 9.0)
+    }
+    t.step += abs(t.vx) * dt * 0.11
+}
+
+/// Whether there is ice below.
+fn Farm.icy(f: Farm, x: f32) -> bool { f.plan.pond > 0.0 && abs(x - f.plan.pond) < 270.0 }
+
+/// A thing that falls into the hatch by itself is on board too. From far away it gives more.
+fn Farm.into_hatch(mut f: Farm, mut w: b2d.World, mut t: Thing) needs { b2d.Host } {
+    if t.lift == 0 || t.vy < 0.0 { return }
+    for i in 0..(if f.against { 2u64 } else { 1 }) {
+        let m = f.mothers[i]
+        if abs(t.x - m.x) > 125.0 || t.y < m.y - 70.0 || t.y > m.y + 24.0 { continue }
+        if abs(t.from - m.x) > 280.0 {
+            f.score[if f.against { i } else { 0 }] += 200
+            f.pop("Long shot  200", m.x, m.y - 130.0, 46.0, 0x8FE8FF)
+            f.noise(N_LONG, m.x, 0.8, 1.0)
+        }
+        t.state = SUCK
+        t.t = 0.0
+        t.ship = i
+        t.slot = 0
+        w.remove(t.body)
+        return
+    }
+}
+
+/// The farmer comes back out of the hatch, with a parachute.
+fn Farm.sail(mut f: Farm, mut w: b2d.World, mut t: Thing, dt: f32) needs { b2d.Host } {
+    t.vy = if t.vy < 0.0 { t.vy + 900.0 * dt } else { t.vy + (92.0 - t.vy) * rk.ease(2.0, dt) }
+    t.vx = sign(t.home - t.x) * 46.0
+    t.x += t.vx * dt
+    t.y += t.vy * dt
+    t.a = 0.22 * sin(t.t * 1.9)
+    t.joy = 0.4
+    if t.vy > 0.0 && t.y > f.land(t.x) - KIND[t.kind].h * 0.5 - 4.0 {
+        t.state = LAND
+        t.t = 0.0
+        t.think = 4.0
+        t.mood = 0.0
+        t.far = 0.0
+        t.body = body_of(mut w, t.kind, t.x, t.y, t.a)
+    }
+}
+
+/// The way into the hatch, after the ship let go above it.
+fn Farm.fly_in(mut f: Farm, mut t: Thing, i: u64, dt: f32) {
+    let m = f.mothers[t.ship]
+    let wait = t.slot.to_f32() * 0.14
+    if t.t < wait { t.y += 20.0 * dt; return }
+    t.wow = 0.3
+    t.vy = rk.min(900.0, t.vy + 1500.0 * dt)
+    if t.y > m.y { t.vy = -260.0 }
+    t.y += t.vy * dt
+    t.x += (m.x - t.x) * rk.ease(9.0, dt)
+    t.a += dt * 7.0 * sign(t.look)
+    let near = t.t - wait > 0.12 && abs(t.y - m.y) < rk.max(20.0, abs(t.vy) * dt * 1.5)
+    if near || t.t > wait + 1.6 { t.state = GONE; f.things[i] = t; f.arrive(i); t = f.things[i] }
+}
+
+/// It is on board.
+fn Farm.arrive(mut f: Farm, i: u64) {
+    let t = f.things[i]
+    let m = f.mothers[t.ship]
+    let k = KIND[t.kind]
+    m.sv += 2.6
+    m.flash = 1.0
+    if t.kind == FARMER {
+        // He has no ticket.
+        f.mothers[t.ship] = m
+        t.state = CHUTE
+        t.t = 0.0
+        t.x = m.x
+        t.y = m.y - 30.0
+        t.vy = -560.0
+        t.lift = 1
+        f.things[i] = t
+        f.met = f.met | (1u64 << FARMER)
+        if f.plan.wish == W_FARMER && !f.wished { f.wish_true() }
+        f.noise(N_CHUTE, m.x, 0.8, 1.0)
+        f.voice(t, 0.8, 1.2)
+        f.burst(B_STAR, 7, m.x, m.y - 10.0, 330.0, 260.0, 0.9, 0.8, 0xFFFFFF)
+        return
+    }
+    if t.wear > 0 && f.plan.wish == W_WEAR && !f.wished { f.wish_true() }
+    if t.kind == DOG && f.plan.wish == W_DOG && !f.wished { f.wish_true() }
+    if k.beast {
+        m.guests[m.next] = t.kind
+        m.skins[m.next] = t.skin + 10 * t.wear.to_u64()
+        m.came[m.next] = 0.0
+        m.next = (m.next + 1) % 7
+    }
+    f.met = f.met | (1u64 << t.kind)
+    let times = std.num.max(1u32, t.lift)
+    let points = k.points * times
+    f.score[if f.against { t.ship } else { 0 }] += points
+    if t.lift > f.tallest { f.tallest = t.lift }
+    let wanted = false
+    for i in 0..f.wants.len() {
+        let q = f.wants[i]
+        if q.kind == t.kind && q.got < q.need && !wanted { q.got += 1; q.t = 0.0; f.wants[i] = q; wanted = true }
+    }
+    // One word for the whole tower, when its last one is in.
+    m.sum += points
+    if t.slot + 1 >= times.to_u64() {
+        f.pop(if times > 1 { "${m.sum}  x${times}" } else { "${m.sum}" }, m.x, m.y - 70.0, 34.0 + 6.0 * rk.min(4.0, times.to_f32()), if wanted { 0x9CFF6A } else { 0xFFE27A })
+        m.sum = 0
+    }
+    f.mothers[t.ship] = m
+    f.burst(B_STAR, 7, m.x, m.y - 10.0, 330.0, 260.0, 0.9, 0.8, 0xFFFFFF)
+    f.ring(m.x, m.y, 2.6, 0.5, 0x9CFF6A)
+    f.noise(N_IN, m.x, 0.7, std.f32.pow(1.12246, t.slot.to_f32()))
+    f.voice(t, 0.7, 1.1)
+}
+
+fn Farm.step_mothers(mut f: Farm, dt: f32) {
+    for i in 0..2u64 {
+        let m = f.mothers[i]
+        m.sv += (-m.s * 120.0 - m.sv * 6.0) * dt
+        m.s += m.sv * dt
+        m.flash = rk.max(0.0, m.flash - dt * 1.6)
+        let near = false
+        for q in 0..f.people { let s = f.ships[q]; if abs(s.x - m.x) < 330.0 && s.n > 0 { near = true } }
+        m.open += ((if near { 1.0f32 } else { 0.0 }) - m.open) * rk.ease(6.0, dt)
+        for q in 0..7u64 { m.came[q] += dt }
+        f.mothers[i] = m
+    }
+    for i in 0..f.wants.len() { f.wants[i].t += dt }
+}
+
+/// The voice of a being.
+fn Farm.voice(mut f: Farm, t: Thing, loud: f32, high: f32) {
+    let pitch = f.dice.range(0.92, 1.1) * high
+    f.noise(N_VOICE + t.kind.to_u32(), t.x, loud, pitch)
+}

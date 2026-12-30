@@ -1,0 +1,268 @@
+/// The picture of the ground. Two canvases hold the dry land and the green land, and a third one shows how far the green is.
+/// Only cells that change now are drawn again, and only their blades are drawn one by one.
+namespace game
+
+/// The canvases begin a little over the horizon, for grass that stands there.
+const TOP: f32 = 152.0
+const TALL: f32 = 720.0
+
+/// One tuft of grass, or one flower.
+@derive(Copy)
+struct Blade {
+    x: f32
+    y: f32
+    size: f32
+    lean: f32
+    /// It opens so long after the wave.
+    late: f32
+    cell: u32
+    tint: u32
+    /// The point of the grid that wakes it, and its cell there.
+    point: u32
+    spot: u32
+}
+
+// What the canvas shows in a cell.
+const DRY: u8 = 0
+const GROWS: u8 = 1
+/// Grass, but its flowers are drawn one by one, because they move.
+const GRASS: u8 = 2
+const ALL: u8 = 3
+
+struct Meadow {
+    dry: b2d.Canvas
+    /// Green ground with short grass, and the same with all tall grass and flowers.
+    green: b2d.Canvas
+    full: b2d.Canvas
+    /// What the player sees.
+    view: b2d.Canvas
+    /// Pixels for one unit.
+    k: f32
+    /// The short grass and the tall plants, sorted from the back to the front.
+    short: Vec<Blade>
+    tall: Vec<Blade>
+    spots: Vec<b2d.Spot>
+    shown: Vec<u8>
+    /// The canvas shows all of the plants of this cell.
+    solid: Vec<bool>
+    ripe: Vec<bool>
+    /// All cells must be drawn again.
+    all: bool
+    /// How many flowers opened in this frame, and where, for the sounds.
+    opened: u32
+    opened_x: f32
+}
+
+fn Meadow.new(mut g: b2d.Game) -> Meadow needs { b2d.Host } {
+    let v = rk.View.of(g)
+    // Whole pixels for each cell, so that no thin lines show between them.
+    let k = rk.clamp(std.f32.ceil(v.s * CELL), 14.0, 40.0) / CELL
+    let (w, h) = ((WIDE * k + 0.5).to_u32(), (TALL * k + 0.5).to_u32())
+    Meadow { dry: g.make_canvas(w, h), green: g.make_canvas(w, h), full: g.make_canvas(w, h), view: g.make_canvas(w, h), k, short: [], tall: [], spots: [], shown: [], solid: [], ripe: Vec.filled<bool>(CELLS, false), all: true, opened: 0, opened_x: 0.0 }
+}
+
+/// Which of the four tones the grass has here: large soft patches.
+fn tone_at(x: f32, y: f32) -> u64 {
+    let q = b2d.noise(x * 0.0046, y * 0.0074, 11) * 0.72 + b2d.noise(x * 0.014, y * 0.02, 12) * 0.28
+    rk.clamp((q - 0.26) * 8.2, 0.0, 3.0).to_u64()
+}
+
+fn Meadow.plant(mut m: Meadow, l: Land) {
+    let d = b2d.Random.new(l.n * 77 + 5)
+    m.short.clear()
+    m.tall.clear()
+    m.solid = Vec.filled<bool>(CELLS, false)
+    m.shown = Vec.filled<u8>(CELLS, DRY)
+    m.all = true
+    let step = CELL * 0.5
+    for r in 0..ROWS * 2 {
+        for c in 0..COLS * 2 {
+            let x = (c.to_f32() + 0.5) * step + d.range(-6.0, 6.0) + (if r % 2 == 0 { 3.0 } else { -3.0 })
+            let y = HOR + (r.to_f32() + 0.5) * step + d.range(-4.0, 5.0)
+            let skip = !l.grows(x, y - 3.0)
+            let shade = d.range(0.90, 1.08)
+            let (size, lean, late, cell) = (d.range(0.52, 0.72), d.range(-0.22, 0.22), d.range(0.0, 0.75), d.below(8).to_u32())
+            if skip { continue }
+            let t = b2d.hex(l.grass[tone_at(x, y)])
+            let tint = b2d.Color { r: rk.min(1.0, t.r * shade), g: rk.min(1.0, t.g * shade), b: rk.min(1.0, t.b * shade) }.bits()
+            let spot = (r / 2 * COLS + c / 2).to_u32()
+            // Not exactly the nearest point, so that the edge of the green is wild.
+            m.short.push(Blade { x, y, size, lean, late, cell, tint, point: point_at(x + d.range(-15.0, 15.0), y + d.range(-13.0, 13.0)).to_u32(), spot })
+        }
+    }
+    // Flowers grow in groups, and tall grass between them.
+    for r in 0..ROWS {
+        for c in 0..COLS {
+            for _ in 0..2u32 {
+                let x = (c.to_f32() + d.range(0.0, 1.0)) * CELL
+                let y = HOR + (r.to_f32() + d.range(0.2, 1.0)) * CELL
+                let (chance, pick, size, lean, late) = (d.range(0.0, 1.0), d.range(0.0, 1.0), d.range(0.86, 1.18), d.range(-0.16, 0.16), d.range(0.7, 2.5))
+                if !l.grows(x, y) || y < HOR + 14.0 { continue }
+                let wild = b2d.noise(x * 0.009, y * 0.013, 21)
+                let crowd = rk.clamp((wild - 0.42) * 3.4, 0.04, 0.62)
+                let point = point_at(x + d.range(-13.0, 13.0), y + d.range(-11.0, 11.0)).to_u32()
+                let spot = (r * COLS + c).to_u32()
+                if chance < crowd {
+                    let kind = rk.min(2.0, b2d.noise(x * 0.006, y * 0.009, 33) * 3.6 - 0.3 + pick * 0.8 - 0.4)
+                    m.tall.push(Blade { x, y, size: size * 0.94, lean, late, cell: l.flower + rk.max(0.0, kind).to_u32(), tint: 0xFFFFFFFF, point, spot })
+                } else if chance > 0.76 {
+                    let t = b2d.hex(l.grass[tone_at(x, y)]).mix(b2d.hex(0xFFFFFF), 0.10)
+                    m.tall.push(Blade { x, y, size: size * 0.86, lean, late: late * 0.4, cell: 8 + d.below(8).to_u32(), tint: t.bits(), point, spot })
+                }
+            }
+        }
+    }
+    m.tall.sort_by({ a, b => if a.y < b.y { .Less } else if a.y > b.y { .Greater } else { .Equal } })
+}
+
+/// A blade as the graphics card wants it. `k` is how far it has grown, and `turn` is how far it leans.
+fn spot_for(b: Blade, k: f32, turn: f32) -> b2d.Spot {
+    let size = b.size * k
+    let h = 16.0 * size
+    b2d.Spot { x: b.x + sin(turn) * h, y: b.y - cos(turn) * h, angle: turn, size: size * 0.5, cell: b.cell, tint: b.tint }
+}
+
+/// Paint the ground of a land on the canvases: dry, green, and green with all flowers.
+fn Meadow.paint(mut m: Meadow, mut g: b2d.Game, a: Art, l: Land) needs { b2d.Host } {
+    m.plant(l)
+    for step in 0..3u32 {
+        g.begin_canvas(match step { 0 => m.dry, 1 => m.green, _ => m.full })
+        g.clear(b2d.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 })
+        g.color(paper())
+        if step == 2 { g.image(m.green.image, 0.0, 0.0) }
+        g.scale(m.k, m.k)
+        g.move_by(0.0, -TOP)
+        if step < 2 { ground_of(mut g, a, l, step == 1) }
+        if step > 0 {
+            m.spots.clear()
+            if step == 1 { for b in m.short { m.spots.push(spot_for(b, 1.0, b.lean)) } } else { for b in m.tall { m.spots.push(spot_for(b, 1.0, b.lean)) } }
+            g.color(paper())
+            g.many(a.crowd, SPOT, SPOT, m.spots)
+        }
+        g.end_canvas()
+    }
+    m.all = true
+}
+/// How green a point is in the picture. The blades come first, and the ground follows, one point behind them,
+/// so that the edge of the green is made of blades.
+fn Soil.tone(s: Soil, i: u64, now: f32) -> f32 {
+    let t = s.start[i]
+    if t >= now { return 0.0 }
+    let (c, r) = (i % ACROSS, i / ACROSS)
+    if c > 0 { t = rk.max(t, s.start[i - 1]) }
+    if c < COLS { t = rk.max(t, s.start[i + 1]) }
+    if r > 0 { t = rk.max(t, s.start[i - ACROSS]) }
+    if r < ROWS { t = rk.max(t, s.start[i + ACROSS]) }
+    if t >= now { return 0.0 }
+    rk.smooth((now - t - 0.5) / 0.9)
+}
+
+/// A wind bends the plants that are so near.
+const BENDS: f32 = 150.0
+
+/// Bring the canvas up to date. Call it before the frame draws anything. Only cells that change cost something.
+fn Meadow.update(mut m: Meadow, mut g: b2d.Game, w: World) needs { b2d.Host } {
+    let now = w.time
+    let open = m.all
+    for i in 0..CELLS { m.ripe[i] = m.ripe[i] && !m.all || w.soil.ripe(i, now) }
+    if m.all { g.color(paper()); g.begin_canvas(m.view); g.clear(b2d.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }); g.image(m.dry.image, 0.0, 0.0) }
+    let k = m.k
+    for i in 0..CELLS {
+        if w.soil.wake[i] > now { continue }
+        let (c, r) = (i % COLS, i / COLS)
+        let show: u8 = if w.soil.busy[i] >= now { GROWS } else if !m.still(w, i, c, r) { GRASS } else { ALL }
+        if show != GROWS && show == m.shown[i] && !m.all { continue }
+        m.shown[i] = show
+        if !open { open = true; g.begin_canvas(m.view) }
+        // The first row also has the grass that stands over the horizon.
+        let up: f32 = if r == 0 { HOR - TOP } else { 0.0 }
+        let (x0, x1) = (c.to_f32() * CELL * k, (c + 1).to_f32() * CELL * k)
+        let (y0, y1) = ((HOR + r.to_f32() * CELL - TOP - up) * k, (HOR + (r + 1).to_f32() * CELL - TOP) * k)
+        let e = paper()
+        if show == ALL {
+            // All pixels of the picture are solid here, except over the horizon.
+            if r == 0 { patch(mut g, m.dry.image, x0, y0, x1, y1, e, e, e, e) }
+            patch(mut g, m.full.image, x0, y0, x1, y1, e, e, e, e)
+            continue
+        }
+        let p = r * ACROSS + c
+        let (a0, a1, a2, a3) = (w.soil.tone(p, now), w.soil.tone(p + 1, now), w.soil.tone(p + ACROSS + 1, now), w.soil.tone(p + ACROSS, now))
+        patch(mut g, m.dry.image, x0, y0, x1, y1, e, e, e, e)
+        if a0 + a1 + a2 + a3 > 0.01 { patch(mut g, m.green.image, x0, y0, x1, y1, e.with_alpha(a0), e.with_alpha(a1), e.with_alpha(a2), e.with_alpha(a3)) }
+    }
+    if open {
+        g.end_canvas()
+        // A flower is as high as two cells. It comes from the canvas only when all cells that it touches do.
+        for i in 0..CELLS {
+            let (c, r) = (i % COLS, i / COLS)
+            let all = true
+            for q in 0..3u64 { if r >= q { for e in 0..3u64 { if c + e >= 1 && c + e <= COLS && m.shown[i + e - 1 - q * COLS] != ALL { all = false } } } }
+            m.solid[i] = all
+        }
+    }
+    m.all = false
+}
+/// Whether no plant in and under a cell moves, so that the canvas can show all of them.
+fn Meadow.still(m: Meadow, w: World, i: u64, c: u64, r: u64) -> bool {
+    if !m.ripe[i] { return false }
+    let (l, k) = (if c > 0 { i - 1 } else { i }, if c + 1 < COLS { i + 1 } else { i })
+    if !m.ripe[l] || !m.ripe[k] { return false }
+    // A flower is as high as two cells.
+    if r + 1 < ROWS && !(m.ripe[l + COLS] && m.ripe[i + COLS] && m.ripe[k + COLS]) { return false }
+    if r + 2 < ROWS && !(m.ripe[l + COLS * 2] && m.ripe[i + COLS * 2] && m.ripe[k + COLS * 2]) { return false }
+    let (x, y) = ((c.to_f32() + 0.5) * CELL, HOR + (r.to_f32() + 0.5) * CELL)
+    for n in 0..w.people { let q = w.winds[n]; if hyp(x - q.x, (y - q.y) * 1.2) < BENDS + 52.0 { return false } }
+    true
+}
+/// Copy a box of one canvas to the same place on another one.
+fn patch(mut g: b2d.Game, i: b2d.Image, x0: f32, y0: f32, x1: f32, y1: f32, c0: b2d.Color, c1: b2d.Color, c2: b2d.Color, c3: b2d.Color) needs { b2d.Host } {
+    g.quad(i, b2d.Corner { x: x0, y: y0, u: x0, v: y0, color: c0 }, b2d.Corner { x: x1, y: y0, u: x1, v: y0, color: c1 }, b2d.Corner { x: x1, y: y1, u: x1, v: y1, color: c2 }, b2d.Corner { x: x0, y: y1, u: x0, v: y1, color: c3 })
+}
+
+/// The ground, and all that grows or moves on it now. The camera is set.
+fn Meadow.draw(mut m: Meadow, mut g: b2d.Game, a: Art, w: World, x0: f32, x1: f32, t: f32) needs { b2d.Host } {
+    let now = w.time
+    let s = 1.0 / m.k
+    g.color(paper())
+    g.place(m.view.image, b2d.Place { x: 0.0, y: TOP, sx: s, sy: s })
+    m.spots.clear()
+    // Short blades of cells that change, and of cells at the edge of the green.
+    for b in m.short {
+        let c = b.spot.to_u64()
+        if m.ripe[c] || w.soil.wake[c] > now || b.x < x0 || b.x > x1 { continue }
+        let age = now - w.soil.start[b.point.to_u64()] - b.late * 0.6
+        if age <= 0.0 { continue }
+        let turn = b.lean
+        if age < 2.0 { turn += sin(age * 13.0) * 0.35 * (1.0 - age * 0.5) }
+        m.spots.push(spot_for(b, rk.pop(age * 2.6), turn))
+    }
+    m.opened = 0
+    for b in m.tall {
+        if m.solid[b.spot.to_u64()] || b.x < x0 || b.x > x1 { continue }
+        let age = now - w.soil.start[b.point.to_u64()] - b.late
+        if age <= 0.0 { continue }
+        if b.cell >= 16 && age <= w.dt { m.opened += 1; m.opened_x = b.x }
+        let turn = b.lean
+        if age < 1.4 { turn += sin(age * 11.0) * 0.3 * (1.4 - age) / 1.4 }
+        // A wind that flies over it bends it.
+        for i in 0..w.people {
+            let q = w.winds[i]
+            let far = hyp(b.x - q.x, (b.y - q.y) * 1.2)
+            if far < BENDS { turn += (q.vx * 0.0026 + q.fx * q.blow * 0.55 + sin(t * 7.0 + b.x * 0.05) * 0.10) * rk.smooth(1.0 - far / BENDS) }
+        }
+        m.spots.push(spot_for(b, if age < 0.6 { rk.pop(age * 1.8) } else { 1.0 }, turn))
+    }
+    g.many(a.crowd, SPOT, SPOT, m.spots)
+}
+
+/// The river is full now: paint its water on all canvases, so that it costs nothing any more.
+fn Meadow.flood(mut m: Meadow, mut g: b2d.Game, l: Land) needs { b2d.Host } {
+    for c in [m.dry, m.green, m.full, m.view] {
+        g.begin_canvas(c)
+        g.scale(m.k, m.k)
+        g.move_by(0.0, -TOP)
+        river_water(mut g, l, 1.0, 0.0)
+        g.color(paper())
+        g.end_canvas()
+    }
+}

@@ -1,0 +1,58 @@
+/// What the game keeps: the stars of each day, the coins, and what is bought.
+namespace game
+
+const CALM: u32 = 0
+const NORMAL: u32 = 1
+const FAST: u32 = 2
+
+struct Saved {
+    stars: [u32; 15] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    coins: u32 = 0
+    /// One bit for each decoration of a kitchen.
+    have: [u32; 3] = [0, 0, 0]
+    /// One bit for each hat, and the hat of each dragon.
+    hats: u32 = 1
+    wear: [u64; 2] = [0, 0]
+    speed: u32 = NORMAL
+    /// The most guests in one party.
+    best: u32 = 0
+    /// How many kitchens the dragon grew for.
+    grown: u32 = 0
+    ended: u32 = 0
+}
+fn least(x: u64, most: u32) -> u32 { if x > most.to_u64() { most } else { x.to_u32() } }
+
+fn Saved.read(g: b2d.Game) -> Saved needs { b2d.Host } {
+    let s = Saved {}
+    let found = g.load("dragon.txt") catch { _ => .None }
+    let text = found ?? ""
+    let f = text.trim().split(" ")
+    if f.len() != 27 || f[0] != "dragon1" { return s }
+    let n: Vec<u64> = []
+    for i in 1..27u64 { n.push(std.num.parse_u64(f[i]) catch { _ => 0 }) }
+    // A file with wrong numbers must not stop the game.
+    for i in 0..15u64 { s.stars[i] = least(n[i], 3) }
+    s.coins = least(n[15], 99999)
+    for i in 0..3u64 { s.have[i] = least(n[16 + i], 63) }
+    s.hats = least(n[19], 255) | 1
+    for i in 0..2u64 { let h = n[20 + i]; s.wear[i] = if h < 8 && s.hats >> h.to_u32() & 1 == 1 { h } else { 0 } }
+    s.speed = least(n[22], 2)
+    s.best = least(n[23], 9999)
+    s.grown = least(n[24], 2)
+    s.ended = least(n[25], 1)
+    s
+}
+fn Saved.write(s: Saved, mut g: b2d.Game) needs { b2d.Host } {
+    let out = "dragon1"
+    for q in s.stars { out.push(" ${q}") }
+    out.push(" ${s.coins} ${s.have[0]} ${s.have[1]} ${s.have[2]} ${s.hats} ${s.wear[0]} ${s.wear[1]} ${s.speed} ${s.best} ${s.grown} ${s.ended}")
+    g.save("dragon.txt", out) catch { _ => {} }
+}
+/// A day is open when the day before it has a star.
+fn Saved.open(s: Saved, n: u64) -> bool { n == 0 || n < 15 && s.stars[n - 1] > 0 || n == PARTY && s.stars[14] > 0 }
+/// The day where the player goes on.
+fn Saved.now(s: Saved) -> u64 {
+    for i in 0..15u64 { if s.stars[i] == 0 { return i } }
+    14
+}
+fn Saved.dress(s: Saved, place: u64) -> Dress { Dress { hats: s.wear, have: s.have[place] } }

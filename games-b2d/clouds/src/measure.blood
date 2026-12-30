@@ -1,0 +1,74 @@
+/// Tests that play the lands without a picture, and write text.
+namespace game
+
+/// What one try gave.
+struct Try { slow: u64, done: u64, time: f32, gold: bool, first: f32, wait: f32, bad: str }
+
+/// Play one land to its end, or for at most `most` seconds.
+fn try_land(l: Land, people: u64, skill: f32, seed: u64, most: f32) -> Try {
+    let w = World.new(l.clone(), people, seed)
+    let one = Bot.new(skill, seed * 31 + 5)
+    let two = Bot.new(skill, seed * 17 + 9)
+    let r = Try { slow: 0, done: 0, time: 0.0, gold: false, first: 0.0, wait: 0.0, bad: "" }
+    let last: f32 = 0.0
+    let help = Help.new()
+    let dt: f32 = 1.0 / 60.0
+    while w.time < most && w.over >= NEVER {
+        let a = one.press(w, 0, dt)
+        let b = if people == 2 { two.press(w, 1, dt) } else { rk.Hand {} }
+        w.step(dt, [a, b])
+        help.step(w, l.n == 0, dt)
+        w.noises.clear()
+        w.sparks.clear()
+        let n = w.done_count()
+        if n > r.done { if r.done == 0 { r.first = w.time }; if w.time - last > r.wait { r.wait = w.time - last; r.slow = one.wish }; last = w.time; r.done = n }
+        for c in w.clouds { if !(c.x > -20.0 && c.x < WIDE + 20.0 && c.y > HOR - 40.0 && c.y < HIGH + 60.0) && r.bad == "" { r.bad = "cloud ${c.id} at ${c.x.to_i32()} ${c.y.to_i32()}" } }
+        for i in 0..people { let q = w.winds[i]; if !(q.x > -40.0 && q.x < WIDE + 40.0 && q.y > HOR - 80.0 && q.y < HIGH + 80.0) && r.bad == "" { r.bad = "wind ${i} at ${q.x.to_i32()} ${q.y.to_i32()}" } }
+    }
+    r.time = w.time
+    r.gold = w.gold < NEVER
+    if r.done < 8 { for k in 0..8u64 { if w.wishes[k].done >= NEVER { r.bad.push(" open: ${k} stage ${w.wishes[k].stage} got ${(w.wishes[k].got * 100.0).to_i32()}") } } }
+    r
+}
+/// The table of all lands.
+fn measure(lands: Vec<Land>, times: u64, only: u64, people: u64, skill: f32, most: f32) -> str {
+    let s = "land                 won   middle  slowest  first  longest wait  gold\n"
+    for n in 0..LANDS {
+        if only > 0 && only - 1 != n { continue }
+        let (won, sum, slow, first, wait, gold): (u64, f32, f32, f32, f32, u64) = (0, 0.0, 0.0, 0.0, 0.0, 0)
+        let bad = ""
+        for i in 0..times {
+            let r = try_land(lands[n], people, skill, i * 7 + 1, most)
+            if r.done == 8 { won += 1 }
+            sum += r.time
+            slow = rk.max(slow, r.time)
+            first += r.first
+            wait = rk.max(wait, r.wait)
+            if r.gold { gold += 1 }
+            if r.wait > 90.0 { bad.push("    try ${i}: ${r.wait.to_i32()} s for one wish, the last work was ${r.slow}\n") }
+            if r.bad != "" { bad.push("    try ${i}: ${r.done} of 8, ${r.bad}\n") }
+        }
+        let k = times.to_f32()
+        let name = lands[n].name
+        s.push("${n + 1} ${name}${" ".repeat(20 - std.num.min(19u64, name.len()))}${won}/${times}  ${(sum / k).to_i32()} s  ${slow.to_i32()} s  ${(first / k).to_i32()} s  ${wait.to_i32()} s  ${gold}/${times}\n${bad}")
+    }
+    s
+}
+
+/// The time of the work for each frame while the computer plays with pictures.
+struct Report { slow: str, songs: str, all: Vec<f32>, quads: u32, draws: u32, worst: f32, where_: f32 }
+fn Report.new() -> Report { Report { slow: "", songs: "", all: [], quads: 0, draws: 0, worst: 0.0, where_: 0.0 } }
+/// Returns true after so many seconds of play.
+fn Report.add(mut r: Report, g: b2d.Game, o: App, most: f32) -> bool needs { b2d.Host } {
+    let s = g.stats()
+    if !r.songs.contains("${o.s.song} ") { r.songs.push("${o.s.song} from second ${g.music_time().to_i32()}, ") }
+    let x = s.work
+    if o.time > 1.0 { r.all.push(x); if x > 4.0 && r.slow.len() < 3000 { r.slow.push("${o.time} s: ${x} ms, awake ${o.w.awake}\n") }; if x > r.worst { r.worst = x; r.where_ = o.time }; r.quads = std.num.max(r.quads, s.quads.to_u32()) }
+    o.time > most
+}
+fn Report.text(mut r: Report) -> str {
+    r.all.sort_by({ a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } })
+    let n = r.all.len()
+    if n == 0 { return "nothing" }
+    "frames ${n}, work middle ${r.all[n / 2]} ms, 99 of 100 below ${r.all[n * 99 / 100]} ms, slowest ${r.worst} ms at ${r.where_.to_i32()} s, most quads ${r.quads}\nsongs: ${r.songs}\n${r.slow}"
+}

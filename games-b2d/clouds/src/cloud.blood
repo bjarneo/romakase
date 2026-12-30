@@ -1,0 +1,386 @@
+/// The clouds: how the wind moves them, how they drink, join, rain and part again.
+namespace game
+
+/// How far a cloud of one, two or three goes to its sides.
+const REACH: [f32; 4] = [0.0, 88.0, 116.0, 142.0]
+const FULL: f32 = 0.04
+
+@derive(Copy)
+struct Cloud {
+    x: f32
+    y: f32
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    /// How many small clouds are in it, and how large it looks now.
+    units: u32 = 1
+    size: Spring = Spring { at: 1.0, v: 0.0 }
+    /// One for each unit is full.
+    water: f32 = 0.0
+    /// 1 is a cold cloud that snows.
+    cold: f32 = 0.0
+    rain: f32 = 0.0
+    /// It rains, because somebody asks for it.
+    asked: f32 = 0.0
+    /// It stands over a wish for so long. Then it rains alone.
+    settled: f32 = 0.0
+    alone: bool = false
+    drinks: f32 = 0.0
+    /// Seconds in which it does not join others.
+    free: f32 = 0.0
+    /// The last wind that pushed it, and how long this counts.
+    owner: u64 = 9
+    held: f32 = 0.0
+    /// How hard the wind pushes now.
+    grip: f32 = 0.0
+    /// Its shape swings when it is pushed.
+    lean: Spring = Spring { at: 0.0, v: 0.0 }
+    flat: Spring = Spring { at: 0.0, v: 0.0 }
+    /// It is awake for so long, and says no for so long.
+    wakes: f32 = 0.0
+    empty: f32 = 0.0
+    glad: f32 = 0.0
+    /// Its own number, for its face and its way to breathe.
+    id: u32 = 0
+    /// Each bit is one of the small clouds in it.
+    who: u32 = 1
+    age: f32 = 0.0
+}
+fn Cloud.reach(c: Cloud) -> f32 { REACH[c.units.to_u64()] }
+fn Cloud.most(c: Cloud) -> f32 { c.units.to_f32() }
+fn Cloud.part_full(c: Cloud) -> f32 { rk.clamp(c.water / c.most(), 0.0, 1.0) }
+fn Cloud.is_full(c: Cloud) -> bool { c.water > c.most() - FULL }
+
+/// The wind that a player is.
+@derive(Copy)
+struct Wind {
+    x: f32
+    y: f32
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    /// Where it looks.
+    fx: f32 = 1.0
+    fy: f32 = 0.0
+    /// How hard it blows.
+    blow: f32 = 0.0
+    puff: Spring = Spring { at: 0.0, v: 0.0 }
+    cold: f32 = 0.0
+    /// The cloud that answers to the second button, its number plus 1, or 0.
+    cloud: u64 = 0
+    asks: bool = false
+    moves: bool = false
+    /// It pushes a cloud now.
+    works: f32 = 0.0
+    age: f32 = 0.0
+}
+
+/// Move one wind. A cloud in front holds it back, so that it stays behind the cloud.
+fn World.fly(mut w: World, i: u64, h: rk.Hand, dt: f32) {
+    let q = w.winds[i]
+    let l = hyp(h.x, h.y)
+    q.age += dt
+    q.moves = l > 0.25
+    if q.moves { q.fx = h.x / l; q.fy = h.y / l }
+    q.blow += ((if h.a { 1.0f32 } else { 0.0 }) - q.blow) * rk.ease(9.0, dt)
+    if h.a_hit { q.puff.hit(7.0); w.noise(N_GUST, q.x, 0.7) }
+    q.asks = h.b
+    q.puff.step(0.0, 180.0, 12.0, dt)
+    let most: f32 = if h.a { 235.0 } else { 430.0 }
+    let (gx, gy) = (if q.moves { q.fx * most } else { 0.0 }, if q.moves { q.fy * most * 0.86 } else { 0.0 })
+    q.works = rk.max(0.0, q.works - dt * 3.0)
+    if q.moves {
+        for c in w.clouds {
+            let (dx, dy) = (c.x - q.x, (c.y - q.y) * 1.3)
+            let along = dx * q.fx + dy * q.fy
+            let r = c.reach()
+            if hyp(dx, dy) > r + 30.0 || along < r * 0.1 { continue }
+            q.works = 1.0
+            // Slide to the line behind the middle of the cloud.
+            let (px, py) = (dx - q.fx * along, dy - q.fy * along)
+            gx += px * 2.6
+            gy += py * 2.0
+            // It does not run through a cloud that can still move.
+            if w.wall(c, q.fx, q.fy) { continue }
+            let speed = rk.max(0.0, c.vx * q.fx + c.vy * q.fy)
+            let may = rk.clamp(speed + 34.0 + (along - r * 0.8) * 5.0, 50.0, most)
+            gx -= q.fx * (most - may)
+            gy -= q.fy * (most - may) * 0.86
+        }
+        // It also stays behind a thing that it carries.
+        for k in 0..w.wishes.len() {
+            let c = w.wishes[k]
+            if c.done < NEVER || w.need(k) != .Carry || h.a { continue }
+            let (dx, dy) = (c.x - q.x, (c.y - q.y) * 1.3)
+            let along = dx * q.fx + dy * q.fy
+            if hyp(dx, dy) > 96.0 || along < 6.0 { continue }
+            q.works = 1.0
+            gx += (dx - q.fx * along) * 3.0
+            gy += (dy - q.fy * along) * 2.4
+            let may = rk.clamp(rk.max(0.0, c.vx * q.fx + c.vy * q.fy) + 34.0 + (along - 46.0) * 6.0, 60.0, most)
+            gx -= q.fx * (most - may)
+            gy -= q.fy * (most - may) * 0.86
+        }
+    }
+    let k = rk.ease(if q.moves { 9.0 } else { 6.0 }, dt)
+    q.vx += (gx - q.vx) * k
+    q.vy += (gy - q.vy) * k
+    q.x += q.vx * dt
+    q.y += q.vy * dt
+    // The wind can always go around a cloud, also at the edge of the land.
+    let (x0, x1, y0, y1) = (16.0f32, WIDE - 16.0, HOR + 4.0, HIGH + 26.0)
+    if q.x < x0 { q.x = x0; q.vx = rk.max(0.0, q.vx) }
+    if q.x > x1 { q.x = x1; q.vx = rk.min(0.0, q.vx) }
+    if q.y < y0 { q.y = y0; q.vy = rk.max(0.0, q.vy) }
+    if q.y > y1 { q.y = y1; q.vy = rk.min(0.0, q.vy) }
+    let chill: f32 = if w.land.cold is .Some(o) { if o.has(q.x, q.y, 10.0) { 1.0 } else { 0.0 } } else { 0.0 }
+    q.cold += (chill - q.cold) * rk.ease(if chill > 0.5 { 4.0 } else { 0.5 }, dt)
+    // Which cloud listens: the one that it pushed last, or the nearest one.
+    q.cloud = 0
+    let best: f32 = 330.0
+    for n in 0..w.clouds.len() {
+        let c = w.clouds[n]
+        let far = apart(c.x - q.x, c.y - q.y) - c.reach() * 0.5 - (if c.owner == i && c.held > 0.0 { 90.0 } else { 0.0 }) + (if c.water < FULL { 60.0 } else { 0.0 })
+        if far < best { best = far; q.cloud = n + 1 }
+    }
+    w.winds[i] = q
+}
+
+const EDGE: f32 = 104.0
+/// Whether a cloud stands at the edge of the land, and cannot go on this way.
+fn World.wall(w: World, c: Cloud, fx: f32, fy: f32) -> bool {
+    let left = c.x < EDGE + 14.0 && fx < -0.3
+    let right = c.x > WIDE - EDGE - 14.0 && fx > 0.3
+    let up = c.y < HOR + 44.0 && fy < -0.3
+    let down = c.y > HIGH - 60.0 && fy > 0.3
+    left || right || up || down
+}
+
+/// All that pushes and pulls one cloud in this moment.
+fn World.drift(mut w: World, n: u64, dt: f32) {
+    let c = w.clouds[n]
+    c.age += dt
+    c.free = rk.max(0.0, c.free - dt)
+    c.held = rk.max(0.0, c.held - dt)
+    c.wakes = rk.max(0.0, c.wakes - dt)
+    c.empty = rk.max(0.0, c.empty - dt)
+    c.glad = rk.max(0.0, c.glad - dt)
+    let r = c.reach()
+    // Where the cloud likes to stay: over water when it is thirsty, over a wish when it has rain.
+    let (mx, my, hold) = w.liking(c)
+    let slow: f32 = if hold > 0.0 { 0.72 } else { 1.0 }
+    c.grip = 0.0
+    for i in 0..w.people {
+        let q = w.winds[i]
+        let (dx, dy) = (c.x - q.x, (c.y - q.y) * 1.3)
+        let far = hyp(dx, dy)
+        let along = dx * q.fx + dy * q.fy
+        let (px, py) = (dx - q.fx * along, dy - q.fy * along)
+        let side = hyp(px, py)
+        let touch: f32 = if q.moves && along > r * 0.05 { rk.clamp((r + 42.0 - far) / 40.0, 0.0, 1.0) } else { 0.0 }
+        let gust: f32 = if along > -20.0 && along < 430.0 && side < r + 50.0 { q.blow * rk.clamp((470.0 - along) / 200.0, 0.0, 1.0) * rk.clamp((r + 50.0 - side) / 60.0, 0.0, 1.0) } else { 0.0 }
+        if touch < 0.02 && gust < 0.02 { continue }
+        // The second wind cannot take a cloud away from the first one. It can only help.
+        let same = c.vx * q.fx + c.vy * q.fy > hyp(c.vx, c.vy) * 0.5
+        let mine = c.held <= 0.0 || c.owner == i
+        if !mine && !same { continue }
+        if mine { c.owner = i; c.held = 1.1 }
+        let heavy = 1.0 + 0.16 * (c.units.to_f32() - 1.0) + 0.10 * c.part_full()
+        let speed = rk.max(touch * 178.0, gust * 285.0) / heavy * slow * (if mine { 1.0 } else { 1.2 })
+        let k = rk.ease(rk.max(touch * 6.0, gust * 3.4), dt)
+        // It moves with the wind, and slides to the middle of it.
+        c.vx += (q.fx * speed - px * 1.5 - c.vx) * k
+        c.vy += (q.fy * speed * 0.86 - py * 1.1 - c.vy) * k
+        c.grip = rk.max(c.grip, rk.max(touch, gust))
+        c.wakes = 1.6
+        w.winds[i].works = 1.0
+    }
+    if c.grip < 0.1 {
+        let k = std.f32.exp(-(if hold > 0.0 { 2.6 } else { 1.15 }) * dt)
+        c.vx = c.vx * k + mx * dt
+        c.vy = c.vy * k + my * dt
+        // It does not sleep in front of an animal that is glad already.
+        if hold <= 0.0 && c.held <= 0.0 {
+            for q in w.wishes {
+                if q.done >= NEVER || w.time - q.done < 2.0 { continue }
+                let (dx, dy) = (c.x - q.x, c.y - FLY * 0.5 - q.y)
+                let near = 1.0 - apart(dx, dy) / 130.0
+                if near > 0.0 { c.vx += (if dx < 0.0 { -1.0 } else { 1.0 }) * 34.0 * near * dt; c.vy -= 44.0 * near * dt }
+            }
+        }
+        // Asleep, it floats around a little.
+        c.vx += sin(c.age * 0.5 + c.id.to_f32() * 2.0) * 5.0 * dt
+        c.vy += cos(c.age * 0.4 + c.id.to_f32()) * 4.0 * dt
+    }
+    // The edge is a soft pillow.
+    let (x0, x1, y0, y1) = (EDGE, WIDE - EDGE, HOR + 34.0, HIGH - 50.0)
+    if c.x < x0 { c.vx += (x0 - c.x) * 9.0 * dt; if c.vx < 0.0 { c.vx *= std.f32.exp(-7.0 * dt) } }
+    if c.x > x1 { c.vx += (x1 - c.x) * 9.0 * dt; if c.vx > 0.0 { c.vx *= std.f32.exp(-7.0 * dt) } }
+    if c.y < y0 { c.vy += (y0 - c.y) * 9.0 * dt; if c.vy < 0.0 { c.vy *= std.f32.exp(-7.0 * dt) } }
+    if c.y > y1 { c.vy += (y1 - c.y) * 9.0 * dt; if c.vy > 0.0 { c.vy *= std.f32.exp(-7.0 * dt) } }
+    c.x = rk.clamp(c.x + c.vx * dt, x0 - 40.0, x1 + 40.0)
+    c.y = rk.clamp(c.y + c.vy * dt, y0 - 22.0, y1 + 26.0)
+    c.lean.step(rk.clamp(c.vx * 0.0016, -0.4, 0.4), 60.0, 7.0, dt)
+    c.flat.step(0.0, 90.0, 6.5, dt)
+    c.size.step(c.units.to_f32(), 60.0, 9.0, dt)
+    w.clouds[n] = c
+}
+/// What pulls a cloud softly, so that a child does not have to aim well: the speed that it adds, and how much it holds.
+fn World.liking(w: World, c: Cloud) -> (f32, f32, f32) {
+    if !c.is_full() {
+        for l in w.land.lakes { if over(l.o, c, 34.0) { return ((l.o.x - c.x) * 0.9, (l.o.y - c.y) * 0.9, 1.0) } }
+    }
+    // A cloud that nobody visited yet stays where it sleeps.
+    if c.owner == 9 { return (0.0, 0.0, 0.0) }
+    let best: f32 = 175.0
+    let found = (0.0f32, 0.0f32, 0.0f32)
+    for k in 0..w.wishes.len() {
+        if !w.wants(k, c) { continue }
+        let (x, y) = w.spot_of(k)
+        let far = below(c, x, y)
+        if far < best { best = far; found = ((x - c.x) * 1.5, (y - c.y) * 1.5, 1.0) }
+    }
+    found
+}
+/// Whether this cloud can do something for a wish now.
+fn World.wants(w: World, k: u64, c: Cloud) -> bool {
+    let q = w.wishes[k]
+    if q.done < NEVER { return false }
+    let need = w.need(k)
+    if need == .Shade { return true }
+    if !(need.wet() || need == .Grow) || c.water < 0.03 { return false }
+    if need == .Snow { return c.cold > 0.5 }
+    true
+}
+
+/// Clouds drink over water, rain when somebody asks, and get cold in cold air.
+fn World.weather(mut w: World, n: u64, dt: f32) {
+    let c = w.clouds[n]
+    let asked = false
+    for i in 0..w.people { if w.winds[i].asks && w.winds[i].cloud == n + 1 { asked = true } }
+    // Drink.
+    let wet = false
+    for l in w.land.lakes { if over(l.o, c, 30.0) { wet = true } }
+    if w.land.wet(c.x, c.y, 4.0) { wet = true }
+    if w.river >= 1.0 && rk.min(w.land.from_river(c.x, c.y), w.land.from_river(c.x, c.y - FLY * 0.6)) < 46.0 { wet = true }
+    let was = c.is_full()
+    if wet && !was && c.rain < 0.1 && !asked {
+        c.drinks = rk.min(1.0, c.drinks + dt * 4.0)
+        c.water = rk.min(c.most(), c.water + dt * 0.46 * (0.55 + 0.45 * c.units.to_f32()) * c.drinks)
+        c.wakes = 1.0
+        if c.is_full() { c.water = c.most(); c.glad = 1.6; c.flat.hit(3.4); w.noise(N_FULL, c.x, 0.9); w.spray(S_BURP, c.x, c.y, 10); w.fresh() }
+    } else { c.drinks = rk.max(0.0, c.drinks - dt * 3.0) }
+    // Rain. Over a wish it begins alone after a moment, so that the smallest children need no second button.
+    let near = false
+    for k in 0..w.wishes.len() {
+        if w.need(k) == .Shade || !w.wants(k, c) { continue }
+        let (x, y) = w.spot_of(k)
+        if below(c, x, y) < (if w.need(k) == .Grow { 130.0 } else { 88.0 }) { near = true }
+    }
+    if near && c.grip < 0.35 && hyp(c.vx, c.vy) < 90.0 { c.settled += dt } else if !near { c.settled = 0.0; c.alone = false }
+    // A cloud that nobody visited yet sleeps on.
+    if c.owner == 9 { for i in 0..w.people { if w.winds[i].moves && apart(c.x - w.winds[i].x, c.y - w.winds[i].y) < 200.0 { c.owner = 8 } } }
+    if c.settled > 0.75 && c.owner < 9 { c.alone = true }
+    let pours = (asked || c.alone) && c.water > 0.0
+    if asked && c.water <= 0.0 && c.empty <= 0.0 && c.rain < 0.05 { c.empty = 1.5; c.flat.hit(-2.0); w.noise(N_DRY, c.x, 0.6); w.want_water = 3.0 }
+    let goal: f32 = if pours { 1.0 } else { 0.0 }
+    if pours && c.rain < 0.03 { c.flat.hit(-3.0); w.noise(if c.cold > 0.5 { N_SNOW } else { N_RAIN }, c.x, 0.8); c.asked = 0.0 }
+    c.rain += (goal - c.rain) * rk.ease(if pours { 7.0 } else { 5.0 }, dt)
+    if pours {
+        c.asked += dt
+        c.wakes = 1.0
+        let poured = rk.min(c.water, dt * 0.29 * (0.4 + 0.6 * c.units.to_f32()) * (if asked { 1.0 } else { 0.8 }))
+        c.water -= poured
+        if c.water <= 0.0005 { c.water = 0.0 }
+        w.pour(c, poured, dt)
+        if c.water <= 0.0 { c.alone = false; c.settled = 0.0; c.glad = 0.8; w.noise(N_YAWN, c.x, 0.5) }
+    }
+    // Cold air makes a cold cloud. Without water it gets warm again.
+    if w.land.cold is .Some(o) {
+        if over(o, c, 26.0) { if c.cold < 0.5 && c.cold + dt * 1.4 >= 0.5 { w.noise(N_ICE, c.x, 0.8); w.spray(S_ICE, c.x, c.y, 16); w.fresh() }; c.cold = rk.min(1.0, c.cold + dt * 1.4) } else if c.water <= 0.0 { c.cold = rk.max(0.0, c.cold - dt * 0.5) }
+    }
+    w.clouds[n] = c
+}
+/// The place where rain falls: the ground wakes there, and wishes drink.
+fn World.pour(mut w: World, c: Cloud, much: f32, dt: f32) {
+    let r = 78.0 + 24.0 * c.units.to_f32() + rk.min(c.asked, 4.0) * (34.0 + 10.0 * c.units.to_f32())
+    if w.tick { w.woke += w.soil.wave(c.x, c.y, r, w.time, 190.0) }
+    // The hidden golden seed drinks from any cloud.
+    let (sx, sy) = w.land.gold
+    if w.gold >= NEVER && sx > 0.0 && apart(sx - c.x, sy - c.y) < c.reach() * 0.6 + 50.0 {
+        w.gold_got += much
+        w.fresh()
+        if w.gold_got > 0.3 { w.gold = w.time; w.noise(N_GOLD, sx, 1.0); w.spray(S_GOLD, sx, sy, 26) }
+    }
+    for k in 0..w.wishes.len() {
+        let q = w.wishes[k]
+        if q.done < NEVER { continue }
+        let (x, y) = w.spot_of(k)
+        // Rain near an animal that wants grass lets the grass come to it, so that a child does not have to aim.
+        if w.need(k) == .Grow && w.tick && below(c, x, y) < c.reach() + 130.0 {
+            w.wishes[k].wet = rk.min(190.0, q.wet + 7.0)
+            w.woke += w.soil.wave(x, y, w.wishes[k].wet, w.time, 190.0)
+        }
+        if !w.need(k).wet() { continue }
+        if below(c, x, y) > c.reach() * 0.6 + 62.0 { continue }
+        let need = w.need(k)
+        if need == .Snow && c.cold < 0.5 { w.wishes[k].wrong = 1.2; continue }
+        let good: f32 = if need != .Snow && c.cold > 0.5 { 0.5 } else { 1.0 }
+        w.serve(k, much * good, dt)
+    }
+}
+
+/// Clouds that touch become one. An empty large cloud parts again.
+fn World.mingle(mut w: World) {
+    let i: u64 = 0
+    while i < w.clouds.len() {
+        let c = w.clouds[i]
+        if c.units > 1 && c.water <= 0.0 && c.rain < 0.05 && c.age > 2.0 { w.part_cloud(i); return }
+        let j = i + 1
+        while j < w.clouds.len() {
+            let d = w.clouds[j]
+            let far = apart(c.x - d.x, c.y - d.y)
+            let near = (c.reach() + d.reach()) * 0.60
+            if far < near && c.free <= 0.0 && d.free <= 0.0 && c.units + d.units <= 3 && c.rain < 0.1 && d.rain < 0.1 {
+                let (a, b) = (c.units.to_f32(), d.units.to_f32())
+                let k = b / (a + b)
+                let one = Cloud {
+                    x: rk.mix(c.x, d.x, k), y: rk.mix(c.y, d.y, k), vx: rk.mix(c.vx, d.vx, k), vy: rk.mix(c.vy, d.vy, k), units: c.units + d.units, size: Spring { at: rk.max(a, b), v: 7.0 }
+                    water: c.water + d.water, cold: if c.cold * a + d.cold * b > 0.5 * (a + b) { 1.0 } else { 0.0 }, owner: if c.held > d.held { c.owner } else { d.owner }, held: rk.max(c.held, d.held), id: std.num.min(c.id, d.id), who: c.who | d.who, wakes: 2.0, glad: 1.8
+                }
+                one.flat.hit(5.0)
+                w.clouds[i] = one
+                let _ = w.clouds.remove(j) catch { _ => one }
+                w.noise(N_JOIN, one.x, 0.9)
+                w.spray(S_JOIN, one.x, one.y, 14)
+                w.fresh()
+                return
+            }
+            j += 1
+        }
+        i += 1
+    }
+    // Clouds that are almost together pull each other.
+    for a in 0..w.clouds.len() { for b in 0..w.clouds.len() {
+        if a == b { continue }
+        let (c, d) = (w.clouds[a], w.clouds[b])
+        let far = apart(c.x - d.x, c.y - d.y)
+        if c.units + d.units > 3 { continue }
+        if far < (c.reach() + d.reach()) * 0.95 && c.free <= 0.0 && d.free <= 0.0 && c.rain < 0.1 && d.rain < 0.1 { w.clouds[a].vx += (d.x - c.x) * 0.9 * w.dt; w.clouds[a].vy += (d.y - c.y) * 0.9 * w.dt }
+        if far < 170.0 && (c.free > 0.0 || d.free > 0.0) { w.clouds[a].vx += (c.x - d.x) * 1.6 * w.dt; w.clouds[a].vy += (c.y - d.y) * 1.2 * w.dt }
+    } }
+}
+fn World.part_cloud(mut w: World, i: u64) {
+    let c = w.clouds[i]
+    let n = c.units
+    let k: u32 = 0
+    for bit in 0..3u32 {
+        if (c.who >> bit) & 1 == 0 { continue }
+        let turn = 0.5 + k.to_f32() / n.to_f32() * 6.2832
+        let (s, q) = std.f32.sin_cos(turn)
+        let one = Cloud { x: rk.clamp(c.x + q * 40.0, EDGE, WIDE - EDGE), y: rk.clamp(c.y + s * 24.0, HOR + 40.0, HIGH - 56.0), vx: c.vx + q * 95.0, vy: c.vy + s * 60.0, id: bit, who: 1u32 << bit, free: 5.0, wakes: 2.4, glad: 1.4, size: Spring { at: 1.3, v: 0.0 } }
+        one.flat.hit(-4.0)
+        if k == 0 { w.clouds[i] = one } else { w.clouds.push(one) }
+        k += 1
+    }
+    w.noise(N_PART, c.x, 0.8)
+    w.spray(S_JOIN, c.x, c.y, 12)
+}

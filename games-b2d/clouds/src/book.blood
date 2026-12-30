@@ -1,0 +1,100 @@
+/// The picture book: one page for each land, with its eight animals and the golden flower.
+namespace game
+
+struct Pages { at: u64, age: f32, turn: f32, way: f32, pick: u64, hop: f32 }
+fn Pages.new(at: u64) -> Pages { Pages { at, age: 0.0, turn: 1.0, way: 1.0, pick: 0, hop: 0.0 } }
+fn sticker_at(i: u64) -> (f32, f32) { (((i % 4).to_f32() - 1.5) * 196.0, if i < 4 { -62.0 } else { 118.0 }) }
+
+fn Pages.step(mut p: Pages, mut g: b2d.Game, mut s: Sounds, h: rk.Hand, b: Book, lands: Vec<Land>, dt: f32) needs { b2d.Host } {
+    p.age += dt
+    p.turn = rk.min(1.0, p.turn + dt * 3.4)
+    p.hop = rk.max(0.0, p.hop - dt)
+    let was = p.pick
+    let page: i32 = if h.l_hit { -1 } else if h.r_hit { 1 } else { 0 }
+    // The D-pad goes from sticker to sticker, and over the edge to the next page.
+    if h.step_x > 0 { if p.pick % 4 == 3 { page = 1; p.pick -= 3 } else { p.pick += 1 } }
+    if h.step_x < 0 { if p.pick % 4 == 0 { page = -1; p.pick += 3 } else { p.pick -= 1 } }
+    if h.step_y != 0 { p.pick = (p.pick + 4) % 8 }
+    if page > 0 { p.at = (p.at + 1) % LANDS; p.turn = 0.0; p.way = 1.0; s.say(mut g, s.page, 0.8) } else if page < 0 { p.at = (p.at + LANDS - 1) % LANDS; p.turn = 0.0; p.way = -1.0; s.say(mut g, s.page, 0.8) } else if was != p.pick { s.say(mut g, s.tick, 0.5) }
+    // The animal says something.
+    if h.a_hit && p.age > 0.3 && (b.found[p.at] >> p.pick.to_u32()) & 1 == 1 { p.hop = 0.7; s.voice(mut g, lands[p.at].wishes[p.pick].who, 0.9, 0.0) }
+}
+fn Pages.draw(p: Pages, mut g: b2d.Game, l: rk.Look, a: Art, lands: Vec<Land>, b: Book, v: rk.View, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    backdrop(mut g, a, v, t)
+    let land = lands[p.at]
+    let c = b2d.hex(0xFFF8E6)
+    g.push()
+    g.move_by(v.w * 0.5, v.h * 0.5 + 6.0)
+    // The cover, the pages under this one, and the page.
+    g.color(ink().with_alpha(0.25))
+    g.round_rect(-442.0, -314.0, 884.0, 664.0, 30.0)
+    g.color(ink())
+    g.round_rect(-446.0, -332.0, 892.0, 662.0, 30.0)
+    g.color(b2d.hex(0x4E9A6A))
+    g.round_rect(-440.0, -326.0, 880.0, 650.0, 25.0)
+    for i in 0..3u32 { let e = 12.0 - i.to_f32() * 4.0; g.color(ink().with_alpha(0.5)); g.round_rect(-420.0, -310.0 + e, 841.0, 618.0, 14.0); g.color(c.mix(ink(), 0.10 - i.to_f32() * 0.03)); g.round_rect(-420.0, -312.0 + e, 840.0, 616.0, 14.0) }
+    g.color(c)
+    g.round_rect(-420.0, -312.0, 840.0, 616.0, 14.0)
+    let e = 1.0 - rk.smooth(p.turn)
+    // The head of the page is a strip of the land.
+    let green = b.count(p.at).to_f32() / 8.0
+    rk.sky(mut g, a.white, -404.0, -296.0, 808.0, 104.0, b2d.hex(land.sky[0]).mix(b2d.hex(land.sky[2]), green), b2d.hex(land.sky[1]).mix(b2d.hex(land.sky[3]), green))
+    let ground = b2d.hex(land.dry[0]).mix(b2d.hex(land.green[0]), green)
+    for i in 0..40u32 {
+        let x = -404.0 + i.to_f32() * 20.2
+        strip(mut g, a, x, x + 20.4, roll(x, -226.0, 12.0, 0.011, land.n.to_f32()), roll(x + 20.2, -226.0, 12.0, 0.011, land.n.to_f32()), -192.0, ground)
+    }
+    g.color(paper())
+    rk.put_with(mut g, a.get(SIGHTS[p.at]), 330.0, -196.0, 0.0, 0.62, 0.62)
+    if p.at == 1 { rk.put_with(mut g, a.get("acacia_c"), 330.0, -199.0, 0.0, 0.62, 0.62) }
+    if p.at == 3 { rk.put_with(mut g, a.get("palm_c"), 336.0, -269.0, 0.0, 0.5, 0.5) }
+    if p.at == 0 { rk.put_with(mut g, a.get("sails"), 330.0, -260.0, t * 0.5, 0.4, 0.4) }
+    if p.at == 6 { rk.put_with(mut g, a.get("rotor"), 330.0, -274.0, t, 0.46, 0.46) }
+    rk.words(mut g, l, land.name, 0.0, -246.0, 52.0, paper(), .Middle)
+    let gold = b.gold[p.at]
+    g.color(if gold { paper() } else { b2d.hex(0x6A5A62) })
+    rk.put_with(mut g, a.get("flower_g"), -346.0, -244.0, if gold { t * 0.5 } else { 0.0 }, 1.0, 1.0)
+    g.color(paper())
+    for i in 0..8u64 {
+        let (x, y) = sticker_at(i)
+        let has = (b.found[p.at] >> i.to_u32()) & 1 == 1
+        let who = land.wishes[i].who
+        let here = i == p.pick
+        let s = rk.pop((p.turn - i.to_f32() * 0.05) * 1.8) * (if here { 1.08 } else { 1.0 })
+        if s <= 0.0 { continue }
+        let hop = if here && p.hop > 0.0 { abs(sin(p.hop * 9.0)) * 18.0 } else { 0.0 }
+        g.push()
+        g.move_by(x + e * 90.0 * p.way, y)
+        g.turn(sin(i.to_f32() * 1.9 + p.at.to_f32()) * 0.05)
+        g.scale(notch(s), notch(s))
+        if here { g.color(b2d.hex(0xFFB03C)); g.round_rect(-88.0, -76.0, 176.0, 160.0, 30.0) }
+        g.color(b2d.hex(0xD8C8A8))
+        g.round_rect(-80.0, -64.0, 160.0, 144.0, 25.0)
+        g.color(if has { b2d.hex(land.sky[3]).mix(b2d.hex(PARTY[i % 6]), 0.24) } else { b2d.hex(0xEADFC8) })
+        g.round_rect(-80.0, -68.0, 160.0, 144.0, 25.0)
+        g.color(paper())
+        head_at(mut g, a, who, 0.0, -12.0 - hop, 104.0, has, has, t)
+        if has { rk.words(mut g, l, a.title(who), 0.0, 60.0, 27.0, paper(), .Middle) } else { rk.words(mut g, l, "?", 0.0, 56.0, 34.0, paper().with_alpha(0.9), .Middle) }
+        g.pop()
+    }
+    // Which page it is.
+    for i in 0..LANDS { g.color(ink()); g.circle((i.to_f32() - 3.5) * 30.0, 246.0, 9.0); g.color(b2d.hex(if i == p.at { 0xFFB03C } else { 0xFFF8E6 })); g.circle((i.to_f32() - 3.5) * 30.0, 246.0, 5.6) }
+    g.color(paper())
+    let b1 = 3.0 * sin(t * 4.0)
+    rk.put_with(mut g, a.get("arrow"), -410.0 - b1, 28.0, 3.14159, 1.0, 1.0)
+    rk.put_with(mut g, a.get("arrow"), 410.0 + b1, 28.0, 0.0, 1.0, 1.0)
+    g.pop()
+}
+/// The name of an animal, for the picture book.
+fn Art.title(a: Art, who: u64) -> str {
+    match a.names[who] {
+        "moonmouse" => "Moon Mouse", "moonrabbit" => "Moon Rabbit", "mooncat" => "Moon Cat", "mooncalf" => "Moon Calf", "astro" => "Astronaut", "starling" => "Little Star", "seed" => "First Flower", "rover" => "Rover", "eaglet" => "Eagle"
+        n => {
+            // The first letter gets large.
+            let (small, large) = ("abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+            for i in 0..26u64 { if n[0..1] == small[i..i + 1] { return "${large[i..i + 1]}${n[1..n.len()]}" } }
+            n.clone()
+        }
+    }
+}

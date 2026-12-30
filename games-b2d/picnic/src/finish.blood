@@ -1,0 +1,236 @@
+/// After a picnic: the stars. After a race: who won. After the last picnic: all ants make pictures.
+namespace game
+
+struct Finish { age: f32, marks: u32, menu: rk.Menu, said: u32 }
+fn Finish.new(marks: u32) -> Finish { Finish { age: 0.0, marks, menu: rk.Menu.new(), said: 0 } }
+/// Rays of light behind something good.
+fn rays(mut g: b2d.Game, x: f32, y: f32, r: f32, time: f32, color: b2d.Color) needs { b2d.Host } {
+    g.color(color)
+    for i in 0..12u32 {
+        let t = i.to_f32() / 12.0 * 6.2832 + time * 0.35
+        g.triangle(x, y, x + cos(t - 0.12) * r, y + sin(t - 0.12) * r, x + cos(t + 0.12) * r, y + sin(t + 0.12) * r)
+    }
+}
+fn Finish.update(mut f: Finish, mut g: b2d.Game, mut e: Effects, h: rk.Hand, v: rk.View, dt: f32) -> Option<u64> needs { b2d.Host } {
+    f.age += dt
+    for i in 0..3u32 { if f.age > 0.55 + i.to_f32() * 0.4 && f.said == i { f.said += 1; if f.marks & (STAR_FOOD << i) > 0 { e.say(mut g, S_STAR, 0.8, 1.0 + i.to_f32() * 0.12, 0.02) } } }
+    if f.age < 0.9 { return .None }
+    let was = f.menu.at
+    let c = f.menu.update(g, h, 3)
+    if f.menu.at != was { e.say(mut g, S_TICK, 0.6, 1.0, 0.03) }
+    if f.menu.tap(g, v, 3, v.w * 0.5, v.h - 246.0) is .Some(n) { c = .Some(n) }
+    c
+}
+fn Finish.draw(f: Finish, mut g: b2d.Game, a: Art, w: World, v: rk.View, time: f32) needs { b2d.Host } {
+    let l = a.look
+    g.color(l.ink.with_alpha(0.5 * rk.min(1.0, f.age * 2.0)))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let x = v.w * 0.5
+    let k = rk.pop(rk.min(1.0, f.age * 2.4))
+    if w.race {
+        let (p, q) = (w.nests[0].points, w.nests[1].points)
+        rays(mut g, x, 190.0, 300.0 * k, time, b2d.hex(if p == q { 0xFFE45C } else if p > q { 0xFF8A5A } else { 0x8FA0FF }).with_alpha(0.3))
+        g.color(white())
+        if p == q { a.sign(mut g, "ant", x - 74.0, 206.0, 0.0, 2.2 * k); a.sign(mut g, "ant_blue", x + 74.0, 206.0, 0.0, 2.2 * k) } else {
+            a.sign(mut g, if p > q { "ant" } else { "ant_blue" }, x, 226.0 - abs(sin(time * 5.0)) * 16.0, sin(time * 3.0) * 0.08, 2.7 * k)
+            a.live(mut g, "crown", x, 160.0 - abs(sin(time * 5.0)) * 16.0, sin(time * 3.0) * 0.08, 1.3 * k, 1.3 * k)
+        }
+        rk.words(mut g, l, if p == q { "Both win!" } else if p > q { "Red wins!" } else { "Blue wins!" }, x, 66.0, 76.0, l.main, .Middle)
+        rk.words(mut g, l, "$p", x - 190.0, 330.0, 68.0, b2d.hex(0xFF9A78), .Middle)
+        rk.words(mut g, l, "$q", x + 190.0, 330.0, 68.0, b2d.hex(0xA9B6FF), .Middle)
+        g.color(white())
+        a.sign(mut g, "ant", x - 300.0, 330.0, 0.0, 1.0)
+        a.sign(mut g, "ant_blue", x + 300.0, 330.0, 0.0, 1.0)
+        f.menu.draw(mut g, l, ["Again", "Another place", "Main menu"], x, v.h - 246.0)
+        return
+    }
+    rays(mut g, x, 176.0, 290.0 * k, time, b2d.hex(0xFFE45C).with_alpha(0.3))
+    rk.words(mut g, l, if w.level.n + 1 == PICNICS { "The cake is ours!" } else { "Picnic ${w.level.n + 1} is ours!" }, x, 58.0, 64.0, l.main, .Middle)
+    let p = a.foods[FINALS[w.level.n % PICNICS].to_u64()]
+    let s = 170.0 / rk.max(p.w, p.h) * k
+    g.color(white())
+    g.push()
+    g.move_by(x, 182.0 + sin(time * 2.0) * 5.0)
+    g.scale(s, s)
+    rk.put_with(mut g, p, 0.0, p.h * 0.26, sin(time * 1.7) * 0.05, 1.0, 1.0)
+    g.pop()
+    for i in 0..3u32 {
+        let on = f.marks & (STAR_FOOD << i) > 0
+        let q = rk.clamp((f.age - 0.55 - i.to_f32() * 0.4) * 3.0, 0.0, 1.0)
+        let sx = x + (i.to_f32() - 1.0) * 190.0
+        let sy: f32 = if i == 1 { 330.0 } else { 318.0 }
+        g.color(white())
+        a.sign(mut g, "star_no", sx, sy, 0.0, 1.1)
+        if on && q > 0.0 { a.sign(mut g, "star", sx, sy, (1.0 - q) * 3.0, 1.1 * rk.pop(q)) }
+        rk.words(mut g, l, ["All food", "Fast", "Golden sugar"][i.to_u64()], sx, sy + 62.0, 30.0, if on && q > 0.0 { white() } else { b2d.hex(0xB8A8C4) }, .Middle)
+    }
+    f.menu.draw(mut g, l, [if w.level.n + 1 == PICNICS { "The big party" } else { "Next picnic" }, "Again", "Map"], x, v.h - 246.0)
+}
+
+// ---------------------------------------------------------------------------------------------- the big party
+
+@derive(Copy)
+struct Dancer { x: f32, y: f32, vx: f32, vy: f32, tx: f32, ty: f32, blue: bool, luck: f32, step: f32 }
+struct Party { ants: Vec<Dancer>, shape: u32, age: f32, all: f32 }
+/// Whether a point is a part of a picture: 0 is no, 1 is a red ant, 2 is a blue ant. x and y go from -1 to 1.
+fn picture(shape: u32, x: f32, y: f32) -> u32 {
+    match shape % 5 {
+        0 => {
+            // A heart.
+            let (u, v) = (x * 1.22, -y * 1.22 + 0.22)
+            let q = u * u + v * v - 1.0
+            let f = q * q * q - u * u * v * v * v
+            if f > 0.0 { 0 } else if f > -0.09 { 2 } else { 1 }
+        }
+        1 => {
+            // A star.
+            let turn = std.f32.atan2(x, -y - 0.06)
+            let part = 6.2832 / 5.0
+            let m = abs(std.f32.fract(turn / part + 0.5 + 5.0) - 0.5) * part
+            let r = hyp(x, y + 0.06)
+            let edge = 0.42 / cos(rk.min(0.628 - m, 0.628)) * (1.0 + (0.628 - m) * 1.05)
+            if r > edge { 0 } else if r > edge - 0.12 { 1 } else if r < 0.2 { 1 } else { 2 }
+        }
+        2 => {
+            // A face that smiles.
+            let r = hyp(x, y)
+            if r > 1.0 { 0 } else if hyp((x - 0.36) * 1.3, y + 0.28) < 0.17 || hyp((x + 0.36) * 1.3, y + 0.28) < 0.17 { 2 } else if abs(hyp(x, y - 0.05) - 0.6) < 0.075 && y > 0.22 { 2 } else { 1 }
+        }
+        3 => {
+            // A cake with candles.
+            let a = abs(x)
+            if y > 0.36 && y < 0.92 && a < 0.92 { return if y < 0.5 + 0.06 * sin(x * 14.0) { 2 } else { 1 } }
+            if y > -0.14 && y <= 0.36 && a < 0.62 { return if y < 0.02 + 0.06 * sin(x * 14.0) { 2 } else { 1 } }
+            if y > -0.62 && y <= -0.18 && (a < 0.06 || abs(a - 0.36) < 0.06) { return 2 }
+            if y > -0.92 && y <= -0.62 && (hyp(x * 1.5, y + 0.76) < 0.14 || hyp((a - 0.36) * 1.5, y + 0.76) < 0.14) { return 1 }
+            0
+        }
+        _ => {
+            // A crown.
+            let a = abs(x)
+            if a > 0.95 || y > 0.72 { return 0 }
+            if y > 0.44 { return if abs(y - 0.58) < 0.06 && std.f32.fract(x * 2.5 + 10.25) < 0.5 { 2 } else { 1 } }
+            let spike = abs(std.f32.fract((x + 0.95) / 1.9 * 3.0) - 0.5) * 2.0
+            if y > -0.62 + spike * 0.85 { 1 } else if hyp(std.f32.fract((x + 0.95) / 1.9 * 3.0) - 0.5, (y + 0.74) * 1.4) < 0.2 { 2 } else { 0 }
+        }
+    }
+}
+fn Party.new() -> Party {
+    let p = Party { ants: Vec.with_capacity<Dancer>(MOST), shape: 0, age: 0.0, all: 0.0 }
+    for i in 0..MOST {
+        let f = i.to_f32()
+        let a = f * 2.39996
+        let r = 620.0 + f * 0.35
+        p.ants.push(Dancer { x: cos(a) * r, y: sin(a) * r * 0.7, vx: 0.0, vy: 0.0, tx: 0.0, ty: 0.0, blue: false, luck: std.f32.fract(f * 0.618), step: 0.0 })
+    }
+    p.form()
+    p
+}
+/// Give each ant its place in the next picture.
+fn Party.form(mut p: Party) {
+    let (wide, high) = (300.0f32, 252.0f32)
+    let s: f32 = 30.0
+    let xs: Vec<(f32, f32, bool)> = []
+    while s > 9.0 {
+        xs.clear()
+        let y = -high
+        let row = 0u32
+        while y <= high {
+            let x = -wide * 1.1 + (if row % 2 == 0 { 0.0 } else { s * 0.5 })
+            while x <= wide * 1.1 {
+                let k = picture(p.shape, x / wide, y / high)
+                if k > 0 { xs.push((x, y, k == 2)) }
+                x += s
+            }
+            y += s * 0.8
+            row += 1
+        }
+        if xs.len() >= p.ants.len() { break }
+        s -= 0.4
+    }
+    // Ants in the order of their angle would cross all: the order of the rows gives a wide, calm flow.
+    let n = p.ants.len()
+    for i in 0..n {
+        let j = if xs.len() > n { i * xs.len() / n } else { i % xs.len() }
+        let (x, y, blue) = xs[j]
+        p.ants[i].tx = x
+        p.ants[i].ty = y
+        p.ants[i].blue = blue
+    }
+    p.age = 0.0
+}
+fn Party.update(mut p: Party, mut e: Effects, mut g: b2d.Game, dt: f32) needs { b2d.Host } {
+    p.age += dt
+    p.all += dt
+    if p.age > 6.6 { p.shape += 1; p.form(); e.say(mut g, 4, 0.6, 1.0, 0.2) }
+    let beat = sin(p.all * 7.4)
+    for i in 0..p.ants.len() {
+        let a = p.ants[i]
+        let late = a.luck * 0.8
+        if p.age > late {
+            let (dx, dy) = (a.tx - a.x, a.ty - a.y)
+            let far = hyp(dx, dy)
+            let v = rk.min(far * 4.0, 520.0)
+            let soft = rk.ease(7.0, dt)
+            // They run in soft curves.
+            let curl = rk.min(0.6, far / 500.0) * (if a.luck > 0.5 { 1.0 } else { -1.0 })
+            a.vx += ((dx - dy * curl) / rk.max(1.0, far) * v - a.vx) * soft
+            a.vy += ((dy + dx * curl) / rk.max(1.0, far) * v - a.vy) * soft
+        }
+        a.x += a.vx * dt
+        a.y += a.vy * dt
+        a.step = std.f32.fract(a.step + hyp(a.vx, a.vy) * dt / 24.0 + dt * 0.4)
+        p.ants[i] = a
+    }
+    let _ = beat
+    if g.chance(dt * 2.4) {
+        let (x, y) = (g.random(-420.0, 420.0), g.random(-60.0, 260.0))
+        burst(mut e.paper, x, y, 30.0, 26)
+        burst(mut e.sparks, x, y - 60.0, 20.0, 16)
+        e.say(mut g, 6, 0.3, 1.2, 0.3)
+    }
+}
+fn Party.draw(p: Party, mut g: b2d.Game, a: Art, s: Scene, w: World, e: Effects, b: Book, v: rk.View, time: f32) needs { b2d.Host } {
+    let l = w.level
+    v.camera(mut g, l.w * 0.5, l.h * 0.5, 1.0, 0.0)
+    g.color(b2d.hex(0xC8C4E8))
+    s.ground.show(mut g, a, l, l.w * 0.5 - v.w * 0.5, l.h * 0.5 - v.h * 0.5, l.w * 0.5 + v.w * 0.5, l.h * 0.5 + v.h * 0.5)
+    v.hud(mut g)
+    let k = rk.min(1.0, v.h / 720.0)
+    g.push()
+    g.move_by(v.w * 0.5, v.h * 0.5 + 34.0)
+    g.scale(k, k)
+    a.light(mut g, 0.0, 0.0, 620.0, b2d.hex(0xFFB45A).with_alpha(0.32))
+    let dark: Vec<b2d.Spot> = []
+    let ants: Vec<b2d.Spot> = []
+    for d in p.ants {
+        let still = rk.clamp(1.0 - hyp(d.vx, d.vy) / 60.0, 0.0, 1.0)
+        // All hop in a wave that runs over the picture.
+        let hop = rk.max(0.0, sin(time * 7.4 - d.x * 0.012 + d.y * 0.006)) * 9.0 * still
+        dark.push(b2d.Spot { x: d.x, y: d.y + 5.0, angle: 0.0, size: 0.68, cell: 120, tint: 0xFFFFFFFF })
+        let far = rk.max(1.0, hyp(d.vx, d.vy))
+        small_ant(mut ants, d.x, d.y - hop, if still > 0.5 { if d.luck > 0.5 { 0.5 } else { -0.5 } } else { d.vx / far }, if still > 0.5 { 0.86 } else { d.vy / far }, d.step, still > 0.5, d.blue, 0.76)
+    }
+    g.color(white())
+    g.many(a.ants, 72.0, 72.0, dark)
+    g.many(a.ants, 72.0, 72.0, ants)
+    e.draw(mut g)
+    g.pop()
+    lamps_row(mut g, a, v, time)
+    rk.words(mut g, a.look, "What a picnic!", v.w * 0.5, 52.0, 68.0, a.look.main, .Middle)
+    g.color(white())
+    a.sign(mut g, "star", v.w * 0.5 - 62.0, v.h - 34.0, 0.0, 0.7)
+    rk.words(mut g, a.look, "${b.stars()}/30", v.w * 0.5 - 28.0, v.h - 35.0, 38.0, white(), .Left)
+    if p.all > 4.0 { button(mut g, a, true, v.w - 50.0, v.h - 46.0 + sin(time * 5.0) * 3.0, 0.85) }
+}
+fn lamps_row(mut g: b2d.Game, a: Art, v: rk.View, time: f32) needs { b2d.Host } {
+    for i in 0..6u32 {
+        let x = (i.to_f32() + 0.5) * v.w / 6.0
+        if abs(x - v.w * 0.5) < 260.0 { continue }
+        let c = b2d.hex([0xFF8FB8u32, 0xFFD45A, 0x86E6D0, 0xFFA45C, 0x9FBEFF, 0xFFD45A][i.to_u64()])
+        a.light(mut g, x, 70.0, 130.0, c.with_alpha(0.5))
+        g.color(c)
+        rk.put_with(mut g, a.plant("lamp"), x, -6.0, sin(time * 0.9 + i.to_f32()) * 0.08, 0.9, 0.9)
+    }
+    g.color(white())
+}

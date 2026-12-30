@@ -5,7 +5,7 @@
 #   tools/device-speed.sh SLUG user@host "SCENE"...    pack the game for the handheld, then run each scene to its end
 #   tools/device-speed.sh SLUG local "SCENE"...        the same scenes on this PC, at the size of the handheld
 #
-# A scene for this test ends alone and saves the file speed.txt, such as "speed 3" of hardpack.
+# A scene for this test ends alone and saves the file speed.txt.
 # On the device it runs from a new folder in /tmp with its own saves, so the installed games and the saves stay as they are.
 # It uses the screen of the device. Close the game there first. When somebody starts a game later, the test stops before its next scene.
 #

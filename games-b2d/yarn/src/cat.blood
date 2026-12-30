@@ -1,0 +1,344 @@
+/// The kitten: how it runs, jumps, walks on the thread and swings.
+namespace game
+
+/// What it stands on.
+@derive(Copy, Eq)
+enum On { Air, Land, Span, Pin }
+@derive(Copy, Eq)
+enum Life { Play, Down, Carried, Won }
+
+@derive(Copy)
+struct Cat {
+    /// The point between its paws.
+    x: f32 = 0.0
+    y: f32 = 0.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    face: f32 = 1.0
+    on: On = .Air
+    at: i32 = -1
+    life: Life = .Play
+    t: f32 = 0.0
+    /// Seconds: a jump after an edge, a press before the landing, and a full jump without the button.
+    late: f32 = 0.0
+    early: f32 = 0.0
+    held: bool = false
+    fly: f32 = 0.0
+    hang: bool = false
+    hurt: f32 = 0.0
+    safe: f32 = 0.0
+    /// The last quiet place on a land that does not move.
+    sx: f32 = 0.0
+    sy: f32 = 0.0
+    /// What the picture shows.
+    step: f32 = 0.0
+    lean: f32 = 0.0
+    squash: f32 = 1.0
+    jump_v: f32 = 0.0
+    toss: f32 = 0.0
+    pull: f32 = 0.0
+    glad: f32 = 0.0
+    idle: f32 = 0.0
+    air: f32 = 0.0
+    turn: f32 = 0.0
+    blink: f32 = 2.0
+    look_x: f32 = 0.0
+    look_y: f32 = 0.0
+}
+fn Cat.grounded(c: Cat) -> bool { c.on != .Air }
+
+/// A place to stand.
+@derive(Copy)
+struct Floor { y: f32, on: On, at: i32 }
+
+/// The highest place to stand at `x` between two heights.
+fn World.floor(w: World, x: f32, from: f32, to: f32) -> Option<Floor> {
+    let best: Option<Floor> = .None
+    let high: f32 = 1.0e9
+    for i in 0..w.lands.len() {
+        let l = w.lands[i]
+        if x < l.x0() - 9.0 || x > l.x1() + 9.0 { continue }
+        let y = l.top(x)
+        if y >= from && y <= to && y < high { high = y; best = .Some(Floor { y, on: .Land, at: i.to_i32() }) }
+    }
+    for i in 0..w.y.spans.len() {
+        if w.y.spans[i].tight < 0.45 { continue }
+        let (a, b) = (w.y.nodes[i], w.y.nodes[i + 1])
+        if x < rk.min(a.x, b.x) - 3.0 || x > rk.max(a.x, b.x) + 3.0 { continue }
+        let y = w.span_y(i, x)
+        if y >= from && y <= to && y < high - 0.5 { high = y; best = .Some(Floor { y, on: .Span, at: i.to_i32() }) }
+    }
+    for i in 0..w.pins.len() {
+        let p = w.pins[i]
+        if (p.kind != .Pin && p.kind != .Star) || abs(x - p.x) > 27.0 { continue }
+        if p.y >= from && p.y <= to && p.y < high - 0.5 { high = p.y; best = .Some(Floor { y: p.y, on: .Pin, at: i.to_i32() }) }
+    }
+    best
+}
+/// The first land below a point.
+fn World.below(w: World, x: f32, y: f32) -> Option<Floor> {
+    let best: Option<Floor> = .None
+    let high: f32 = 1.0e9
+    for i in 0..w.lands.len() {
+        let l = w.lands[i]
+        if !l.has(x) { continue }
+        let t = l.top(x)
+        if t >= y && t < high { high = t; best = .Some(Floor { y: t, on: .Land, at: i.to_i32() }) }
+    }
+    best
+}
+/// The loom under the kitten, or -1.
+fn World.loom(w: World) -> i32 {
+    if w.c.on != .Land || w.c.at < 0 { return -1 }
+    if w.lands[w.c.at.to_u64()].how == .Loom && w.lands[w.c.at.to_u64()].k < 1.0 { w.c.at } else { -1 }
+}
+/// Where the ball lies when the kitten has it, and where the paws hold the thread.
+fn World.ball_home(w: World) -> (f32, f32) {
+    let c = w.c
+    if c.hang { return (c.x, c.y - 74.0) }
+    if c.on == .Air { return (c.x + c.face * 25.0, c.y - 27.0) }
+    let x = c.x + c.face * 41.0
+    let y = c.y
+    if c.on == .Land && c.at >= 0 {
+        let l = w.lands[c.at.to_u64()]
+        if l.has(x) { y = l.top(x) } else { x = c.x + c.face * 30.0 }
+    } else { x = c.x + c.face * 32.0 }
+    (x, y - 23.0 * w.y.size.x)
+}
+fn World.paw(w: World) -> (f32, f32) {
+    let c = w.c
+    if c.hang { return (c.x, c.y - 60.0) }
+    (c.x + c.face * 22.0, c.y - 34.0)
+}
+
+/// Keep it out of walls. Returns the new `x`, and whether there was a wall.
+fn World.walls(w: World, x: f32, y: f32, old: f32) -> (f32, bool) {
+    let out = x
+    let hit = false
+    for l in w.lands {
+        if l.soft { continue }
+        let (a, b) = (l.x0(), l.x1())
+        if out + HALF <= a || out - HALF >= b { continue }
+        let near = rk.clamp(out, a, b)
+        if y <= l.top(near) + 22.0 || y - TALL >= l.under() { continue }
+        if old <= a + 6.0 { out = a - HALF; hit = true } else if old >= b - 6.0 { out = b + HALF; hit = true }
+    }
+    if out < w.l.x0 + 34.0 { out = w.l.x0 + 34.0; hit = true }
+    if out > w.l.x1 - 34.0 { out = w.l.x1 - 34.0; hit = true }
+    (out, hit)
+}
+
+/// One small step.
+fn World.move_cat(mut w: World, k: rk.Hand, dt: f32) {
+    let c = w.c
+    c.t += dt
+    c.hurt = rk.max(0.0, c.hurt - dt)
+    c.safe = rk.max(0.0, c.safe - dt)
+    c.toss = rk.max(0.0, c.toss - dt)
+    c.pull = rk.max(0.0, c.pull - dt)
+    c.glad = rk.max(0.0, c.glad - dt)
+    let free = c.hurt <= 0.0 && c.life == .Play
+    let way: f32 = if !free { 0.0 } else if k.x > 0.35 { 1.0 } else if k.x < -0.35 { -1.0 } else { 0.0 }
+    c.early = if k.a_hit { 0.13 } else { rk.max(0.0, c.early - dt) }
+    if c.hang {
+        w.c = c
+        w.swing(k, way, dt)
+        return
+    }
+    // The floor takes it along.
+    if c.on == .Land && c.at >= 0 && w.lands[c.at.to_u64()].dyn() {
+        let l = w.lands[c.at.to_u64()]
+        c.x += l.dx
+        c.y += l.dy
+        c.sx += 0.0
+    }
+    let ground = c.on != .Air
+    let most: f32 = if c.pull > 0.0 { 90.0 } else if c.on == .Span { RUN * 0.86 } else { RUN }
+    if way != 0.0 && c.pull <= 0.0 { c.face = way }
+    let quick: f32 = if !ground { 2100.0 } else if way == 0.0 { 3000.0 } else if way * c.vx < 0.0 { 4300.0 } else { 2300.0 }
+    if free { c.vx = near_to(c.vx, way * most, quick * dt) } else { c.vx = near_to(c.vx, 0.0, 420.0 * dt) }
+
+    // The jump: early and late presses count too.
+    c.late = if ground { 0.10 } else { rk.max(0.0, c.late - dt) }
+    if free && c.early > 0.0 && c.late > 0.0 {
+        let k: f32 = if c.on == .Span { 1.08 } else { 1.0 }
+        if c.on == .Span && c.at >= 0 { w.y.spans[c.at.to_u64()].dip.v += 520.0 }
+        c.vy = -JUMP * k
+        c.on = .Air
+        c.at = -1
+        c.early = 0.0
+        c.late = 0.0
+        c.held = true
+        c.jump_v += 4.6
+        ground = false
+        w.say(.Jump, c.x, c.y, 1.0)
+        w.dust(c.x, c.y, 3)
+    }
+    c.fly = rk.max(0.0, c.fly - dt)
+    if !k.a && c.fly <= 0.0 { c.held = false }
+    if !ground {
+        let pull = if c.vy < 0.0 { if c.held || c.fly > 0.0 { RISE } else { SHORT } } else { FALL }
+        // The top of a jump is a little slower, which gives time to look.
+        if abs(c.vy) < 70.0 { pull *= 0.62 }
+        c.vy = rk.min(1050.0, c.vy + pull * dt)
+    } else { c.vy = 0.0 }
+
+    // To the side.
+    let old = c.x
+    let (nx, wall) = w.walls(c.x + c.vx * dt, c.y, c.x)
+    c.x = nx
+    if wall { c.vx = 0.0 }
+
+    // Up and down.
+    let was = c.y
+    let ny = c.y + c.vy * dt
+    if c.vy >= 0.0 {
+        let from = was - (if ground { 24.0 } else { 7.0 })
+        let to = ny + (if ground { 26.0 } else { 0.0 })
+        if w.floor(c.x, from, to) is .Some(f) {
+            if !ground {
+                let hard = c.vy
+                c.jump_v -= rk.min(7.0, hard * 0.0082)
+                w.say(.Land, c.x, f.y, rk.min(1.0, hard / 900.0))
+                if hard > 300.0 { w.dust(c.x, f.y, 4) }
+                if f.on == .Span { w.y.spans[f.at.to_u64()].dip.v += rk.min(900.0, hard * 0.9); w.say(.Twang, c.x, f.y, rk.min(1.0, hard / 800.0)) }
+                if f.on == .Land && w.lands[f.at.to_u64()].dyn() { w.lands[f.at.to_u64()].sink.v += rk.min(260.0, hard * 0.28) }
+                if f.on == .Pin { let p = w.pins[f.at.to_u64()]; p.hit.v += 4.0; w.pins[f.at.to_u64()] = p }
+            }
+            c.y = f.y
+            c.vy = 0.0
+            c.on = f.on
+            c.at = f.at
+        } else {
+            c.y = ny
+            if ground { c.vy = 30.0 }
+            c.on = .Air
+            c.at = -1
+        }
+    } else {
+        c.on = .Air
+        c.at = -1
+        c.y = ny
+        for l in w.lands {
+            if l.soft || c.x < l.x0() + 3.0 || c.x > l.x1() - 3.0 { continue }
+            let u = l.under()
+            if was - TALL >= u - 5.0 && ny - TALL < u && ny > l.top(c.x) { c.y = u + TALL; c.vy = 30.0; w.say(.Bump, c.x, u, 0.5) }
+        }
+    }
+    let _ = old
+    w.c = c
+    // A quiet place to come back to.
+    if c.on == .Land && c.life == .Play && c.at >= 0 {
+        let l = w.lands[c.at.to_u64()]
+        if !l.dyn() && c.x > l.x0() + 34.0 && c.x < l.x1() - 34.0 && w.calm(c.x, c.y) { w.c.sx = c.x; w.c.sy = c.y; w.safe_at = w.safe_at + 1 }
+    }
+}
+
+/// On a ring or a pin, at the end of the thread.
+fn World.swing(mut w: World, k: rk.Hand, way: f32, dt: f32) {
+    let c = w.c
+    let p = w.pins[w.y.to.to_u64()]
+    w.y.hang_t += dt
+    w.y.len = near_to(w.y.len, w.y.want_len, 780.0 * dt)
+    // The place where the paws hold the thread is 46 over the point between the feet.
+    let (px, py) = (c.x, c.y - 46.0)
+    let (dx, dy) = (px - p.x, py - p.y)
+    let d = rk.max(1.0, hyp(dx, dy))
+    let angle = std.f32.atan2(dx, rk.max(1.0, dy))
+    if way != 0.0 { c.face = way }
+    // Anyone can swing: to hold a direction is enough.
+    let v = hyp(c.vx, c.vy)
+    if way != 0.0 {
+        let with = way * c.vx > -20.0
+        if with && abs(angle) < 1.12 { c.vx += way * 760.0 * dt } else if !with && way * angle < 0.0 { c.vx += way * 260.0 * dt }
+    } else { let q = std.f32.exp(-0.9 * dt); c.vx *= q; c.vy *= q }
+    c.vy += 2150.0 * dt
+    let most = std.f32.sqrt(2.0 * 2150.0 * rk.max(60.0, w.y.len) * 0.72)
+    if v > most { let q = std.f32.exp(-2.4 * dt); c.vx *= q; c.vy *= q }
+    let old = c.x
+    c.x += c.vx * dt
+    c.y += c.vy * dt
+    let (qx, qy) = (c.x - p.x, c.y - 46.0 - p.y)
+    let e = rk.max(1.0, hyp(qx, qy))
+    if e > w.y.len {
+        let (ux, uy) = (qx / e, qy / e)
+        c.x = p.x + ux * w.y.len
+        c.y = p.y + uy * w.y.len + 46.0
+        let out = c.vx * ux + c.vy * uy
+        if out > 0.0 { c.vx -= ux * out; c.vy -= uy * out }
+    }
+    let _ = d
+    let (nx, wall) = w.walls(c.x, c.y, old)
+    if wall { c.x = nx; c.vx *= -0.35 }
+    if c.early > 0.0 && w.y.hang_t > 0.12 {
+        // Let go with a jump.
+        let s = if abs(c.vx) > 90.0 { sign(c.vx) } else if way != 0.0 { way } else { c.face }
+        if way != 0.0 && abs(c.vx) < 260.0 { s = way }
+        c.vx = s * rk.clamp(abs(c.vx) * 1.05, 380.0, 640.0)
+        c.vy = rk.clamp(c.vy - 420.0, -930.0, -690.0)
+        c.early = 0.0
+        c.held = true
+        c.fly = 0.4
+        c.hang = false
+        c.on = .Air
+        c.jump_v += 4.0
+        c.face = s
+        w.c = c
+        w.wind()
+        w.say(.Jump, c.x, c.y, 1.0)
+        w.say(.Whoosh, c.x, c.y, 1.0)
+        return
+    }
+    // His feet touch the ground.
+    if c.vy >= -30.0 && w.y.hang_t > 0.4 {
+        if w.floor(c.x, c.y - 26.0, c.y + 3.0) is .Some(f) {
+            if f.on != .Span {
+                c.hang = false
+                c.y = f.y
+                c.vy = 0.0
+                c.on = f.on
+                c.at = f.at
+                w.c = c
+                w.wind()
+                w.say(.Land, c.x, c.y, 0.4)
+                return
+            }
+        }
+    }
+    if w.y.hang_t > 0.3 && v > 330.0 && abs(angle) < 0.2 { w.say_often(.Whoosh, c.x, c.y, 0.5) }
+    w.c = c
+}
+
+/// Springs and turns that only the picture shows.
+fn World.sway_cat(mut w: World, dt: f32) {
+    let c = w.c
+    let speed = abs(c.vx)
+    let ground = c.on != .Air
+    let was = c.step
+    if ground { c.step += c.vx * c.face * dt * 0.034 }
+    if ground && speed > 60.0 && floor(was / 3.1416) != floor(c.step / 3.1416) { w.say(if c.on == .Span { .Tick } else { .Step }, c.x, c.y, speed / RUN) }
+    c.air = if ground { 0.0 } else { c.air + dt }
+    c.idle = if speed < 8.0 && ground && c.pull <= 0.0 && c.toss <= 0.0 { c.idle + dt } else { 0.0 }
+    c.jump_v += ((1.0 - c.squash) * 430.0 - c.jump_v * 20.0) * dt
+    c.squash = rk.clamp(c.squash + c.jump_v * dt, 0.62, 1.34)
+    let lean: f32 = 0.0
+    if c.hang && w.y.to >= 0 {
+        let p = w.pins[w.y.to.to_u64()]
+        lean = -std.f32.atan2(c.x - p.x, rk.max(40.0, c.y - 46.0 - p.y)) * c.face
+    } else if ground { lean = rk.clamp(c.vx * c.face * 0.00036, -0.1, 0.13) } else { lean = rk.clamp(c.vy * 0.00042, -0.34, 0.42) }
+    if c.pull > 0.0 { lean = -0.24 }
+    if ground && c.at >= 0 && c.on == .Land && c.pull <= 0.0 {
+        let l = w.lands[c.at.to_u64()]
+        lean += std.f32.atan2(l.top(c.x + 14.0) - l.top(c.x - 14.0), 28.0) * c.face * 0.7
+    }
+    c.lean += (lean - c.lean) * rk.ease(if c.hang { 20.0 } else { 13.0 }, dt)
+    c.turn += (c.face - c.turn) * rk.ease(20.0, dt)
+    c.blink -= dt
+    if c.blink < -0.14 { c.blink = 1.3 + 2.8 * luck(floor(c.t * 7.0)) }
+    // It looks at the pin that glows, or at the ball.
+    let (lx, ly) = if w.y.aim >= 0 { let p = w.pins[w.y.aim.to_u64()]; (p.x, p.y) } else if w.y.ball != .Home { (w.y.x, w.y.y) } else { (c.x + c.face * 200.0, c.y - 40.0) }
+    let d = rk.max(1.0, hyp(lx - c.x, ly - c.y + 60.0))
+    c.look_x += ((lx - c.x) / d - c.look_x) * rk.ease(9.0, dt)
+    c.look_y += ((ly - c.y + 60.0) / d - c.look_y) * rk.ease(9.0, dt)
+    w.c = c
+}

@@ -1,0 +1,122 @@
+/// Moo-FO: a small ship over the farms at night, and cows that like to fly.
+///
+/// Scenes for tests, with SCENE=NAME:
+///   n-0 to n-12  the computer plays this night          h-0 to h-12 the same without a player, as a child sees it first
+///   t-0 to t-12  two computers play this night together d-0 to d-3 two computers play against each other on this farm
+///   map ships ship album duo places join end           that screen, with stars for the pictures
+///   card result pause                                  the result of a night, of a race, and the pause
+///   farmer                                             the ship waits near the farmer, who throws his slipper
+///   zoo         all beings and things in rows          measure    plays all nights and writes a table to RK_OUT
+///   flow        presses the buttons through all screens and all nights, and writes the way to RK_OUT.
+///               With RK_SAVE=1 it also keeps the save file. Set XDG_DATA_HOME to a folder for tests then.
+///   long        five minutes of play in each of two places, with numbers in RK_OUT
+namespace game
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Moo-FO", background: b2d.hex(0x120E3A) })?
+        defer g.close()
+        let w = b2d.World.open(0.0, PULL)
+        defer w.close()
+        let scene = rk.scene()
+        if scene == "measure" { measure(mut w)?; return }
+        if scene == "long" { long_run(mut w)?; return }
+        let l = rk.Look { font: g.load_font("font.ttf", 40.0)?, box: b2d.hex(0x3B3480) }
+        let art = Art.load(mut g)?
+        let names = rk.Sheet.load(mut g)?
+        let logo = Logo.load(names)?
+        let hands = rk.Hands.new()
+        let save = Saved.load(g)
+        let first = night(1)
+        let s = Scenery.new(mut g, art, first)?
+        let f = Farm.new(mut w, first, 1, false, 1)
+        let a = App {
+            on: .Title, next: .Title, q: View2 { a: art, l, looks: save.looks }, logo, band: Band.load(mut g)?, save, f, s, c: Cam {}, bots: [Bot.new(1.0, 1), Bot.new(1.0, 2)]
+            wipe: rk.Wipe.new(), pause: rk.Pause.new(), join: rk.Join.new(), menu: rk.Menu.new(), mode: ALONE, night: 0, farm: 0, ship: 0, age: 0.0, card: -1.0, fresh: 99, idle: 0.0, boosted: false, seed: 0
+            auto: false, skill: 1.0
+        }
+        g.music_volume(MUSIC)
+        a.test(scene)
+        if a.on == .Title || a.on == .Play || a.on == .End { a.next = a.on; if a.on == .Title { a.demo(mut g, mut w)?; a.band.tune("title") } else { a.enter(mut g, mut w)? } } else { a.demo(mut g, mut w)?; a.band.tune("title") }
+        // Without a window nothing holds the speed. A full queue of the graphics would then count as work.
+        if rk.env("RK_OUT") != "" && scene != "flow" { g.frame_rate(60.0) }
+        let age: f32 = 0.0
+        let (sum, most, n, slow): (f32, f32, u32, u32) = (0.0, 0.0, 0, 0)
+        let when = ""
+        let flow = Flow {}
+        if scene == "flow" { a.save = Saved.fresh(); a.save.quiet = rk.env("RK_SAVE") == ""; a.on = .Title; a.auto = true; g.frame_rate(0.0) }
+        while g.next() {
+            let dt = if scene == "flow" { 1.0 / 60.0 } else { rk.min(g.dt(), 0.034) }
+            age += dt
+            hands.read(g)
+            if scene == "flow" {
+                flow.press(a, mut hands, dt)
+                if flow.done || flow.all > 1500.0 { b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(flow.log))?; return }
+            }
+            if scene == "zoo" { zoo(mut g, a.q, age); continue }
+            if scene == "pause" && age > 2.0 { a.pause.on = true }
+            if scene == "farmer" && age < 0.2 { a.f.time = 11.0; a.f.ships[0].x = a.f.plan.house - 330.0; a.f.ships[0].y = -380.0 }
+            if (scene == "card" || scene == "result") && a.f.time > 1.0 && a.f.done < 0.0 { a.cheat() }
+            a.step(mut g, mut w, mut hands, dt)?
+            a.band.music(mut g)
+            a.draw(mut g, hands)
+            n += 1
+            if n > 60 { let q = g.stats().work; sum += q; most = rk.max(most, q); if q > 4.0 { slow += 1; if slow < 40 { when = "${when} ${(age * 10.0).to_u32()}:${q.to_u32()}" } } }
+            if n % 300 == 0 && scene != "flow" && rk.env("RK_OUT") != "" { b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str("${scene}: ${n} pictures, work ${sum / (n - 60).to_f32()} ms, most ${most} ms, ${g.stats().quads} images, ${g.stats().draws} orders, ${slow} over 4 ms, at tenths of a second${when}\n"))? }
+        }
+    }
+}
+
+fn App.test(mut a: App, scene: str) {
+    if scene == "" { return }
+    let words = scene.split("-")
+    let kind = words[0].clone()
+    let n = if words.len() > 1 { number(words[1]) } else { 0 }
+    for i in 0..13u64 { a.save.stars[i] = if i < 8 { [3u32, 2, 3, 1, 3, 2, 3, 1][i] } else { 0 } }
+    a.save.met = 0x0F7FFF
+    a.night = 7
+    if scene == "map" { a.on = .Nights; return }
+    if scene == "ships" { a.on = .Ships; a.ship = 5; return }
+    if scene == "ship" { a.on = .Ships; a.ship = 2; a.save.looks = [2, 4]; return }
+    if scene == "album" { a.on = .Album; return }
+    if scene == "duo" { a.on = .Duo; return }
+    if scene == "places" { a.on = .Places; return }
+    if scene == "join" { a.on = .Ready; return }
+    if scene == "end" { a.on = .End; return }
+    if scene == "title" || scene == "zoo" { return }
+    a.on = .Play
+    a.auto = true
+    if scene == "farmer" { a.night = 2; a.auto = false; return }
+    if scene == "card" { a.night = 8; return }
+    if scene == "pause" { a.night = 9; return }
+    if scene == "result" { a.mode = AGAINST; return }
+    a.night = n
+    a.farm = n
+    a.mode = if kind == "t" { TOGETHER } else if kind == "d" { AGAINST } else { ALONE }
+    if kind == "h" { a.auto = false }
+}
+/// Jump to the end of a night, for the picture of the result.
+fn App.cheat(mut a: App) {
+    if a.f.against { a.f.score = [2350, 1900]; a.f.time = 200.0; return }
+    for i in 0..a.f.wants.len() { let q = a.f.wants[i]; q.got = q.need; a.f.wants[i] = q }
+    a.f.score[0] = 2450
+    a.f.wished = true
+}
+
+fn zoo(mut g: b2d.Game, q: View2, age: f32) needs { b2d.Host } {
+    let v = rk.View.of(g)
+    v.hud(mut g)
+    g.color(b2d.hex(0x4A4A9A))
+    g.rect(0.0, 0.0, v.w, v.h)
+    for i in 0..KINDS {
+        let m = Look2 { kind: i, x: 90.0 + (i % 7).to_f32() * 178.0, y: 150.0 + (i / 7).to_f32() * 200.0, age, step: age * 6.0, k: 1.4 }
+        if i % 3 == 1 { m.wow = 0.5; m.air = true; m.walk = 1.0 }
+        if i % 3 == 2 { m.joy = 1.0 }
+        m.wear = if i < 7 { (i % 5).to_u32() } else { 0 }
+        if i == FARMER { m.torch = -0.9; m.wow = 0.0; m.air = false }
+        if i == TOILET { m.walk = 0.8 }
+        if i == TRACTOR || i >= TAXI || i == ICECART { m.k = 1.0 }
+        q.a.any(mut g, m)
+    }
+    for i in 0..8u64 { q.a.ship(mut g, Ship { x: 90.0 + i.to_f32() * 160.0, y: 670.0, joy: if i == 3 { 1.0 } else { 0.0 }, wow: if i == 5 { 1.0 } else { 0.0 } }, i, i % 2, age, 0.9) }
+}

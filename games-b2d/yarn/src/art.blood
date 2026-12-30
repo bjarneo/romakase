@@ -1,0 +1,135 @@
+/// All pictures, ready before the game starts.
+namespace game
+
+const HATS: [str; 8] = ["bobble", "flower", "beret", "straw", "bee", "bunny", "wizard", "crown"]
+const SCARVES: [str; 8] = ["red", "sky", "sun", "mint", "plum", "berry", "snow", "rainbow"]
+
+/// The pictures of the kitten and the robin.
+struct CatArt {
+    head: rk.Part
+    ear: rk.Part
+    ear_far: rk.Part
+    body: rk.Part
+    leg: rk.Part
+    leg_far: rk.Part
+    eye: rk.Part
+    eye_shut: rk.Part
+    eye_glad: rk.Part
+    eye_wide: rk.Part
+    mouth: rk.Part
+    mouth_open: rk.Part
+    mouth_oh: rk.Part
+    whisk: rk.Part
+    tail: rk.Part
+    ball: rk.Part
+    ball_end: rk.Part
+    thread: rk.Part
+    cord: rk.Part
+    hats: Vec<rk.Part>
+    wraps: Vec<rk.Part>
+    scarves: Vec<rk.Part>
+    bird_body: rk.Part
+    bird_wing: rk.Part
+    bird_tail: rk.Part
+    bird_beak: rk.Part
+    bird_foot: rk.Part
+}
+fn CatArt.of(s: rk.Sheet) -> CatArt fails { b2d.Error } {
+    let a = CatArt {
+        head: s.part("head")?, ear: s.part("ear")?, ear_far: s.part("ear_far")?, body: s.part("body")?, leg: s.part("leg")?, leg_far: s.part("leg_far")?
+        eye: s.part("eye")?, eye_shut: s.part("eye_shut")?, eye_glad: s.part("eye_glad")?, eye_wide: s.part("eye_wide")?
+        mouth: s.part("mouth")?, mouth_open: s.part("mouth_open")?, mouth_oh: s.part("mouth_oh")?, whisk: s.part("whisk")?, tail: s.part("tail")?
+        ball: s.part("ball")?, ball_end: s.part("ball_end")?, thread: s.part("thread")?, cord: s.part("cord")?, hats: [], wraps: [], scarves: []
+        bird_body: s.part("bird_body")?, bird_wing: s.part("bird_wing")?, bird_tail: s.part("bird_tail")?, bird_beak: s.part("bird_beak")?, bird_foot: s.part("bird_foot")?
+    }
+    for n in HATS { a.hats.push(s.part("hat_${n}")?) }
+    for n in SCARVES { a.wraps.push(s.part("wrap_${n}")?); a.scarves.push(s.part("scarf_${n}")?) }
+    a
+}
+
+struct Art {
+    cat: CatArt
+    things: rk.Sheet
+    deco: rk.Sheet
+    looks: rk.Sheet
+    /// The names of the levels.
+    names: Vec<str>
+    /// Two cloths for each world, the thin cloths, the edges, and the stitches of the sky.
+    cloths: Vec<b2d.Image>
+    shelf: b2d.Image
+    trims: b2d.Image
+    stitch: b2d.Image
+    /// Two backgrounds for each world, from far to near, and two waves.
+    backs: Vec<b2d.Image>
+    waves: Vec<b2d.Image>
+    white: b2d.Image
+    glow: b2d.Image
+    font: b2d.Font
+}
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let c = rk.Sheet.open(mut g, "cat")?
+    let a = Art {
+        cat: CatArt.of(c)?, things: rk.Sheet.open(mut g, "things")?, deco: rk.Sheet.open(mut g, "deco")?, looks: rk.Sheet.open(mut g, "ui")?, names: []
+        cloths: [], shelf: g.load_image("shelf.png")?, trims: g.load_image("trims.png")?, stitch: g.load_image("sky.png")?, backs: [], waves: []
+        white: rk.white(mut g), glow: rk.glow(mut g), font: g.load_font("font.ttf", 40.0)?
+    }
+    for n in 1..5u32 { for k in ["a", "b"] { a.cloths.push(g.load_image("cloth_${n}${k}.png")?); a.backs.push(g.load_image("back_${n}${k}.png")?) } }
+    for k in ["c", "d"] { a.waves.push(g.load_image("back_3${k}.png")?) }
+    for n in 0..LEVELS { let l = Level.read(n)?; a.names.push(l.name.clone()) }
+    a
+}
+/// A part that the game knows by its name.
+fn Art.thing(a: Art, name: str) -> rk.Part { a.things.part(name) catch { _ => a.cat.ball } }
+fn Art.ui(a: Art, name: str) -> rk.Part { a.looks.part(name) catch { _ => a.cat.ball } }
+fn Art.plant(a: Art, name: str) -> rk.Part { a.deco.part(name) catch { _ => a.cat.ball } }
+
+/// A long picture that follows a row of points, such as a tail or a scarf. `from` and `to` are the parts of the picture, 0 to 1.
+fn bend(mut g: b2d.Game, p: rk.Part, pts: [(f32, f32)], size: f32, from: f32, to: f32, color: b2d.Color) needs { b2d.Host } {
+    let n = pts.len()
+    if n < 2 { return }
+    let half = p.h * 0.5 * size
+    let (w, h) = (p.image.w, p.image.h)
+    let (lx, ly): (f32, f32) = (0.0, 0.0)
+    for i in 0..n {
+        let (a, b) = (if i > 0 { pts[i - 1] } else { pts[0] }, if i + 1 < n { pts[i + 1] } else { pts[n - 1] })
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1)
+        let d = rk.max(0.001, hyp(dx, dy))
+        let (nx, ny) = (-dy / d * half, dx / d * half)
+        if i > 0 {
+            let q = pts[i - 1]
+            let r = pts[i]
+            let u0 = w * rk.mix(from, to, (i - 1).to_f32() / (n - 1).to_f32())
+            let u1 = w * rk.mix(from, to, i.to_f32() / (n - 1).to_f32())
+            g.quad(p.image, b2d.Corner { x: q.0 - lx, y: q.1 - ly, u: u0, v: 0.0, color }, b2d.Corner { x: r.0 - nx, y: r.1 - ny, u: u1, v: 0.0, color }, b2d.Corner { x: r.0 + nx, y: r.1 + ny, u: u1, v: h, color }, b2d.Corner { x: q.0 + lx, y: q.1 + ly, u: u0, v: h, color })
+        }
+        lx = nx
+        ly = ny
+    }
+}
+
+/// A rope along points. Its picture repeats, so that its strands keep their size: one turn is 8 units.
+fn rope(mut g: b2d.Game, p: rk.Part, pts: [(f32, f32)], wide: f32, color: b2d.Color) needs { b2d.Host } {
+    let n = pts.len()
+    if n < 2 { return }
+    let img = p.image
+    let turn = 8.0 / p.k
+    let half = p.h * 0.5 * wide
+    let (lx, ly): (f32, f32) = (0.0, 0.0)
+    for i in 0..n {
+        let (q, r) = (if i > 0 { pts[i - 1] } else { pts[0] }, if i + 1 < n { pts[i + 1] } else { pts[n - 1] })
+        let (dx, dy) = (r.0 - q.0, r.1 - q.1)
+        let d = rk.max(0.001, hyp(dx, dy))
+        let (nx, ny) = (-dy / d * half, dx / d * half)
+        if i > 0 {
+            let (s, e) = (pts[i - 1], pts[i])
+            // A whole number of turns on each piece, so the pieces fit together.
+            let turns = rk.clamp(floor(hyp(e.0 - s.0, e.1 - s.1) / (8.0 * wide) + 0.5), 1.0, 8.0)
+            let u0 = img.w * 0.5 - 4.0 * turn
+            let u1 = u0 + turn * turns
+            g.quad(img, b2d.Corner { x: s.0 - lx, y: s.1 - ly, u: u0, v: 0.0, color }, b2d.Corner { x: e.0 - nx, y: e.1 - ny, u: u1, v: 0.0, color }, b2d.Corner { x: e.0 + nx, y: e.1 + ny, u: u1, v: img.h, color }, b2d.Corner { x: s.0 + lx, y: s.1 + ly, u: u0, v: img.h, color })
+        }
+        lx = nx
+        ly = ny
+    }
+}
+fn places(p: Vec<Pt>) -> Vec<(f32, f32)> { let out: Vec<(f32, f32)> = Vec.with_capacity(p.len()); for q in p { out.push((q.x, q.y)) }; out }

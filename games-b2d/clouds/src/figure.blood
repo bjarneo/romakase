@@ -1,0 +1,187 @@
+/// The clouds and the winds. Clouds are circles that breathe, so that they can lean, join and grow.
+namespace game
+
+/// The round parts of a cloud of one, two and three: x, y and size.
+const ONE: [(f32, f32, f32); 7] = [(-60.0, 12.0, 34.0), (60.0, 12.0, 34.0), (-32.0, -14.0, 42.0), (34.0, -12.0, 40.0), (2.0, -30.0, 46.0), (-24.0, 20.0, 40.0), (26.0, 20.0, 40.0)]
+const TWO: [(f32, f32, f32); 9] = [(-92.0, 14.0, 40.0), (92.0, 14.0, 40.0), (-58.0, -20.0, 50.0), (60.0, -18.0, 48.0), (-14.0, -46.0, 56.0), (30.0, -40.0, 48.0), (-50.0, 26.0, 46.0), (52.0, 26.0, 46.0), (0.0, 26.0, 52.0)]
+const THREE: [(f32, f32, f32); 11] = [(-120.0, 16.0, 46.0), (120.0, 16.0, 46.0), (-86.0, -24.0, 56.0), (88.0, -22.0, 54.0), (-38.0, -58.0, 62.0), (30.0, -66.0, 62.0), (66.0, -44.0, 50.0), (-74.0, 32.0, 52.0), (76.0, 32.0, 52.0), (-24.0, 36.0, 56.0), (28.0, 36.0, 56.0)]
+
+fn puff(units: u32, i: u64) -> (f32, f32, f32) {
+    match units { 1 => if i < 7 { ONE[i] } else { (0.0, 0.0, 0.0) }, 2 => if i < 9 { TWO[i] } else { (0.0, 0.0, 0.0) }, _ => THREE[i] }
+}
+fn puffs(units: u32) -> u64 { match units { 1 => 7, 2 => 9, _ => 11 } }
+
+/// The body of a cloud at the origin. `full` makes it dark and round, and `cold` makes it blue.
+fn cloud_body(mut g: b2d.Game, units: u32, full: f32, cold: f32, t: f32, id: f32) needs { b2d.Host } {
+    let n = puffs(units)
+    let light = b2d.hex(0xFFFFFF).mix(b2d.hex(0x9DB2DA), full * 0.72).mix(b2d.hex(0xDDF6FF), cold * 0.85)
+    let mid = b2d.hex(0xD5E2F7).mix(b2d.hex(0x7288BC), full * 0.80).mix(b2d.hex(0x9AD4F5), cold * 0.85)
+    let low = b2d.hex(0xB4C6EA).mix(b2d.hex(0x51659C), full * 0.85).mix(b2d.hex(0x6FB4E6), cold * 0.85)
+    let at: [(f32, f32, f32); 11] = [(0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)]
+    for i in 0..n {
+        let (x, y, r) = puff(units, i)
+        let q = i.to_f32() * 1.7 + id * 2.1
+        at[i] = (x + sin(t * 0.9 + q) * 2.4, y + cos(t * 1.1 + q) * 2.0, r * (1.0 + 0.035 * sin(t * 1.4 + q * 1.3)))
+    }
+    let k = units.to_f32() * 12.0
+    g.color(b2d.hex(0x2B2350))
+    for i in 0..n { let (x, y, r) = at[i]; g.circle(x, y, r + 5.5) }
+    g.color(low)
+    for i in 0..n { let (x, y, r) = at[i]; g.circle(x, y, r) }
+    g.color(mid)
+    for i in 0..n { let (x, y, r) = at[i]; g.circle(x - r * 0.05, y - r * 0.10, r * 0.88) }
+    g.color(light)
+    for i in 0..n { let (x, y, r) = at[i]; g.circle(x - r * 0.10, y - r * 0.20, r * 0.74) }
+    g.ellipse(0.0, 0.0, 34.0 + k, 16.0 + k * 0.5)
+    if units == 3 { g.ellipse(0.0, -16.0, 92.0, 44.0) }
+    g.color(paper().with_alpha(0.75))
+    for i in 0..n { let (x, y, r) = at[i]; if y < -10.0 { g.push(); g.move_by(x - r * 0.34, y - r * 0.52); g.turn(-0.6); g.ellipse(0.0, 0.0, r * 0.22, r * 0.11); g.pop() } }
+}
+
+/// A whole cloud with its face, over its place on the ground.
+fn draw_cloud(mut g: b2d.Game, a: Art, c: Cloud, t: f32, wx: f32, wy: f32) needs { b2d.Host } {
+    let id = c.id.to_f32()
+    let full = c.part_full()
+    let awake = c.wakes > 0.0 || c.rain > 0.1 || c.glad > 0.0
+    g.push()
+    g.move_by(c.x, c.y - FLY + sin(t * 0.8 + id * 2.0) * 4.0)
+    g.turn(rk.clamp(c.lean.at * 0.30, -0.16, 0.16))
+    let size = c.size.at / c.units.to_f32()
+    // It breathes slowly while it sleeps, and shakes a little when it rains.
+    let k = (0.84 + 0.20 * full) * (0.86 + 0.14 * size) * (1.0 + sin(t * 1.1 + id) * (if awake { 0.008 } else { 0.022 }))
+    let shake = if c.rain > 0.2 { sin(t * 34.0) * 0.007 } else if c.empty > 0.0 { sin(t * 26.0) * 0.012 } else { 0.0 }
+    g.scale(k * (1.0 + c.flat.at * 0.05 + abs(c.lean.at) * 0.10 + shake), k * (1.0 - c.flat.at * 0.05 - abs(c.lean.at) * 0.05 - shake))
+    cloud_body(mut g, c.units, full, c.cold, t, id)
+    g.color(paper())
+    // Its face.
+    let e = 0.98 + 0.20 * (c.units.to_f32() - 1.0)
+    let fx = rk.clamp(c.lean.at * 26.0, -9.0, 9.0)
+    let y: f32 = if c.units == 1 { 2.0 } else { 6.0 }
+    let gap = 24.0 * e
+    let q = (t * 0.23 + id * 0.37) % 1.0
+    let blink = q < 0.03
+    let (dx, dy) = (wx - c.x, wy - c.y)
+    let far = rk.max(1.0, hyp(dx, dy))
+    for s in [-1.0f32, 1.0] {
+        let x = fx + s * gap
+        if c.glad > 0.2 && c.empty <= 0.0 { rk.put_with(mut g, a.glad, x, y, 0.0, e, e) } else if awake && !blink {
+            rk.put_with(mut g, a.eye, x, y, 0.0, e, e)
+            rk.put_with(mut g, a.pupil, x + dx / far * 3.0, y + (if c.rain > 0.3 { 3.0 } else { dy / far * 3.0 }), 0.0, e, e)
+            // A sleepy cloud never opens its eyes all the way.
+            if c.rain < 0.3 && c.grip < 0.2 { let l = b2d.hex(0xFFFFFF).mix(b2d.hex(0x9DB2DA), full * 0.72); g.color(l); rk.put_with(mut g, a.lid, x, y - 0.5, 0.0, e, e); g.color(paper()) }
+        } else { rk.put_with(mut g, a.shut, x, y + 2.0, 0.0, e, e) }
+    }
+    g.color(paper().with_alpha(0.8))
+    for s in [-1.0f32, 1.0] { rk.put_with(mut g, a.cheek, fx + s * (gap + 17.0 * e), y + 11.0 * e, 0.0, e, e) }
+    g.color(paper())
+    let my = y + 17.0 * e
+    if c.empty > 0.0 || (!awake && (t * 0.09 + id * 0.29) % 1.0 < 0.07) { let o = e * 1.5; rk.put_with(mut g, a.oh, fx, my + 2.0, 0.0, o, o) } else if c.drinks > 0.4 && !c.is_full() { let o = e * (0.8 + 0.2 * sin(t * 16.0)); rk.put_with(mut g, a.oh, fx, my, 0.0, o, o) } else if c.glad > 0.2 { rk.put_with(mut g, a.laugh, fx, my, 0.0, e * 0.9, e * 0.9) } else if c.grip > 0.5 { rk.put_with(mut g, a.oh, fx, my, 0.0, e * 0.8, e * 0.8) } else { rk.put_with(mut g, a.smile, fx, my, 0.0, e * 0.9, e * 0.9) }
+    // Each small cloud has its own mark, and keeps it when it joins others.
+    let n: f32 = 0.0
+    for bit in 0..3u32 {
+        if (c.who >> bit) & 1 == 0 { continue }
+        let up: f32 = if c.units == 1 { -70.0 } else if c.units == 2 { -96.0 } else { -118.0 }
+        let place = if c.units == 1 { 8.0 } else { (n / (c.units - 1).to_f32() - 0.5) * 124.0 }
+        let sink = if c.units == 1 { 0.0 } else { abs(place) * 0.46 }
+        if bit == 1 { rk.put_with(mut g, a.marks[1], place - 34.0, up + sink + 24.0, -0.35 + sin(t * 1.2) * 0.05, 1.0, 1.0) } else { rk.put_with(mut g, a.marks[bit.to_u64()], place, up + sink, -0.10 + sin(t * 1.4 + n) * 0.05 - c.lean.at * 0.4, 1.0, 1.0) }
+        n += 1.0
+    }
+    g.pop()
+}
+/// Small letters Z over a cloud that sleeps.
+fn sleep_marks(mut f: Fx, c: Cloud, t: f32) {
+    if c.wakes > 0.0 || c.rain > 0.1 || c.glad > 0.0 { return }
+    for i in 0..3u32 {
+        let q = (t * 0.28 + i.to_f32() * 0.333 + c.id.to_f32() * 0.2) % 1.0
+        f.spots.push(b2d.Spot { x: c.x + c.reach() * 0.5 + q * 34.0 + sin(q * 9.0) * 6.0, y: c.y - FLY - 48.0 - q * 62.0, size: 0.22 + q * 0.26, angle: sin(q * 7.0) * 0.3, cell: 67, tint: paper().with_alpha(rk.min(1.0, (1.0 - q) * 2.5) * rk.min(1.0, q * 6.0)).bits() })
+    }
+}
+
+const LINKS: u64 = 13
+/// The ribbon behind the head of a wind.
+struct Tail { at: Vec<(f32, f32)> }
+fn Tail.new(x: f32, y: f32) -> Tail { Tail { at: Vec.filled<(f32, f32)>(LINKS, (x, y)) } }
+fn Tail.step(mut s: Tail, q: Wind, t: f32, dt: f32) {
+    let (px, py) = (q.x, q.y - FLY)
+    let long: f32 = 11.5
+    s.at[0] = (px, py)
+    for i in 1..LINKS {
+        let k = i.to_f32()
+        let (x, y) = s.at[i]
+        let (bx, by) = s.at[i - 1]
+        // It wants to trail behind, in a soft wave.
+        let wave = sin(t * 5.2 - k * 0.72) * (2.0 + k * 0.5)
+        let (gx, gy) = (bx - q.fx * long - q.fy * wave, by - q.fy * long + q.fx * wave)
+        let e = rk.ease(17.0 - k * 0.7, dt)
+        let (nx, ny) = (x + (gx - x) * e, y + (gy - y) * e)
+        let far = rk.max(0.01, hyp(nx - bx, ny - by))
+        let l = rk.min(far, long * 1.5)
+        s.at[i] = (bx + (nx - bx) / far * l, by + (ny - by) / far * l)
+    }
+}
+
+const WIND_TONES: [[u32; 3]; 2] = [[0x8FF2DE, 0x4FC4B8, 0xE2FFF6], [0xFFC49C, 0xF0925C, 0xFFF0E0]]
+
+fn draw_wind(mut g: b2d.Game, a: Art, q: Wind, s: Tail, i: u64, t: f32) needs { b2d.Host } {
+    let c = WIND_TONES[i]
+    let (x, y) = (q.x, q.y - FLY)
+    // The ribbon: a dark line, then a light one.
+    for pass in 0..3u32 {
+        g.color(match pass { 0 => ink(), 1 => b2d.hex(c[0]), _ => b2d.hex(c[2]) })
+        for k in 1..LINKS {
+            let (ax, ay) = s.at[k - 1]
+            let (bx, by) = s.at[k]
+            let e = 1.0 - k.to_f32() / LINKS.to_f32()
+            let w = 6.0 + 28.0 * e
+            if pass == 2 { if k > 8 { continue }; g.line_width(w * 0.22); g.line(ax, ay - w * 0.20, bx, by - w * 0.20); continue }
+            let o: f32 = if pass == 0 { 8.5 } else { 0.0 }
+            g.line_width(w + o)
+            g.line(ax, ay, bx, by)
+            g.circle(bx, by, (w + o) * 0.5)
+        }
+    }
+    g.color(paper())
+    // The wind that it blows.
+    if q.blow > 0.08 {
+        for j in 0..4u32 {
+            let id = j.to_f32()
+            let o = (id - 1.5) * 27.0
+            let head = (t * 1.35 + id * 0.27) % 1.0
+            let l: Vec<f32> = []
+            for m in 0..9u32 {
+                let e = head * 380.0 - m.to_f32() * 15.0
+                if e < 26.0 { continue }
+                let wave = o * (0.7 + e * 0.0016) + sin(e * 0.021 + t * 6.0 + id) * 9.0
+                l.push(x + q.fx * e - q.fy * wave)
+                l.push(y + q.fy * e * 0.9 + q.fx * wave * 0.9)
+            }
+            if l.len() < 4 { continue }
+            let fade = q.blow * rk.min(1.0, (1.0 - head) * 3.0)
+            g.color(b2d.hex(c[1]).with_alpha(0.55 * fade))
+            g.line_width(10.0)
+            g.lines(l)
+            g.color(paper().with_alpha(0.95 * fade))
+            g.line_width(5.0)
+            g.lines(l)
+        }
+        g.color(paper())
+    }
+    // Its head turns to where it flies.
+    let side: f32 = if q.fx < -0.1 { -1.0 } else { 1.0 }
+    let puff = q.puff.at * 0.05
+    g.push()
+    g.move_by(x, y + sin(t * 3.0 + i.to_f32()) * 2.0)
+    g.turn(rk.clamp(q.vx * 0.0005, -0.25, 0.25))
+    let big = 1.12 + q.blow * 0.12 + puff
+    g.scale(big, big * (1.0 + sin(t * 4.0) * 0.02))
+    rk.put_with(mut g, a.winds[i], 0.0, 0.0, 0.0, side, 1.0)
+    let (dx, dy) = (q.fx * 6.0, q.fy * 5.0)
+    let blink = (t * 0.27 + i.to_f32() * 0.5) % 1.0 < 0.03
+    for e in [-1.0f32, 1.0] {
+        let ex = dx + e * 10.5
+        if q.blow > 0.4 { rk.put_with(mut g, a.glad, ex, dy - 4.0, 0.0, 0.8, 0.8) } else if blink { rk.put_with(mut g, a.shut, ex, dy - 3.0, 0.0, 0.8, 0.8) } else { rk.put_with(mut g, a.eye, ex, dy - 4.0, 0.0, 0.82, 0.86); rk.put_with(mut g, a.pupil, ex + q.fx * 2.6, dy - 4.0 + q.fy * 2.6, 0.0, 0.84, 0.84) }
+        rk.put_with(mut g, a.cheek, dx + e * (19.0 + q.blow * 2.0), dy + 7.0, 0.0, 0.8 + q.blow * 0.4, 0.8 + q.blow * 0.4)
+    }
+    if q.blow > 0.4 { rk.put_with(mut g, a.oh, dx + q.fx * 3.0, dy + 10.0, 0.0, 1.0, 1.0) } else { rk.put_with(mut g, a.smile, dx, dy + 8.0, 0.0, 0.75, 0.75) }
+    g.pop()
+}

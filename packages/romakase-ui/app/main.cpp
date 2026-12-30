@@ -364,17 +364,26 @@ int main(int argc, char** argv) {
         const auto wants_quit = [&] { return std::find(actions.begin(), actions.end(), rk::Action::Quit) != actions.end(); };
         const char* handheld_env = std::getenv("ROMAKASE_HANDHELD");
         const bool handheld = handheld_env && std::string_view(handheld_env) == "1";
+        if (handheld) rk::set_backlight_power(true);
         // A press lets a handheld sleep, also during a game (`game` is 0 without one). The game stands still at
         // once, because the sleep starts a moment later. Returns false when the device has to stay awake.
         const auto sleep = [&](pid_t game) {
             if (!handheld || ui.no_sleep() || rk::read_update_state(paths).state == rk::SystemUpdate::State::Installing) {
                 return false;
             }
+            rk::set_backlight_power(false);
+            if (game == 0) {
+                if (audio_start.valid()) audio_start.wait();
+                audio.suspend();
+            }
             ui.flush_state(); // the battery can become empty during the sleep
             if (game > 0) kill(game, SIGSTOP);
             const bool slept = rk::sleep_device();
+            if (slept) power.woke();
             power.take(); // a second press before the sleep
             if (game > 0) kill(game, SIGCONT);
+            if (game == 0) audio.resume();
+            rk::set_backlight_power(true);
             return slept;
         };
         const auto ask_power = [&](bool in_game) {

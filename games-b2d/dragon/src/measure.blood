@@ -1,0 +1,64 @@
+/// Numbers instead of pictures: the computer plays each day many times.
+namespace game
+
+struct Result { won: bool, stars: u32, time: f32, sad: u32, perfect: u32, served: u32, burnt: u32, coins: u32, bad: str }
+
+/// Play one day without a picture. It ends after ten minutes of game time in each case.
+fn play_day(n: u64, people: u64, seed: u32, skill: f32, fast: bool) -> Result {
+    let w = World.new(n, people, seed)
+    w.fast = fast
+    if fast { w.help = 0.55 }
+    let hands: [rk.Hand; 2] = [rk.Hand {}, rk.Hand {}]
+    let bad = ""
+    let steps: u32 = 0
+    while !w.over && steps < 36000 {
+        for i in 0..people { let h = hands[i]; h.next(w.drive(i, hands[i], skill, 1.0 / 60.0)); hands[i] = h }
+        w.update(1.0 / 60.0, hands)
+        w.events.clear()
+        steps += 1
+        for i in 0..2u64 { let d = w.d[i]; if std.f32.abs(d.x) > FLOOR_X + 1.0 || d.y < FLOOR_TOP - 1.0 || d.y > FLOOR_LOW + 1.0 { bad = "a dragon left the floor" } }
+        if std.f32.abs(w.pet_x) > 520.0 || w.pet_y < 340.0 || w.pet_y > 680.0 { bad = "the pet left the floor" }
+    }
+    let sad: u32 = 0
+    for e in w.ends { if e == 2 { sad += 1 } }
+    Result { won: w.over && w.stars() > 0, stars: w.stars(), time: w.time, sad, perfect: w.perfect, served: w.served, burnt: w.burnt, coins: w.coins, bad }
+}
+fn one_digit(x: f32) -> str { let n = (x * 10.0 + 0.5).to_u32(); "${n / 10}.${n % 10}" }
+
+/// All days, `times` times each. One line for each day.
+fn measure(people: u64, skill: f32, fast: bool, times: u32, from: u64, to: u64) -> str {
+    let out = "day | won | seconds | stars | sad | perfect | burnt | coins\n"
+    for n in from..to {
+        let (won, stars, sad, perfect, served, burnt, coins): (u32, u32, u32, u32, u32, u32, u32) = (0, 0, 0, 0, 0, 0, 0)
+        let time: f32 = 0.0
+        let bad = ""
+        for k in 0..times {
+            let r = play_day(n, people, k * 31 + 5, skill, fast)
+            if r.won { won += 1 }
+            stars += r.stars; sad += r.sad; perfect += r.perfect; served += r.served; burnt += r.burnt; coins += r.coins
+            time += r.time
+            if r.bad != "" { bad = r.bad.clone() }
+        }
+        let k = times.to_f32()
+        out.push("${n + 1} | ${won}/${times} | ${one_digit(time / k)} | ${one_digit(stars.to_f32() / k)} | ${one_digit(sad.to_f32() / k)} | ${one_digit(perfect.to_f32() / k)} of ${one_digit(served.to_f32() / k)} | ${one_digit(burnt.to_f32() / k)} | ${one_digit(coins.to_f32() / k)} ${bad}\n")
+    }
+    out
+}
+
+/// What the kitchen looks like after three minutes of a day, in words.
+fn stuck(n: u64, people: u64, skill: f32) -> str {
+    let w = World.new(n - 1, people, 5)
+    let hands: [rk.Hand; 2] = [rk.Hand {}, rk.Hand {}]
+    let steps: u32 = 0
+    while !w.over && steps < 12000 {
+        for i in 0..people { let h = hands[i]; h.next(w.drive(i, hands[i], skill, 1.0 / 60.0)); hands[i] = h }
+        w.update(1.0 / 60.0, hands)
+        w.events.clear()
+        steps += 1
+    }
+    let out = "over ${if w.over { "yes" } else { "no" }} time ${one_digit(w.time)}\n"
+    for i in 0..people { let d = w.d[i]; out.push("dragon at ${(d.x + 1000.0).to_u32()} ${d.y.to_u32()} holds ${d.hold} dish ${d.dish} mark ${d.mark} goal ${d.goal.what} at ${d.goal.at} for ${d.goal.dish}\n") }
+    for s in w.st { out.push("place ${s.kind} what ${s.what} n ${s.n} has ${s.has[0]} ${s.has[1]} ${s.has[2]} dish ${s.dish} p ${(s.p * 100.0).to_u32()}\n") }
+    for q in w.wishes() { out.push("wish ${q} ") }
+    out
+}

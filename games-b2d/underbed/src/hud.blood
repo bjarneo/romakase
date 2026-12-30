@@ -1,0 +1,236 @@
+/// The signs of a race: place, lap, box, stars, the small map, and the short lessons for the first race.
+namespace game
+
+const PLACES: [str; 8] = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"]
+fn place_text(p: u32) -> str { PLACES[(rk.clamp(p.to_f32(), 1.0, 8.0).to_u32() - 1).to_u64()] }
+fn place_color(p: u32) -> b2d.Color { match p { 1 => b2d.hex(0xFFD54A), 2 => b2d.hex(0xE4ECFF), 3 => b2d.hex(0xFFB27A), _ => b2d.hex(0xFFFFFF) } }
+const CAR_TONES: [u32; 8] = [0xFF5B5B, 0xFFC04A, 0xB9C4E0, 0x4FC26A, 0xFF8AC0, 0x7FB4FF, 0xF4F0FF, 0xFFE24A]
+
+/// All pictures of the sheet, found one time.
+struct Art { logo: rk.Part, items: Vec<rk.Part>, cars: Vec<rk.Part>, cups: Vec<rk.Part>, medals: Vec<rk.Part>, levels: Vec<rk.Part>, box: rk.Part, star: rk.Part, star0: rk.Part, lock: rk.Part, race: rk.Part, watch: rk.Part, left: rk.Part, right: rk.Part, pad_l: rk.Part, pad_r: rk.Part, tick: rk.Part, cards: b2d.Image, glow: b2d.Image }
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.load(mut g)?
+    let (items, cars, cups, medals, levels): (Vec<rk.Part>, Vec<rk.Part>, Vec<rk.Part>, Vec<rk.Part>, Vec<rk.Part>) = ([], [], [], [], [])
+    for i in 1..6u32 { items.push(s.part("item${i}")?) }
+    for i in 0..8u32 { cars.push(s.part("car${i}")?) }
+    for i in 0..2u32 { cups.push(s.part("cup${i}")?) }
+    for i in 1..4u32 { medals.push(s.part("medal${i}")?) }
+    for i in 0..3u32 { levels.push(s.part("level${i}")?) }
+    Art {
+        logo: s.part("logo")?, items: move items, cars: move cars, cups: move cups, medals: move medals, levels: move levels, box: s.part("box")?, star: s.part("star")?, star0: s.part("star0")?, lock: s.part("lock")?, race: s.part("race")?, watch: s.part("watch")?
+        left: s.part("left")?, right: s.part("right")?, pad_l: s.part("pad_l")?, pad_r: s.part("pad_r")?, tick: s.part("tick")?, cards: g.load_image("cards.webp")?, glow: rk.glow(mut g)
+    }
+}
+/// The small picture of a track. `x` and `y` are its middle, and `w` its width.
+fn Art.card(a: Art, mut g: b2d.Game, n: u32, x: f32, y: f32, w: f32) needs { b2d.Host } {
+    let i = n - 1
+    let p = a.cards.part((i % 3).to_f32() * 256.0 + 1.0, (i / 3).to_f32() * 144.0 + 1.0, 254.0, 142.0).centered()
+    g.place(p, b2d.Place { x, y, sx: w / 254.0, sy: w / 254.0 })
+}
+/// A picture in its own colours, whatever the colour before it was.
+/// Something jumps into the picture like jelly. Draw it around (0, 0), and call `g.pop` after it.
+/// It changes its shape and not its area, because the engine must draw new letters for each new size.
+fn jelly(mut g: b2d.Game, x: f32, y: f32, age: f32) needs { b2d.Host } {
+    let q = if age > 1.4 { 1.0 } else { 1.0 + 0.42 * std.f32.exp(-5.5 * rk.max(0.0, age)) * std.f32.cos(age * 19.0) }
+    g.push()
+    g.move_by(x, y)
+    g.scale(q, 1.0 / q)
+}
+/// Words that jump into the picture.
+fn jump_words(mut g: b2d.Game, l: rk.Look, s: str, x: f32, y: f32, size: f32, age: f32, color: b2d.Color, at: rk.At) needs { b2d.Host } {
+    if age <= 0.0 { return }
+    jelly(mut g, x, y, age)
+    rk.words(mut g, l, s, 0.0, 0.0, size, color.with_alpha(color.a * rk.min(1.0, age * 9.0)), at)
+    g.pop()
+}
+fn pic(mut g: b2d.Game, p: rk.Part, x: f32, y: f32, angle: f32, sx: f32, sy: f32) needs { b2d.Host } { g.color(b2d.hex(0xFFFFFF)); rk.put_with(mut g, p, x, y, angle, sx, sy) }
+/// A round button with its letter.
+fn key(mut g: b2d.Game, l: rk.Look, name: str, x: f32, y: f32, size: f32, down: bool) needs { b2d.Host } {
+    let press = if down { size * 0.10 } else { 0.0 }
+    g.color(l.ink)
+    let wide = if name.len() > 1 { size * 0.5 * name.len().to_f32() * 0.42 } else { 0.0 }
+    g.round_rect(x - size * 0.5 - 5.0 - wide, y - size * 0.5 - 5.0, size + 10.0 + wide * 2.0, size + 16.0, size * 0.5 + 5.0)
+    g.color(b2d.hex(0xE8415A))
+    g.round_rect(x - size * 0.5 - wide, y - size * 0.5 + press, size + wide * 2.0, size, size * 0.5)
+    g.color(b2d.hex(0xFF7A86))
+    g.round_rect(x - size * 0.5 + size * 0.14 - wide, y - size * 0.42 + press, size * 0.72 + wide * 2.0, size * 0.3, size * 0.15)
+    rk.words(mut g, l, name, x, y - 1.0 + press, size * 0.62, l.paper, .Middle)
+}
+
+const TEACH_STEER: u32 = 1
+const TEACH_DRIVE: u32 = 2
+const TEACH_DRIFT: u32 = 4
+const TEACH_USE: u32 = 8
+const TEACH_STAR: u32 = 16
+
+struct Hud {
+    shout: str = "", shout_age: f32 = 9.0, tone: b2d.Color = b2d.hex(0xFFFFFF)
+    place: u32 = 0, place_age: f32 = 9.0, star_age: f32 = 9.0, give_age: f32 = 9.0
+    lesson: u32 = 0, lesson_age: f32 = 0.0, count: f32 = 0.0, good: f32 = 0.0
+    /// The road of the small map, as points of the screen, and how to get there from the world.
+    road: Vec<f32> = [], mid: (f32, f32), zoom: f32 = 1.0
+}
+fn Hud.new(t: Track) -> Hud {
+    let h = Hud { mid: (0.0, 0.0) }
+    let (x0, x1, z0, z1): (f32, f32, f32, f32) = (9999.0, -9999.0, 9999.0, -9999.0)
+    for q in t.lanes[0].nodes { x0 = rk.min(x0, q.at.x); x1 = rk.max(x1, q.at.x); z0 = rk.min(z0, q.at.z); z1 = rk.max(z1, q.at.z) }
+    h.mid = ((x0 + x1) * 0.5, (z0 + z1) * 0.5)
+    h.zoom = rk.min(170.0 / (x1 - x0), 120.0 / (z1 - z0))
+    let n = t.lanes[0].nodes.len()
+    let k: u64 = 0
+    while k <= n + 7 { let (x, y) = h.on_map(t.lanes[0].nodes[k % n].at); h.road.push(x); h.road.push(y); k += 8 }
+    h
+}
+fn Hud.on_map(h: Hud, at: b2d.V3) -> (f32, f32) { ((at.x - h.mid.0) * h.zoom, (at.z - h.mid.1) * h.zoom) }
+fn Hud.call(mut h: Hud, s: str, tone: u32) { h.shout = s.clone(); h.shout_age = 0.0; h.tone = b2d.hex(tone) }
+
+fn Hud.step(mut h: Hud, mut save: Save, r: Race, t: Track, hand: rk.Hand, dt: f32) {
+    h.shout_age += dt
+    h.place_age += dt
+    h.star_age += dt
+    h.give_age += dt
+    let c = r.cars[0]
+    if c.place != h.place && r.wait <= 0.0 { h.place = c.place; h.place_age = 0.0 }
+    for e in r.evs {
+        if e.who != 0 { continue }
+        match e.what {
+            .Go => { h.call("Go!", 0x8CFF9A) }
+            .Lap => { h.call("Lap ${c.lap + 1}", 0xFFFFFF) }
+            .Last => { h.call("Last lap!", 0xFFD54A) }
+            .Star => { h.star_age = 0.0 }
+            .Give => { h.give_age = 0.0 }
+            .Tail => { h.call("Whoops!", 0xFFB0C0) }
+            _ => {}
+        }
+    }
+    h.teach(mut save, r, t, hand, dt)
+}
+
+/// One lesson at a time, and each one only until the player can do it.
+fn Hud.teach(mut h: Hud, mut save: Save, r: Race, t: Track, hand: rk.Hand, dt: f32) {
+    let c = r.cars[0]
+    if r.over || r.mode == .Demo { h.lesson = 0; return }
+    let knows = save.taught
+    if h.lesson == 0 {
+        let small = r.level == 0
+        let star = false
+        for i in 0..t.stars.len() { if r.stars & (1 << i.to_u32()) == 0 && t.stars[i].far(c.at) < 48.0 && t.stars[i].sub(c.at).dot(way(c.yaw)) > 0.0 { star = true } }
+        if !small && knows & TEACH_DRIVE == 0 { h.lesson = TEACH_DRIVE }
+        else if r.wait > 0.0 { return }
+        else if knows & TEACH_STEER == 0 && r.clock > (if small { 0.4 } else { 2.0 }) { h.lesson = TEACH_STEER }
+        else if knows & TEACH_USE == 0 && c.item != .Nothing && c.roll <= 0.0 { h.lesson = TEACH_USE }
+        else if knows & TEACH_STAR == 0 && star { h.lesson = TEACH_STAR }
+        else if !small && knows & TEACH_DRIFT == 0 && r.clock > 14.0 && std.f32.abs(t.bend(c.foot, 6.0, 40.0)) > 0.02 { h.lesson = TEACH_DRIFT }
+        if h.lesson != 0 { h.lesson_age = 0.0; h.count = 0.0; h.good = 0.0 }
+        return
+    }
+    h.lesson_age += dt
+    if h.good > 0.0 {
+        h.good += dt
+        if h.good > 1.1 { save.taught |= h.lesson; h.lesson = 0 }
+        return
+    }
+    match h.lesson {
+        1 => { if hand.x != 0.0 { h.count += dt }; if h.count > 1.4 { h.good = 0.01 } }
+        2 => { if hand.a && r.wait <= 0.0 { h.count += dt }; if h.count > 1.2 { h.good = 0.01 } }
+        4 => {
+            for e in r.evs { if e.who == 0 && e.what == .Boost { h.good = 0.01 } }
+            // It does not stay for the whole race.
+            if h.lesson_age > 16.0 { h.lesson = 0; save.taught |= TEACH_DRIFT }
+        }
+        8 => { if c.item == .Nothing { h.good = 0.01 } }
+        _ => { for e in r.evs { if e.what == .Star { h.good = 0.01 } }; if h.lesson_age > 7.0 { h.lesson = 0 } }
+    }
+}
+
+fn Hud.draw(h: Hud, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, r: Race, before: u32, time: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let c = r.cars[0]
+    let white = l.paper
+    // The box with a thing, top left.
+    if r.mode != .Clock && !r.over {
+        let full = c.item != .Nothing
+        let k = if h.give_age < 0.4 { 0.8 + 0.2 * rk.pop(h.give_age * 2.5) } else { 1.0 }
+        g.push()
+        g.move_by(82.0, 82.0)
+        g.scale(k, k)
+        rk.panel(mut g, l, -54.0, -54.0, 108.0, 108.0, if full && c.roll <= 0.0 { b2d.hex(0x6A4BE0) } else { b2d.Color { r: 0.16, g: 0.13, b: 0.36, a: 0.72 } })
+        if full {
+            let i = if c.roll > 0.0 { (time * 14.0).to_u32() % 5 } else { match c.item { .Marble => 0u32, .Spring => 1, .Sweet => 2, .Balloon => 3, _ => 4 } }
+            let s = if c.roll > 0.0 { 0.9 } else { 1.0 + 0.05 * std.f32.sin(time * 7.0) }
+            pic(mut g, a.items[i.to_u64()], 0.0, -2.0, if c.roll > 0.0 { 0.0 } else { 0.08 * std.f32.sin(time * 5.0) }, s, s)
+        }
+        g.pop()
+        if full && c.roll <= 0.0 { key(mut g, l, if r.level == 0 { "A" } else { "R" }, 138.0, 128.0, 38.0, std.f32.sin(time * 8.0) > 0.4) }
+    }
+    // The place, bottom left.
+    if r.mode != .Clock && r.wait <= 0.0 && !r.over {
+        jump_words(mut g, l, place_text(c.place), 34.0, v.h - 62.0, 92.0, h.place_age + 0.1, place_color(c.place), .Left)
+    }
+    // The lap and the stars, top right.
+    if !r.over {
+        let lap = rk.clamp(c.lap.to_f32() + 1.0, 1.0, r.laps.to_f32()).to_u32()
+        pic(mut g, a.race, v.w - 148.0, 52.0, 0.0, 0.5, 0.5)
+        rk.words(mut g, l, "${lap}/${r.laps}", v.w - 32.0, 48.0, 50.0, white, .Right)
+        for i in 0..5u32 {
+            let got = (r.stars | before) & (1 << i) != 0
+            let new = r.stars & (1 << i) != 0 && h.star_age < 0.5
+            let k = 0.62 * (if new { 1.0 + 0.8 * (1.0 - h.star_age * 2.0) } else { 1.0 })
+            pic(mut g, if got { a.star } else { a.star0 }, v.w - 178.0 + i.to_f32() * 36.0, 104.0, 0.0, k, k)
+        }
+    }
+    if r.mode == .Clock && !r.over { rk.words(mut g, l, clock_text(r.clock), v.w * 0.5, 50.0, 56.0, white, .Middle) }
+    if !r.over { h.small_map(mut g, v, l, r) }
+    // The numbers before the start.
+    if r.wait > 0.0 && r.wait <= 3.0 && r.mode != .Demo {
+        let n = std.f32.ceil(r.wait)
+        let k = n - r.wait
+        jump_words(mut g, l, "${n.to_u32()}", v.w * 0.5, v.h * 0.32, 210.0, k, b2d.hex([0xFFD54Au32, 0xFFA04A, 0xFF6A6A][(n - 1.0).to_u64()]).with_alpha(rk.min(1.0, (1.0 - k) * 4.0)), .Middle)
+    }
+    if h.shout_age < 1.5 { let k = h.shout_age; jump_words(mut g, l, h.shout, v.w * 0.5, v.h * 0.27 - k * 14.0, 88.0, k, h.tone.with_alpha(rk.min(1.0, (1.5 - k) * 3.0)), .Middle) }
+    h.draw_lesson(mut g, v, l, a, r, time)
+}
+
+fn Hud.small_map(h: Hud, mut g: b2d.Game, v: rk.View, l: rk.Look, r: Race) needs { b2d.Host } {
+    g.push()
+    g.move_by(v.w - 122.0, v.h - 92.0)
+    g.color(l.ink.with_alpha(0.75))
+    g.line_width(13.0)
+    g.lines(h.road)
+    g.color(b2d.hex(0xC9C6F4).with_alpha(0.9))
+    g.line_width(6.0)
+    g.lines(h.road)
+    for k in 0..r.cars.len() {
+        let i = r.cars.len() - 1 - k
+        let c = r.cars[i]
+        let (x, y) = h.on_map(c.at)
+        g.color(l.ink)
+        g.circle(x, y, if i == 0 { 12.0 } else { 7.5 })
+        g.color(b2d.hex(CAR_TONES[c.kind.to_u64()]))
+        g.circle(x, y, if i == 0 { 8.0 } else { 5.0 })
+    }
+    g.pop()
+}
+
+fn Hud.draw_lesson(h: Hud, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, r: Race, time: f32) needs { b2d.Host } {
+    if h.lesson == 0 { return }
+    let small = r.level == 0
+    let text = match h.lesson { 1 => "Steer", 2 => "Hold: drive", 4 => "Hold in a bend, then let go", 8 => "Use it", _ => "Catch the star" }
+    let wide: f32 = match h.lesson { 1 => 320.0, 2 => 370.0, 4 => 560.0, 8 => 300.0, _ => 390.0 }
+    // It jumps in, and it leaves the picture at the bottom.
+    jelly(mut g, v.w * 0.5, v.h - 92.0 + 700.0 * rk.max(0.0, h.good - 0.8), h.lesson_age)
+    rk.panel(mut g, l, -wide * 0.5, -52.0, wide, 100.0, if h.good > 0.0 { b2d.hex(0x2E9E62) } else { b2d.hex(0x4B3BB8) })
+    let x = -wide * 0.5 + 62.0
+    let beat = std.f32.sin(time * 7.0) > 0.0
+    if h.good > 0.0 { pic(mut g, a.tick, x, -3.0, 0.0, 1.1, 1.1) } else {
+        match h.lesson {
+            1 => { pic(mut g, if std.f32.sin(time * 3.4) > 0.0 { a.pad_l } else { a.pad_r }, x, -3.0, 0.0, 0.82, 0.82) }
+            2 => { key(mut g, l, "A", x, -6.0, 60.0, beat) }
+            4 => { key(mut g, l, "B", x, -6.0, 60.0, beat) }
+            8 => { key(mut g, l, if small { "A" } else { "R" }, x, -6.0, 60.0, beat) }
+            _ => { pic(mut g, a.star, x, -3.0, 0.15 * std.f32.sin(time * 6.0), 1.15, 1.15) }
+        }
+    }
+    rk.words(mut g, l, text, x + 54.0, -6.0, 38.0, l.paper, .Left)
+    g.pop()
+}

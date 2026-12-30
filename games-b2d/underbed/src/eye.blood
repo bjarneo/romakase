@@ -1,0 +1,49 @@
+/// The camera behind a car. It stays inside the road, so nothing ever stands in front of it.
+namespace game
+
+struct Eye { at: b2d.V3, look: b2d.V3, yaw: f32, fov: f32 = 1.05, roll: f32 = 0.0, shake: f32 = 0.0, foot: Foot, high: f32 = 0.0, turn: f32 = 0.0, film_at: b2d.V3 = b2d.V3 { x: 0.0, y: 0.0, z: 0.0 }, film_to: b2d.V3 = b2d.V3 { x: 0.0, y: 0.0, z: 0.0 } }
+
+fn Eye.new(c: Car) -> Eye {
+    let f = way(c.yaw)
+    Eye { at: c.at.plus(f, -7.0).add(b2d.v3(0.0, 3.2, 0.0)), look: c.at.plus(f, 4.0), yaw: c.yaw, foot: c.foot, high: c.at.y }
+}
+
+fn Eye.follow(mut e: Eye, c: Car, t: Track, dt: f32) {
+    let road = c.ahead(t, 6.0)
+    let want = c.go + rk.turn_to(c.go, road) * 0.45
+    if c.done {
+        // After the race, it goes slowly around the car.
+        e.turn += dt * 0.5
+        want = road + PI * 0.82 + 0.35 * std.f32.sin(e.turn)
+    }
+    e.yaw += rk.turn_to(e.yaw, want) * rk.ease(if c.done { 1.6 } else if c.drift != 0.0 { 4.0 } else { 5.5 }, dt)
+    let back = 6.9 + c.speed * 0.022 + (if c.boost > 0.0 { 0.7 } else { 0.0 })
+    let up = 3.4
+    // The height follows a jump more slowly than the road.
+    e.high += (c.at.y - e.high) * rk.ease(if c.air { 6.0 } else { 11.0 }, dt)
+    let at = b2d.v3(c.at.x, e.high, c.at.z).plus(way(e.yaw), -back)
+    at.y += up
+    // Stay between the walls, over the road and under a roof.
+    let l = t.lanes[c.foot.lane.to_u64()]
+    let near = l.next(c.foot.node, if c.done { 3 } else { -(back / STEP).to_i32() })
+    let f = l.foot(c.foot.lane, at, near)
+    // It goes as far to the side as the car, so no post or wall beside the road comes near to it.
+    let free = f.wide - 1.3
+    let q = l.nodes[f.node.to_u64()]
+    if std.f32.abs(f.side) > free && std.f32.abs(f.along) < 4.0 { at = at.plus(left_of(f.yaw), rk.clamp(f.side, -free, free) - f.side) }
+    if !f.hole { at.y = rk.max(at.y, q.at.y + 1.7) }
+    if f.roof > 0.0 { at.y = rk.min(at.y, q.at.y + f.roof - 0.9) }
+    e.at = b2d.v3(at.x, e.at.y + (at.y - e.at.y) * rk.ease(14.0, dt), at.z)
+    let to = b2d.v3(c.at.x, e.high + (c.at.y - e.high) * 0.6, c.at.z).plus(way(e.yaw), if c.done { 0.0 } else { 4.5 })
+    to.y += 1.15
+    e.look = to
+    let fov = 1.0 + 0.0045 * c.speed + (if c.boost > 0.0 { 0.14 } else { 0.0 })
+    e.fov += (fov - e.fov) * rk.ease(4.0, dt)
+    e.roll += (c.steer * rk.min(1.0, c.speed / 25.0) * 0.035 + c.drift * 0.025 - e.roll) * rk.ease(4.0, dt)
+    e.shake = rk.max(0.0, e.shake - dt * 2.4)
+    if e.shake > 0.0 { let k = e.shake * e.shake * 0.4; e.look.y += k * std.f32.sin(c.clock * 63.0); e.look.x += k * std.f32.sin(c.clock * 49.0) }
+}
+fn Eye.lens(e: Eye) -> b2d.Camera3 {
+    let side = left_of(e.yaw)
+    b2d.Camera3 { eye: e.at, target: e.look, up: b2d.v3(0.0, 1.0, 0.0).plus(side, -std.f32.tan(e.roll)).unit(), fov: e.fov, near: 0.3, far: 1100.0 }
+}

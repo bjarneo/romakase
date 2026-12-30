@@ -1,0 +1,141 @@
+/// How the computer plays. A way through a room is a text, and each letter is one small act:
+/// l r walk one cell, h k jump one cell to a side, H K jump two cells, j jump up, < > turn the drum, . wait.
+/// The computer looks at the room while it acts, so the same text works with other pauses between the acts.
+namespace game
+
+const ACTS: str = "lrhkHKj<>."
+
+@derive(Copy)
+struct Bot {
+    act: u8
+    age: f32
+    /// Where it wants to stand.
+    tx: f32
+    /// How long it has not moved.
+    still: f32
+    ox: f32
+    jumped: bool
+    was_turn: bool
+    calm: f32
+}
+fn Bot.new(act: u8, w: World) -> Bot {
+    let here = floor(w.h.x) + 0.5
+    let by: f32 = match act { 108 => -1.0, 114 => 1.0, 104 => -1.0, 107 => 1.0, 72 => -2.0, 75 => 2.0, _ => 0.0 }
+    Bot { act, age: 0.0, tx: here + by, still: 0.0, ox: w.h.x, jumped: false, was_turn: false, calm: 0.0 }
+}
+/// Whether the room is quiet enough for the next act.
+fn World.quiet(w: World) -> bool {
+    if w.turning > 0.0 { return false }
+    let h = w.h
+    let ok = match h.mode { .Walk => h.ground && abs(h.vx) < 0.4 || h.in_water && h.vy > -0.5, .Hang => h.age > 0.25, .Ride => h.age > 0.25, _ => false }
+    if !ok { return false }
+    for b in w.btns { if !b.rest { return false } }
+    for q in w.taps { if q.on { return false } }
+    for q in w.moths { if !q.there && w.lit >= 0 { return false } }
+    for z in w.holes { if z.full && z.age < 0.3 { return false } }
+    for c in w.coins { if !c.taken && c.v > 0.0 { return false } }
+    if h.foam >= 0 && abs(w.foams[h.foam.to_u64()].v) > 0.6 { return false }
+    true
+}
+/// The buttons for this step. The second answer is true when the act is over.
+fn Bot.hand(mut b: Bot, w: World) -> (rk.Hand, bool) {
+    b.age += DT
+    let h = w.h
+    let out = rk.Hand {}
+    if w.turning > 0.0 { b.was_turn = true; b.calm = 0.0; return (out, false) }
+    if abs(h.x - b.ox) > 0.01 { b.still = 0.0; b.ox = h.x } else { b.still += DT }
+    let most: f32 = 3.6
+    match b.act {
+        60 | 62 => {
+            if !b.was_turn { if b.age < 0.02 || (b.age > 0.3 && b.age < 0.32) { if b.act == 60 { out.l_hit = true } else { out.r_hit = true } } }
+            if b.was_turn || b.age > 1.2 { b.calm += DT }
+        }
+        46 => { if b.age > 0.55 { b.calm += DT } }
+        _ => {
+            let d = b.tx - h.x
+            let jump = b.act != 108 && b.act != 114
+            if h.mode == .Hang {
+                // Let go first.
+                if b.age > 0.05 { if b.act == 106 { out.y = 1.0 } else { out.x = sign(d) } }
+            } else {
+                out.x = if b.act == 106 { 0.0 } else { rk.clamp(d * 5.0, -1.0, 1.0) }
+                if abs(out.x) < 0.12 { out.x = 0.0 }
+            }
+            if jump {
+                let long: f32 = if h.in_water { 1.1 } else { 0.5 }
+                out.a = b.age < long
+                out.a_hit = b.age < 0.02
+                if b.age > 0.12 { b.jumped = true }
+            }
+            let there = abs(d) < 0.09 && abs(h.vx) < 0.5 || b.still > 0.45 || b.act == 106
+            if there && (!jump || b.jumped && b.age > 0.3) { b.calm += DT } else if h.mode == .Ride || h.mode == .Slide || h.mode == .Caught || h.mode == .Asleep || h.flung > 0.0 { b.calm += DT }
+        }
+    }
+    let quiet = w.quiet()
+    // It stays at the top of the water while the water rises, and when it becomes sleepy.
+    let fills = false
+    for q in w.taps { if q.on { fills = true } }
+    if h.under && (fills || h.sleepy > 0.4) { out.a = true }
+    // Water needs a moment to come to rest, but not for ever.
+    let water: f32 = if w.wet && !w.calm { 2.8 } else { 0.05 }
+    let over = b.calm > 0.02 && quiet && (b.calm > water || !w.wet) || b.age > most && quiet || b.age > 9.0
+    (out, over)
+}
+/// Do one act to its end. Returns the seconds that it took.
+fn World.act(mut w: World, act: u8) -> f32 {
+    let b = Bot.new(act, w)
+    let t: f32 = 0.0
+    while t < 10.0 && !w.won {
+        let (hand, over) = b.hand(w)
+        if over { break }
+        w.step(hand)
+        t += DT
+    }
+    t
+}
+
+/// The computer as a player: it plays a way act by act, with small pauses, and it can look for a new way.
+struct Pilot { on: bool, bot: Bot, busy: bool, acts: Vec<u8>, at: u64, dice: b2d.Random, wait: f32, slow: f32, think: bool, plans: u32, idle: f32 }
+fn Pilot.new(w: World, way: str, seed: u64, slow: f32) -> Pilot {
+    let dice = b2d.Random.new(seed)
+    let wait = dice.range(0.0, slow)
+    Pilot { on: true, bot: Bot.new(46, w), busy: false, acts: std.bytes.of_str(way), at: 0, dice, wait, slow, think: false, plans: 0, idle: 0.0 }
+}
+/// The pauses that a way allows. Rooms with water, with bubbles or with a clock need the same moments each time.
+fn Level.pause(l: Level) -> f32 {
+    if l.auto_wait > 0.0 { return 0.0 }
+    for r in l.rows { for c in std.bytes.of_str(r) { if c == 126 || c == 84 || c == 98 { return 0.0 } } }
+    0.35
+}
+/// What the computer does between its acts: under water it swims up, as a child does.
+fn World.rest(w: World) -> rk.Hand { rk.Hand { a: w.h.under } }
+/// The buttons for the next step of the room.
+fn Pilot.hand(mut p: Pilot, w: World) -> rk.Hand {
+    loop {
+        if p.busy {
+            let (hand, over) = p.bot.hand(w)
+            if !over { return hand }
+            p.busy = false
+            p.wait = if p.slow > 0.0 { p.dice.range(0.0, p.slow) } else { 0.0 }
+        }
+        if w.won { return rk.Hand {} }
+        if p.wait > 0.0 { p.wait -= DT; return w.rest() }
+        if p.at < p.acts.len() {
+            p.bot = Bot.new(p.acts[p.at], w)
+            p.at += 1
+            p.busy = true
+            continue
+        }
+        // The way is over, but the room is not.
+        if p.think && p.plans < 6 {
+            p.plans += 1
+            p.slow = 0.0
+            p.acts = std.bytes.of_str(solve_from(w.clone(), false, 6000, true).way)
+            p.at = 0
+            if p.acts.len() == 0 { p.plans = 6 }
+            continue
+        }
+        p.idle += DT
+        return w.rest()
+    }
+}

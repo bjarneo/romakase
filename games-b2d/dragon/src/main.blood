@@ -1,0 +1,346 @@
+/// Dragon Kitchen: a baby dragon cooks with its breath for hungry monsters.
+///
+/// RK_SCENE starts a test. A test does not read or change the saved game.
+///   title, map, map2, shop, hats, join, pause     one screen. "map2" is the list for two with all days open
+///   dayN, dayN-2, dayN-2-full, dayN-work          day N, played by the computer, for one, for two, with all decorations,
+///                                                 or with the time that one frame needs
+///   party, party-2, party-1-idle                  the party without an end. Nobody plays in the last one
+///   win, win1, try                                the end of a day with three stars, with one star, and without a star
+///   grow1, grow2, ending                          the new breath, and the last party
+///   tour, tour-2                                  the computer plays the whole game: menus, days, shop and ending
+///   save                                          "tour" with the real saved game: use it with XDG_DATA_HOME in a temporary folder
+///   monkey, monkey-2                              all buttons without a plan, in all screens
+///   measure, measure-1-child, measure-2, measure-2-child     numbers instead of pictures: five plays of each day.
+///                                                 "measure-1-good-fast" and "measure-1-child-fast" use the fast speed
+///   states, states-2                              the thief, a sad guest, a shy guest and burnt food in one picture
+///   stuck-N, lineup, guests, food                 the state of day N in words, and all drawings
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Join, Map, Shop, Play, Result, Grow, Ending }
+
+/// Any buttons, for the test "monkey".
+fn any_hand(mut g: b2d.Game, was: rk.Hand) -> rk.Hand {
+    let h = was
+    if g.random(0.0, 1.0) > 0.12 { h.next(was); return h }
+    let (x, y): (f32, f32) = (g.random_below(3).to_f32() - 1.0, g.random_below(3).to_f32() - 1.0)
+    h.next(rk.Hand { x, y, a: g.random(0.0, 1.0) < 0.4, b: g.random(0.0, 1.0) < 0.22, c: g.random(0.0, 1.0) < 0.1 })
+    h
+}
+/// The kitchen that plays itself behind the title.
+fn show_day(saved: Saved, mut g: b2d.Game) -> World {
+    let days = [[2u64, 3, 1], [6, 7, 8], [11, 12, 13]]
+    World.new(days[g.random_below(saved.grown.to_u64() + 1)][g.random_below(3)], 2, g.random_below(1000).to_u32())
+}
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Dragon Kitchen", background: b2d.hex(0x2A1420) })?
+        defer g.close()
+        let l = rk.Look { font: g.load_font("font.ttf", 40.0)?, main: b2d.hex(0xFF9A2E), box: b2d.hex(0x7A2E4A) }
+        let start = rk.scene()
+        let part = start.split("-")
+        let trial = part[0].clone()
+        let more = if part.len() > 1 { part[1].clone() } else { "" }
+        let real = start == "" || trial == "save"
+        let robot = trial == "tour" || trial == "save"
+        let monkey = trial == "monkey"
+
+        // ------------------------------------------------------------ numbers for a test
+        let measured = ""
+        if trial == "measure" {
+            let two: u64 = if more == "2" { 2 } else { 1 }
+            measured = measure(two, if part.len() > 2 && part[2] == "child" { 0.0 } else { 0.9 }, part.len() > 3, 5, 0, DAYS)
+            measured.push("people ${two}\n")
+        }
+        if trial == "stuck" { measured = stuck(std.num.parse_u64(more) catch { _ => 1 }, 2, 0.9) }
+
+        let b = Book.load(mut g)?
+        let logo = LogoArt.load(mut g)?
+        let snd = Snd.load(mut g)?
+        let saved = if real { Saved.read(g) } else { Saved {} }
+        let hands = rk.Hands.new()
+        let hs: [rk.Hand; 2] = [rk.Hand {}, rk.Hand {}]
+        let pause = rk.Pause.new()
+        let wipe = rk.Wipe.new()
+        let join = rk.Join.new()
+        let menu = rk.Menu.new()
+        let shop = Shop {}
+        let tune = Tune { now: "", quiet: 0.0 }
+        let screen: Screen = .Title
+        let next: Screen = .Title
+        let from: Screen = .Title
+        let people: u64 = 1
+        let at: u64 = saved.now()
+        let age: f32 = 0.0
+        let no: f32 = 0.0
+        // How often this day went wrong in a row.
+        let fails: u32 = 0
+        let stars: u32 = 0
+        let grows: u64 = 0
+        let ends = false
+        let auto = false
+        let w = show_day(saved, mut g)
+        let show = Show.new(1)
+
+        // ------------------------------------------------------------ places where a test starts
+        if trial.starts_with("day") || trial == "party" || trial == "pause" {
+            let n = if trial == "party" { PARTY } else if trial == "pause" { 3 } else { (std.num.parse_u64(trial[3..]) catch { _ => 1 }) - 1 }
+            at = n
+            people = if more == "2" { 2 } else { 1 }
+            w = World.new(n, people, 1)
+            screen = .Play
+            auto = !start.contains("idle")
+            if trial == "pause" { for _ in 0..1000u32 { for i in 0..1u64 { let h = hs[i]; h.next(w.drive(i, hs[i], 0.7, 1.0 / 60.0)); hs[i] = h }; w.update(1.0 / 60.0, hs); w.events.clear() }; pause.on = true }
+            if start.contains("full") { saved.have = [63, 63, 63]; saved.wear = [7, 2] }
+        }
+        let still = trial == "states"
+        if still {
+            // Rare things in one picture that stands still: the thief, a sad guest, burnt food and a shy guest.
+            w = World.new(8, 1, 1)
+            screen = .Play
+            let kinds = [PINCH, LALA, PEEP]
+            for i in 0..3u64 { w.guests[i] = Guest { on: true, kind: kinds[i], wants: [PIZZA, NONE, NONE], n: 1, state: .Wait, t: 1.0, patience: 0.5, seed: i.to_f32() } }
+            w.next = 3
+            w.st[6] = Station { kind: STOVE, x: LEFT, home: LEFT, y: 440.0, dish: GRILLED, p: 0.8, n: 1 }
+            w.guests[0].arm = 0.7
+            w.guests[0].arm_to = 6
+            w.guests[1].state = .Sad
+            w.guests[1].t = 1.2
+            w.guests[2].state = .Shy
+            w.guests[2].eats = PIZZA
+            w.st[7] = Station { kind: STOVE, x: RIGHT, home: RIGHT, y: 440.0, dish: PIZZA, p: 1.0, n: 3 }
+            w.d[0] = Dragon { on: true, x: -60.0, y: 590.0, dish: BOAT, p: 1.0, face: 1.0 }
+            if more == "2" {
+                // The button that must stay down.
+                w.st[8] = Station { kind: STOVE, x: RIGHT, home: RIGHT, y: 596.0, dish: PIZZA, n: 3, has: [DOUGH, TOMATO, CHEESE, NONE] }
+                w.d[0] = Dragon { on: true, x: RIGHT - 150.0, y: 600.0, mark: 8 }
+            }
+            w.pet_x = 40.0
+            w.pet_y = 600.0
+        }
+        if trial == "map" || trial == "map2" || trial == "shop" || trial == "hats" {
+            screen = if trial.starts_with("map") { .Map } else { .Shop }
+            saved = Saved { stars: [3, 3, 2, 1, 3, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0], coins: 87, have: [7, 1, 0], hats: 0b110011, grown: 1 }
+            if trial == "map2" { people = 2; saved.stars = [3, 3, 3, 3, 3, 3, 3, 2, 3, 3, 3, 3, 2, 3, 3]; saved.have = [63, 63, 31]; saved.wear = [7, 5]; saved.best = 24; saved.grown = 2 }
+            if trial == "hats" { shop.row = 3; shop.col = 5; saved.hats = 255; saved.wear = [6, 2] }
+            at = if trial == "map2" { 13 } else { 6 }
+        }
+        if trial == "join" { screen = .Join }
+        if trial == "win" || trial == "win1" || trial == "try" {
+            w = World.new(3, 1, 1)
+            w.over = true
+            stars = if trial == "win" { 3 } else if trial == "win1" { 1 } else { 0 }
+            w.coins = 23
+            for i in 0..w.ends.len() { w.ends[i] = if trial == "try" { 2 } else { 1 } }
+            screen = .Result
+        }
+        if trial == "grow1" || trial == "grow2" { screen = .Grow; grows = if trial == "grow1" { 1 } else { 2 }; people = if more == "2" { 2 } else { 1 } }
+        if trial == "ending" { screen = .Ending; saved.wear = [7, 5] }
+        if monkey { saved = Saved { stars: [3, 3, 2, 1, 3, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1], coins: 300, grown: 2 } }
+        if robot && more == "2" { people = 2 }
+        let (work, worst): (f32, f32) = (0.0, 0.0)
+        let (frames, slow): (u32, u32) = (0, 0)
+        if more == "work" { g.frame_rate(60.0) }
+
+        while g.next() {
+            let dt = g.dt()
+            let t = g.time().to_f32()
+            let v = rk.View.of(g)
+            age += dt
+            no = rk.max(0.0, no - dt * 2.4)
+            if trial == "lineup" { lineup(mut g, b.a); continue }
+            if trial == "guests" { lineup_guests(mut g, b.a, b.m); continue }
+            if trial == "food" { lineup_food(mut g, b.a); continue }
+            if measured.len() > 0 {
+                v.hud(mut g)
+                g.font_size(24.0)
+                g.color(white())
+                g.text(measured, 30.0, 20.0)
+                continue
+            }
+            hands.read(g)
+            if robot {
+                // It presses A on each screen, and it goes to the shop when it has coins.
+                let h = hands.all
+                let push = std.f32.fract(t * 0.9) < 0.3
+                h.next(rk.Hand { a: push && screen != .Play, x: if push && screen == .Shop { 1.0 } else { 0.0 } })
+                hands.all = h
+            }
+            if monkey { hands.all = any_hand(mut g, hands.all); hands.one = any_hand(mut g, hands.one); hands.two = any_hand(mut g, hands.two); if g.random(0.0, 1.0) < 0.002 { pause.on = !pause.on } }
+            let wish = pause.update(mut g, hands, screen != .Title)
+            if wish == .Again && (screen == .Play || screen == .Result) { next = .Play; wipe.close() }
+            if wish == .Home { next = .Title; wipe.close() }
+            let free = !wipe.busy() && !pause.on
+            let h = hands.all
+            if free && (screen == .Title || screen == .Map || screen == .Shop) && (h.step_x != 0 && screen != .Title || h.step_y != 0) { g.play_with(snd.move_, b2d.Play { volume: 0.6 }) }
+
+            // -------------------------------------------------------- one step of the game
+            if !pause.on {
+                if screen == .Title || screen == .Join || screen == .Play || screen == .Result {
+                    let plays = screen == .Play && !auto && !robot
+                    for i in 0..w.people {
+                        let q = hs[i]
+                        if plays { q = if w.people == 1 { hands.all } else if i == 0 { hands.one } else { hands.two } } else if screen == .Result { q.next(rk.Hand {}) } else { q.next(w.drive(i, hs[i], 0.7, dt)) }
+                        hs[i] = q
+                    }
+                    if !still { w.update(dt, hs) }
+                    show.take(w)
+                    show.update(g, w, dt)
+                    snd.events(mut g, w, if screen == .Title || screen == .Join { 0.0 } else { 1.0 })
+                    w.events.clear()
+                }
+                if screen == .Ending {
+                    show.shake.update(g)
+                    if std.f32.fract(t * 0.8) < dt * 0.8 { show.cheer(g); g.play_with(snd.firework, b2d.Play { volume: 0.4, pitch: g.random(0.8, 1.3), pan: g.random(-0.6, 0.6) }) }
+                    show.update(g, w, dt)
+                }
+                match screen {
+                    .Title => {
+                        if w.after > 2.0 && free { w = show_day(saved, mut g); show = Show.new(g.random_below(1000)) }
+                        if menu.update(g, h, 4) is .Some(n) {
+                            if free {
+                                g.play(snd.choose)
+                                if n == 3 { if !monkey { g.quit() } }
+                                else if n == 2 { from = .Title; next = .Shop; wipe.close() }
+                                else { people = if n == 0 && more != "2" { 1 } else { 2 }; next = if people == 1 { .Map } else { .Join }; wipe.close() }
+                            }
+                        }
+                    }
+                    .Join => {
+                        if join.update(g, mut hands) && free { g.play(snd.choose); next = .Map; wipe.close() }
+                        if hands.all.b_hit && free { next = .Title; wipe.close() }
+                    }
+                    .Map => {
+                        if free { at = map_step(at, h) }
+                        if h.b_hit && free { next = .Title; wipe.close() }
+                        if h.a_hit && free && age > 0.35 {
+                            let day = if at == 18 { PARTY } else { at }
+                            if at == 15 { g.play(snd.choose); next = .Title; wipe.close() }
+                            else if at == 16 { g.play(snd.choose); from = .Map; next = .Shop; wipe.close() }
+                            else if at == 17 { g.play(snd.choose); saved.speed = (saved.speed + 1) % 3; if real { saved.write(mut g) } }
+                            else if saved.open(day) { g.play(snd.dish); g.play(snd.choose); fails = 0; next = .Play; wipe.close() }
+                            else { no = 1.0; g.play(snd.no) }
+                        }
+                    }
+                    .Shop => {
+                        if free {
+                            let what = shop.update(mut saved, h, dt)
+                            if what == 2 { g.play(snd.buy); g.play(snd.coin2); g.play_with(snd.cute[2], b2d.Play { volume: 0.6 }); if real { saved.write(mut g) } }
+                            if what == 3 { g.play(snd.take); if real { saved.write(mut g) } }
+                            if what == 4 { g.play_with(snd.no, b2d.Play { volume: 0.7 }) }
+                            if h.b_hit || robot && age > 9.0 { next = if from == .Title { .Title } else { .Map }; wipe.close() }
+                        }
+                    }
+                    .Play => {
+                        if w.over && w.after > (if w.day.feast { 2.6 } else { 0.9 }) && free && !start.starts_with("day") {
+                            // Count the day, and show the stars.
+                            stars = if w.party { 1 } else { w.stars() }
+                            saved.coins = least((saved.coins + w.coins).to_u64(), 99999)
+                            if w.party { if w.glad() > saved.best { saved.best = w.glad() } }
+                            else {
+                                if stars == 0 { fails += 1 } else { fails = 0 }
+                                if stars > saved.stars[w.n] { saved.stars[w.n] = stars }
+                                grows = 0
+                                if w.day.feast && stars > 0 && w.day.place < 2 && saved.grown <= w.day.place.to_u32() { grows = w.day.place + 1; saved.grown = grows.to_u32() }
+                                ends = w.n == 14 && stars > 0
+                            }
+                            if real { saved.write(mut g) }
+                            tune.quiet = 4.0
+                            g.play_with(if stars > 0 { snd.win } else { snd.oops }, b2d.Play { volume: 0.7 })
+                            screen = .Result
+                            age = 0.0
+                        }
+                    }
+                    .Result => {
+                        for i in 0..stars { let k = 0.45 + 0.38 * i.to_f32() + 0.12; if age >= k && age - dt < k && !w.party { g.play_with(snd.perfect, b2d.Play { volume: 0.4, pitch: 1.0 + 0.16 * i.to_f32() }) } }
+                        if age > 1.2 && free {
+                            if h.a_hit {
+                                g.play(snd.choose)
+                                if w.party || stars == 0 { next = .Play }
+                                else if grows > 0 { next = .Grow }
+                                else if ends { next = .Ending }
+                                else { if w.n < 14 { at = w.n + 1 }; next = .Map }
+                                wipe.close()
+                            } else if h.b_hit { next = .Map; wipe.close() }
+                        }
+                    }
+                    .Grow => {
+                        if age >= 1.7 && age - dt < 1.7 { g.play(snd.rise); g.play_with(snd.cute[1], b2d.Play { volume: 0.8, pitch: 0.8 }); g.play(snd.perfect) }
+                        if age > 3.4 && h.a_hit && free { g.play(snd.choose); at = grows * 5; next = .Map; wipe.close() }
+                    }
+                    .Ending => { if age > 4.0 && (h.a_hit && !robot || h.b_hit || age > 40.0) && free { g.play(snd.choose); saved.ended = 1; if real { saved.write(mut g) }; next = .Title; wipe.close() } }
+                }
+                tune.play(mut g, if screen == .Play || screen == .Result { if w.day.feast || w.party { "m_feast.ogg" } else { SONGS[w.day.place] } } else if screen == .Ending { "m_feast.ogg" } else { "m_title.ogg" })
+                tune.update(mut g, dt)
+            }
+            // The circle is closed: this is the time to change the screen.
+            if wipe.update(dt) {
+                screen = next
+                age = 0.0
+                menu = rk.Menu.new()
+                join = rk.Join.new()
+                shop = Shop { row: if from == .Map && at < 15 { at / 5 } else { 0 } }
+                if next == .Map && at > 14 && at != 18 { at = saved.now() }
+                if next == .Title { w = show_day(saved, mut g); show = Show.new(g.random_below(1000)); people = 1 }
+                if next == .Play {
+                    let day = if at == 18 { PARTY } else if at < 15 { at } else { 0 }
+                    w = World.new(day, people, g.random_below(100000).to_u32())
+                    w.calm = saved.speed == CALM
+                    w.fast = saved.speed == FAST
+                    // A day that went wrong gives more time at the next try.
+                    w.help = (if saved.speed == FAST { 0.55 } else { 1.0 }) * (1.0 + 0.4 * rk.min(3.0, fails.to_f32()))
+                    show = Show.new(g.random_below(1000))
+                    hs = [rk.Hand {}, rk.Hand {}]
+                }
+                if next == .Ending { show = Show.new(5) }
+            }
+            // -------------------------------------------------------- sound of the breath
+            let blow: [f32; 3] = [0.0, 0.0, 0.0]
+            if screen == .Play || screen == .Result { blow = w.blows() }
+            if screen == .Grow && age > 2.7 { blow[grows] = 0.8 }
+            snd.breath(mut g, blow, if pause.on { 0.0 } else { 1.0 }, dt)
+
+            // -------------------------------------------------------- the picture
+            match screen {
+                .Title | .Join | .Play | .Result => {
+                    let dress = saved.dress(w.day.place)
+                    draw_kitchen(mut g, v, b, w, show, dress, t)
+                    let (_, cy) = eye(v)
+                    if screen == .Play || screen == .Result {
+                        draw_rings(mut g, b, w, t)
+                        draw_wishes(mut g, b, w, t)
+                        draw_marks(mut g, b, w, t)
+                        if !w.over {
+                            // The arrow shows the next step to a child who is new, or who does nothing for a long time.
+                            let new = w.day.lesson || (w.n == 5 || w.n == 10) && w.served < 3
+                            for i in 0..w.people { if new || w.d[i].idle > (if saved.speed == CALM { 5.0 } else { 9.0 }) { draw_arrow(mut g, b, w, i, t) } }
+                        }
+                    }
+                    show.draw_bits(mut g, b.a, b.f, v.w * 0.5 - 60.0, cy - v.h * 0.5 + 34.0)
+                    if screen == .Play || screen == .Result { draw_top(mut g, v, l, b, w, show, t) }
+                    if screen == .Result { draw_result(mut g, v, l, b, w, stars, w.coins, age, t) }
+                    if screen == .Title { draw_title(mut g, v, l, b, logo, menu, saved, age, t) }
+                    if screen == .Join { join.draw(mut g, v, l, hands, "Take and give", "Breathe", col(0x2FA88C), col(0xD8609C)) }
+                }
+                .Map => {
+                    let place = if at < 15 { at / 5 } else { saved.now() / 5 }
+                    draw_room(mut g, v, b, place, saved.have[place], t)
+                    draw_map(mut g, v, l, b, logo, at, people, saved, age, no, t)
+                }
+                .Shop => { let place = if shop.row < 3 { shop.row } else { 0 }; draw_room(mut g, v, b, place, saved.have[place], t); shade(mut g, v, 0.5); shop.draw(mut g, v, l, b, saved, t) }
+                .Grow => { draw_grow(mut g, v, l, b, grows, people, saved, age, t) }
+                .Ending => { draw_ending(mut g, v, l, b, saved, show, age, t) }
+            }
+            wipe.draw(mut g, v, b2d.hex(0x2A1420))
+            pause.draw(mut g, v, l)
+            if more == "work" {
+                frames += 1
+                let q = g.stats().work
+                if frames > 60 { work += q; if q > worst { worst = q }; if q > 3.0 { slow += 1 } }
+                v.hud(mut g)
+                rk.words(mut g, l, "mean ${(work / rk.max(1.0, frames.to_f32() - 60.0) * 1000.0).to_u32()} us, most ${(worst * 1000.0).to_u32()} us, slow ${slow}, quads ${g.stats().quads}", 30.0, v.h - 40.0, 28.0, l.paper, .Left)
+            }
+        }
+    }
+}

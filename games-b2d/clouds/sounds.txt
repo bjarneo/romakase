@@ -1,0 +1,52 @@
+drink | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+gust | https://opengameart.org/content/25-sounds-from-avalanche-minigame | CC0 | by fvcalderan
+m_cool0 | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_cool1 | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_hills0 | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_hills1 | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_moon0 | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_moon1 | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_title | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_warm0 | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_warm1 | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_win | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+page | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+rain | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+s_all | made for this game with art/voices.py | own sound
+s_bow | made for this game with art/voices.py | own sound
+s_burp | made for this game with art/voices.py | own sound
+s_catch | made for this game with art/voices.py | own sound
+s_choose | made for this game with art/voices.py | own sound
+s_empty | made for this game with art/voices.py | own sound
+s_flower | made for this game with art/voices.py | own sound
+s_gold | made for this game with art/voices.py | own sound
+s_ice | made for this game with art/voices.py | own sound
+s_join | made for this game with art/voices.py | own sound
+s_part | made for this game with art/voices.py | own sound
+s_stage | made for this game with art/voices.py | own sound
+s_tick | made for this game with art/voices.py | own sound
+s_wish | made for this game with art/voices.py | own sound
+s_yawn | made for this game with art/voices.py | own sound
+snow | https://opengameart.org/content/41-snow-shoe-steps | CC0 | by Corsica_S
+splash | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+v_baa | made for this game with art/voices.py | own sound
+v_buzz | made for this game with art/voices.py | own sound
+v_chirp | made for this game with art/voices.py | own sound
+v_giggle | made for this game with art/voices.py | own sound
+v_hey | made for this game with art/voices.py | own sound
+v_hoot | made for this game with art/voices.py | own sound
+v_meow | made for this game with art/voices.py | own sound
+v_moo | made for this game with art/voices.py | own sound
+v_oink | made for this game with art/voices.py | own sound
+v_purr | made for this game with art/voices.py | own sound
+v_quack | made for this game with art/voices.py | own sound
+v_ribbit | made for this game with art/voices.py | own sound
+v_roar | made for this game with art/voices.py | own sound
+v_robot | made for this game with art/voices.py | own sound
+v_squeak | made for this game with art/voices.py | own sound
+v_star | made for this game with art/voices.py | own sound
+v_trumpet | made for this game with art/voices.py | own sound
+v_whale | made for this game with art/voices.py | own sound
+v_woof | made for this game with art/voices.py | own sound
+water | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+wind | https://opengameart.org/content/wind1 | CC0 | by Luke.RUSTLTD

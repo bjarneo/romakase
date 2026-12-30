@@ -1,0 +1,333 @@
+/// The still pictures of a place: the ground with its cloths, the forest of grass behind it, its sides, and what is close to the eye.
+/// Each part is made one time and kept in a layer.
+namespace game
+
+struct Ground {
+    base: b2d.Layer
+    /// Three rows behind the picnic, from far to near.
+    rows: Vec<b2d.Layer>
+    sides: b2d.Layer
+    front: b2d.Layer
+    made: bool
+}
+/// The colours of a place.
+@derive(Copy)
+struct Tone { ground: b2d.Color, light: b2d.Color, dark: b2d.Color, high: b2d.Color, low: b2d.Color, haze: b2d.Color, water: b2d.Color, water_light: b2d.Color, bank: b2d.Color }
+fn tone(place: u8) -> Tone {
+    match place {
+        0 => Tone { ground: b2d.hex(0x7CC04A), light: b2d.hex(0x90D058), dark: b2d.hex(0x66A93E), high: b2d.hex(0xFFE9A8), low: b2d.hex(0x9FCB52), haze: b2d.hex(0xFFE58A), water: b2d.hex(0x4FB4E8), water_light: b2d.hex(0x9BE0FA), bank: b2d.hex(0x8A6238) }
+        1 => Tone { ground: b2d.hex(0xF3D595), light: b2d.hex(0xFBE5B4), dark: b2d.hex(0xE2BC76), high: b2d.hex(0x7FD3F2), low: b2d.hex(0xE8F6F0), haze: b2d.hex(0xFFF3C8), water: b2d.hex(0x35B7D6), water_light: b2d.hex(0x9CEBEE), bank: b2d.hex(0xC79A58) }
+        2 => Tone { ground: b2d.hex(0xC98A52), light: b2d.hex(0xD99C62), dark: b2d.hex(0xB27542), high: b2d.hex(0x8FC4EE), low: b2d.hex(0xF6E4E8), haze: b2d.hex(0xE8F2FF), water: b2d.hex(0x3A2230), water_light: b2d.hex(0x5A3846), bank: b2d.hex(0x7C4A28) }
+        _ => Tone { ground: b2d.hex(0x3F6E8E), light: b2d.hex(0x4C7F9C), dark: b2d.hex(0x355F80), high: b2d.hex(0x1F1B4A), low: b2d.hex(0x53468E), haze: b2d.hex(0x5A4FA8), water: b2d.hex(0xF29A2E), water_light: b2d.hex(0xFFD37A), bank: b2d.hex(0x2A4766) }
+    }
+}
+/// The top left corner of the still picture. It is larger than the place on all sides, because the camera sees a little more.
+const FLOOR_X: f32 = -190.0
+const FLOOR_Y: f32 = -60.0
+/// Draw the ground: the still picture, or the shapes where the camera sees more than the picture has.
+fn Ground.show(o: Ground, mut g: b2d.Game, a: Art, l: Level, x0: f32, y0: f32, x1: f32, y1: f32) needs { b2d.Host } {
+    let (w, h) = (rk.min(FLOOR_W, l.w + 380.0), rk.min(FLOOR_H, l.h + 270.0))
+    // Above FLOOR_Y are the rows behind the picnic.
+    let inside = a.floor_k > 0.0 && x0 >= FLOOR_X && x1 <= FLOOR_X + w && y1 <= FLOOR_Y + h
+    if !inside { g.layer(o.base); return }
+    g.place(a.floor.image.part(0.0, 0.0, w * a.floor_k, h * a.floor_k), b2d.Place { x: FLOOR_X, y: FLOOR_Y, sx: 1.0 / a.floor_k, sy: 1.0 / a.floor_k })
+    let _ = y0
+}
+fn Ground.free(mut o: Ground, mut g: b2d.Game) needs { b2d.Host } {
+    if !o.made { return }
+    g.free_layer(o.base)
+    for r in o.rows { g.free_layer(r) }
+    g.free_layer(o.sides)
+    g.free_layer(o.front)
+    o.made = false
+}
+fn Ground.make(mut g: b2d.Game, a: Art, w: World) -> Ground needs { b2d.Host } {
+    let l = w.level
+    let t = tone(l.place)
+    let dice = b2d.Random.new(l.n * 31 + 7)
+    g.begin_layer()
+    floor(mut g, a, w, t, mut dice)
+    let base = g.end_layer()
+    if a.floor_k > 0.0 {
+        g.begin_canvas(a.floor)
+        g.clear(t.ground)
+        g.scale(a.floor_k, a.floor_k)
+        g.move_by(-FLOOR_X, -FLOOR_Y)
+        g.color(white())
+        g.layer(base)
+        g.end_canvas()
+    }
+    let rows: Vec<b2d.Layer> = []
+    for i in 0..3u32 {
+        g.begin_layer()
+        row(mut g, a, l, i, mut dice)
+        rows.push(g.end_layer())
+    }
+    g.begin_layer()
+    sides(mut g, a, l, mut dice)
+    let side = g.end_layer()
+    g.begin_layer()
+    front(mut g, a, l, mut dice)
+    Ground { base, rows, sides: side, front: g.end_layer(), made: true }
+}
+
+/// The ground: colour in flat patches, small plants, cloths, and the edges of water.
+fn floor(mut g: b2d.Game, a: Art, w: World, t: Tone, mut dice: b2d.Random) needs { b2d.Host } {
+    let l = w.level
+    let (x0, y0, x1, y1) = (-700.0f32, -60.0f32, l.w + 700.0, l.h + 500.0)
+    g.color(t.ground)
+    g.rect(x0, y0, x1 - x0, y1 - y0)
+    if l.place == CABIN { planks(mut g, a, l, t, mut dice) } else {
+        for i in 0..70u32 {
+            let c = if i % 2 == 0 { t.light } else { t.dark }
+            let r = dice.range(60.0, 190.0)
+            blob(mut g, a.white, dice.range(x0, x1), dice.range(y0, y1), r, r * 0.55, i, 0.35, c.with_alpha(0.55))
+        }
+    }
+    if l.place == BEACH {
+        // Lines of the wind in the sand.
+        for i in 0..90u32 {
+            let (x, y) = (dice.range(x0, x1), dice.range(y0, y1))
+            g.color((if i % 3 == 0 { t.light } else { t.dark }).with_alpha(0.8))
+            g.line_width(4.0)
+            let points: Vec<f32> = []
+            for k in 0..9u32 { points.push(x + k.to_f32() * 16.0); points.push(y + sin(k.to_f32() * 0.8 + x) * 5.0) }
+            g.lines(points)
+        }
+    }
+    let small: [str] = match l.place { 0 => ["tuft", "clover", "tuft", "clover", "pebbles"], 1 => ["tuft_dry", "pebbles", "shell", "weed", "pebbles"], 2 => ["pebbles"], _ => ["tuft", "clover", "tuft", "clover", "tuft"] }
+    if l.place != CABIN {
+        let many = (l.w * l.h / 26000.0).to_u32() + 30
+        for i in 0..many {
+            let (x, y) = (dice.range(-200.0, l.w + 200.0), dice.range(20.0, l.h + 90.0))
+            if on_cloth(l, x, y, 40.0) || near_patch(l, x, y) { continue }
+            g.color(if l.place == PARTY { b2d.hex(0x7FA6D8) } else { b2d.hex(0xF4FFE8) })
+            let s = dice.range(0.34, 0.62) * (if small[(i % 5).to_u64() % small.len()] == "shell" { 0.5 } else { 1.0 })
+            rk.put_with(mut g, a.plant(small[(i % 5).to_u64() % small.len()]), x, y, dice.range(-0.12, 0.12), if dice.chance(0.5) { s } else { -s }, s)
+        }
+    }
+    g.color(white())
+    for c in l.cloths { cloth(mut g, a, c, l.n) }
+    if l.place == PARTY { for i in 0..150u32 {
+        // Paper dots and paper snakes from the party.
+        let (x, y) = (dice.range(0.0, l.w), dice.range(30.0, l.h))
+        let c = b2d.hex([0xFF6F9Fu32, 0xFFD84A, 0x7FE0C8, 0xFF9A4A, 0x8CC4FF][(i % 5).to_u64()])
+        g.push()
+        g.move_by(x, y)
+        g.turn(dice.range(0.0, 3.0))
+        g.color(c)
+        if i % 9 == 0 {
+            g.line_width(5.0)
+            let points: Vec<f32> = []
+            for k in 0..14u32 { points.push(k.to_f32() * 5.0 - 32.0); points.push(sin(k.to_f32() * 1.1) * 9.0) }
+            g.lines(points)
+        } else { g.ellipse(0.0, 0.0, 6.0, 3.6) }
+        g.pop()
+    } }
+    for i in 0..l.patches.len() { if l.patches[i].look != PUDDLE { patch(mut g, a, l, l.patches[i], i.to_u32(), t) } }
+    // Water comes in steps over all pools, so that pools that touch each other are one.
+    for step in 0..4u32 { for i in 0..l.patches.len() {
+        let p = l.patches[i]
+        if p.look != PUDDLE { continue }
+        let n = i.to_u32()
+        match step {
+            0 => blob(mut g, a.white, p.x, p.y, p.rx + 34.0, p.ry + 28.0, n, 0.07, if l.place == GARDEN { t.bank } else { shade(t.bank, 0.94) })
+            1 => blob(mut g, a.white, p.x, p.y, p.rx + 9.0, p.ry + 8.0, n, 0.07, ink())
+            2 => blob(mut g, a.white, p.x, p.y, p.rx + 2.0, p.ry + 2.0, n, 0.07, shade(t.water, 0.6))
+            _ => blob(mut g, a.white, p.x, p.y + 9.0, p.rx - 5.0, p.ry - 6.0, n, 0.07, t.water)
+        }
+    } }
+    // The shadow of the forest behind the picnic falls on the ground.
+    let dark = (if l.place == PARTY { b2d.hex(0x0E1440) } else { b2d.hex(0x2A5A2A) })
+    let deep = if l.place == BEACH || l.place == CABIN { b2d.hex(0x9A6A4A).with_alpha(0.35) } else { dark.with_alpha(0.55) }
+    rk.sky(mut g, a.white, x0, -60.0, x1 - x0, 150.0, deep, deep.with_alpha(0.0))
+    for (x, wide) in [(-150.0f32, 230.0f32), (l.w + 150.0, -230.0)] {
+        let (c, z) = (deep, deep.with_alpha(0.0))
+        g.quad(a.white, b2d.Corner { x, y: -60.0, color: c }, b2d.Corner { x: x + wide, y: -60.0, color: z }, b2d.Corner { x: x + wide, y: l.h + 300.0, color: z }, b2d.Corner { x, y: l.h + 300.0, color: c })
+    }
+}
+fn on_cloth(l: Level, x: f32, y: f32, more: f32) -> bool {
+    for c in l.cloths {
+        let (s, k) = (sin(-c.turn), cos(-c.turn))
+        let (dx, dy) = (x - c.x, (y - c.y) / Q)
+        if abs(dx * k - dy * s) < c.w * 0.5 + more && abs(dx * s + dy * k) < c.h * 0.5 / Q + more { return true }
+    }
+    false
+}
+fn near_patch(l: Level, x: f32, y: f32) -> bool {
+    for p in l.patches { if oval(x - p.x, y - p.y, p.rx + 40.0, p.ry + 40.0) < 1.0 { return true } }
+    if hyp(x - l.nx, y - l.ny) < 130.0 || l.race && hyp(x - l.nx2, y - l.ny2) < 130.0 { return true }
+    for p in l.props { if hyp(x - p.x, y - p.y) < 60.0 { return true } }
+    false
+}
+
+/// The wooden floor of the cabin: long boards with nails and rings.
+fn planks(mut g: b2d.Game, a: Art, l: Level, t: Tone, mut dice: b2d.Random) needs { b2d.Host } {
+    let high: f32 = 92.0
+    let y = -60.0f32
+    let n = 0u32
+    while y < l.h + 500.0 {
+        let x = -700.0 - dice.range(0.0, 300.0)
+        while x < l.w + 700.0 {
+            let long = dice.range(420.0, 760.0)
+            let c = match dice.below(4) { 0 => t.light, 1 => t.dark, 2 => b2d.hex(0xD0925A), _ => t.ground }
+            g.color(c)
+            g.rect(x, y, long, high)
+            g.color(t.light.with_alpha(0.7))
+            g.rect(x, y + 5.0, long, 5.0)
+            g.color(b2d.hex(0x8A552F).with_alpha(0.55))
+            g.line_width(3.0)
+            for k in 0..3u32 {
+                let gy = y + 24.0 + k.to_f32() * 22.0
+                let gx = x + dice.range(20.0, long * 0.5)
+                let points: Vec<f32> = []
+                for m in 0..10u32 { points.push(rk.min(gx + m.to_f32() * 24.0, x + long - 8.0)); points.push(gy + sin(m.to_f32() * 0.7 + gx) * 3.6) }
+                g.lines(points)
+            }
+            if dice.chance(0.4) {
+                let (kx, ky) = (x + dice.range(80.0, long - 60.0), y + high * 0.5)
+                g.color(b2d.hex(0x8A552F))
+                g.ellipse(kx, ky, 17.0, 11.0)
+                g.color(b2d.hex(0x6B3D20))
+                g.ellipse(kx, ky, 9.0, 6.0)
+            }
+            g.color(b2d.hex(0x5A3220))
+            g.rect(x + long - 4.0, y, 5.0, high)
+            for (nx, ny) in [(x + 16.0, y + 20.0), (x + 16.0, y + high - 20.0), (x + long - 22.0, y + 20.0), (x + long - 22.0, y + high - 20.0)] { g.circle(nx, ny, 4.0) }
+            x += long
+        }
+        g.color(b2d.hex(0x5A3220))
+        g.rect(-700.0, y + high - 5.0, l.w + 1400.0, 6.0)
+        y += high
+        n += 1
+    }
+}
+
+// The patterns of the cloths.
+const GINGHAM_BLUE: u8 = 0
+const GINGHAM_YELLOW: u8 = 1
+const TOWEL_MINT: u8 = 2
+const TOWEL_BLUE: u8 = 3
+const RUG: u8 = 4
+const STARS: u8 = 5
+const DOTS: u8 = 6
+
+/// One cloth: a grid of small pieces that follow its folds.
+fn cloth(mut g: b2d.Game, a: Art, c: Cloth, n: u64) needs { b2d.Host } {
+    let nx = (c.w / 44.0).to_u64()
+    let ny = (c.h / 34.0).to_u64()
+    let (s, k) = (sin(c.turn), cos(c.turn))
+    let seed = (n * 7 + c.look.to_u64()).to_u32()
+    // Where a corner of the grid lies, and how much light it has.
+    let xs: Vec<f32> = []
+    let ys: Vec<f32> = []
+    let ls: Vec<f32> = []
+    for iy in 0..=ny { for ix in 0..=nx {
+        let u = ix.to_f32() / nx.to_f32() - 0.5
+        let v = iy.to_f32() / ny.to_f32() - 0.5
+        let wild = (b2d.noise(u * c.w / 130.0, v * c.h / 100.0, seed) - 0.5) * 16.0
+        let px = u * c.w + wild
+        let py = (v * c.h + (b2d.noise(u * c.w / 110.0 + 40.0, v * c.h / 120.0, seed) - 0.5) * 16.0) / Q
+        xs.push(c.x + px * k - py * s)
+        ys.push(c.y + (px * s + py * k) * Q)
+        // Folds: soft waves of light, and two sharp lines where it was folded.
+        let light = 1.0 - (b2d.noise(u * c.w / 210.0 + 9.0, v * c.h / 150.0 + u * 2.0, seed + 3) - 0.35) * 0.34
+        if ix == nx / 3 || ix == nx * 2 / 3 || iy == ny / 2 { light += 0.07 }
+        if ix == nx / 3 + 1 || ix == nx * 2 / 3 + 1 || iy == ny / 2 + 1 { light -= 0.07 }
+        ls.push(rk.min(light, 1.0))
+    } }
+    let row = nx + 1
+    // Its shadow, then a dark line around it, then the hem.
+    let around: Vec<u64> = []
+    for i in 0..nx { around.push(i) }
+    for i in 0..ny { around.push(i * row + nx) }
+    for i in 0..nx { around.push(ny * row + nx - i) }
+    for i in 0..=ny { around.push((ny - i) * row) }
+    let edge: Vec<f32> = []
+    for i in around { edge.push(xs[i]); edge.push(ys[i]) }
+    let dark = ink().with_alpha(0.26)
+    let mid = b2d.Corner { x: c.x + 10.0, y: c.y + 16.0, color: dark }
+    for i in 1..around.len() {
+        let (p, q) = (around[i - 1], around[i])
+        // A little larger than the cloth, so that it shows on all sides.
+        let k1 = 1.0 + 16.0 / rk.max(60.0, hyp(xs[p] - c.x, ys[p] - c.y))
+        let k2 = 1.0 + 16.0 / rk.max(60.0, hyp(xs[q] - c.x, ys[q] - c.y))
+        g.quad(a.white, mid, b2d.Corner { x: mid.x + (xs[p] - c.x) * k1, y: mid.y + (ys[p] - c.y) * k1, color: dark }, b2d.Corner { x: mid.x + (xs[q] - c.x) * k2, y: mid.y + (ys[q] - c.y) * k2, color: dark }, mid)
+    }
+    g.color(ink())
+    g.line_width(22.0)
+    g.lines(edge)
+    for iy in 0..ny { for ix in 0..nx {
+        let col = weave(c.look, ix, iy, nx, ny)
+        let i = iy * row + ix
+        let p = [i, i + 1, i + row + 1, i + row]
+        let e: [b2d.Corner; 4] = [b2d.Corner { x: 0.0, y: 0.0 }; 4]
+        for m in 0..4u64 { e[m] = b2d.Corner { x: xs[p[m]], y: ys[p[m]], color: shade(col, ls[p[m]]) } }
+        g.quad(a.white, e[0], e[1], e[2], e[3])
+    } }
+    g.color(hem(c.look))
+    g.line_width(12.0)
+    g.lines(edge)
+    if c.look == RUG || c.look == TOWEL_MINT || c.look == TOWEL_BLUE {
+        // Threads at the two short ends.
+        for side in [0u64, nx] { for i in 0..ny * 2 {
+            let j = i / 2 * row + side
+            let j2 = j + row
+            let m = (i % 2).to_f32() * 0.5 + 0.25
+            let (x, y) = (rk.mix(xs[j], xs[j2], m), rk.mix(ys[j], ys[j2], m))
+            let out: f32 = if side == 0 { -26.0 } else { 26.0 }
+            g.color(ink())
+            g.line_width(11.0)
+            g.line(x, y, x + out * k, y + out * s * Q + 3.0)
+            g.color(hem(c.look))
+            g.line_width(5.0)
+            g.line(x, y, x + out * k, y + out * s * Q + 3.0)
+        } }
+    }
+}
+fn shade(c: b2d.Color, l: f32) -> b2d.Color { b2d.Color { r: c.r * (0.25 + 0.75 * l), g: c.g * (0.2 + 0.8 * l), b: c.b * (0.12 + 0.88 * l), a: c.a } }
+fn hem(look: u8) -> b2d.Color {
+    b2d.hex(match look { 0 => 0xF4F8FF, 1 => 0xFFF6DA, 2 => 0xF2FFF8, 3 => 0xFFFFFF, 4 => 0xF2D9A8, 5 => 0xFFD84A, _ => 0xFF8FB4 })
+}
+/// The colour of one piece of a cloth.
+fn weave(look: u8, ix: u64, iy: u64, nx: u64, ny: u64) -> b2d.Color {
+    let (ex, ey) = (ix % 2 == 0, iy % 2 == 0)
+    match look {
+        0 => b2d.hex(if ex && ey { 0x3F8FE0 } else if ex || ey { 0x9CCBF6 } else { 0xFFFFFF })
+        1 => b2d.hex(if ex && ey { 0xF5B62E } else if ex || ey { 0xFFDF85 } else { 0xFFFBEE })
+        2 => b2d.hex(match ix % 6 { 0 => 0x4CC9AE, 1 => 0x4CC9AE, 2 => 0xF6FFFB, 3 => 0xFFD978, 4 => 0xF6FFFB, _ => 0x8FE3D0 })
+        3 => b2d.hex(match ix % 5 { 0 => 0x3E7FD0, 1 => 0x5FA0EA, 2 => 0xFFFFFF, 3 => 0xFF9A6A, _ => 0xFFFFFF })
+        4 => {
+            let (dx, dy) = (std.num.min(ix, nx - 1 - ix), std.num.min(iy, ny - 1 - iy))
+            let ring = std.num.min(dx, dy)
+            if ring == 1 { b2d.hex(0xE9C27A) } else if ring == 3 { b2d.hex(if (ix + iy) % 2 == 0 { 0xF4E3BC } else { 0x3F7F86 }) } else if ring < 5 { b2d.hex(0x3F7F86) } else { b2d.hex(if (ix + iy) % 4 == 0 || (ix + ny - iy) % 4 == 0 { 0xE9C27A } else { 0x2F6670 }) }
+        }
+        5 => b2d.hex(if (ix * 7 + iy * 11) % 13 == 0 { 0xFFE27A } else if (ix + iy) % 2 == 0 { 0x7A5BC4 } else { 0x8769D0 })
+        _ => b2d.hex(if ex && ey { 0xFF9CC0 } else { 0xFFF1F6 })
+    }
+}
+
+/// The still part of gaps and syrup.
+fn patch(mut g: b2d.Game, a: Art, l: Level, p: Patch, seed: u32, t: Tone) needs { b2d.Host } {
+    match p.look {
+        1 => {
+            // A gap: dark, with its far wall in the light.
+            let (x, y, w, h) = (p.x - p.rx, p.y - p.ry, p.rx * 2.0, p.ry * 2.0)
+            g.color(ink())
+            g.round_rect(x - 7.0, y - 7.0, w + 14.0, h + 14.0, 12.0)
+            g.color(t.water)
+            g.round_rect(x, y, w, h, 7.0)
+            rk.sky(mut g, a.white, x + 3.0, y, w - 6.0, rk.min(h * 0.6, 60.0), t.bank, t.water)
+            g.color(t.light)
+            g.rect(x + 2.0, y - 4.0, w - 4.0, 5.0)
+        }
+        _ => {
+            let c = b2d.hex(0xE08A1E)
+            blob(mut g, a.white, p.x + 6.0, p.y + 10.0, p.rx + 16.0, p.ry + 14.0, seed, 0.3, ink().with_alpha(0.25))
+            blob(mut g, a.white, p.x, p.y, p.rx + 14.0, p.ry + 12.0, seed, 0.3, ink())
+            blob(mut g, a.white, p.x, p.y, p.rx + 7.0, p.ry + 6.0, seed, 0.3, b2d.hex(0xB86212))
+            blob(mut g, a.white, p.x - 2.0, p.y - 4.0, p.rx, p.ry, seed, 0.3, c)
+            blob(mut g, a.white, p.x - p.rx * 0.2, p.y - p.ry * 0.25, p.rx * 0.6, p.ry * 0.5, seed + 9, 0.3, b2d.hex(0xF6B23C))
+        }
+    }
+}

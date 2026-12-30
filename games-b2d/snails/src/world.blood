@@ -1,0 +1,277 @@
+/// The rules without a picture: who owns which cell, and how a closed loop fills. The picture reads `stamps` and `events`.
+namespace game
+
+/// A brush stroke for the picture: a line with round ends. Colour 0 takes paint away.
+@derive(Copy)
+struct Stamp { x0: f32, y0: f32, x1: f32, y1: f32, r: f32, c: u8 }
+
+@derive(Copy, Eq)
+enum Ev { Shoot, Splash, Fill, Bounce, Hit, Load, Get, Burst, Gnome, Gulp, Burp, Salt, Jump, Land, Skip, Bloom, Square, Train, Jelly, Wrap, Hop, Wash, Eek, Star }
+/// Something that happened: the picture and the sounds answer to it.
+@derive(Copy)
+struct Event { what: Ev, x: f32, y: f32, size: f32, c: u8, who: u32 }
+
+/// How a round is played.
+@derive(Copy, Eq)
+enum Rule { Race, Solo, Free, Demo, Lesson }
+
+/// A loop that fills now: its cells in the order of the wave.
+struct Fill { c: u8, cells: Vec<u32>, at: u64, t: f32, long: f32, x: f32, y: f32 }
+
+struct World {
+    a: Garden
+    rule: Rule
+    /// 0 is ground, 1 is no ground, and 2 is water.
+    kind: Vec<u8>
+    /// 0 is grey, and all others are a colour.
+    own: Vec<u8>
+    count: [u32; 9]
+    total: u32
+    snails: Vec<Snail>
+    things: Vec<Thing>
+    stamps: Vec<Stamp>
+    events: Vec<Event>
+    fills: Vec<Fill>
+    seen: Vec<u8>
+    queue: Vec<u32>
+    time: f32
+    turn: u64
+    next_thing: f32
+    /// How many cells the last loop of each snail had, for the numbers of a test.
+    loops: [u32; 5]
+    dice: b2d.Random
+    /// Paint needs no measure of time here: the snails wait at the start.
+    hold: bool
+}
+
+fn cell_at(x: f32, y: f32) -> u64 {
+    let cx = rk.clamp(x / CELL, 0.0, GW.to_f32() - 1.0).to_u64()
+    let cy = rk.clamp(y / CELL, 0.0, GH.to_f32() - 1.0).to_u64()
+    cy * GW + cx
+}
+fn cell_x(i: u64) -> f32 { ((i % GW).to_f32() + 0.5) * CELL }
+fn cell_y(i: u64) -> f32 { ((i / GW).to_f32() + 0.5) * CELL }
+
+fn World.new(kind: u64, rule: Rule, seed: u64) -> World {
+    let a = Garden.new(kind)
+    let w = World {
+        rule, kind: Vec.filled<u8>(CELLS, 0), own: Vec.filled<u8>(CELLS, 0), count: [0, 0, 0, 0, 0, 0, 0, 0, 0], total: 0, snails: [], things: [], stamps: [], events: [], fills: []
+        seen: Vec.filled<u8>(CELLS, 0), queue: [], time: 0.0, turn: 0, next_thing: 5.0, loops: [0, 0, 0, 0, 0], dice: b2d.Random.new(seed * 7919 + kind * 31 + 5), hold: false, a: move a
+    }
+    w.furnish()
+    for i in 0..CELLS {
+        let (x, y) = (cell_x(i), cell_y(i))
+        if w.a.wet(x, y) > 0.0 { w.kind[i] = 2 }
+        if w.a.edge(x, y) < 1.0 { w.kind[i] = 1 }
+        for f in w.a.walls { if f.depth(x, y) > 0.0 { w.kind[i] = 1 } }
+        for q in w.things { if q.solid() && std.f32.hypot(q.x - x, q.y - y) < q.r - 3.0 && !q.moves() { w.kind[i] = 1 } }
+        if w.kind[i] == 0 { w.total += 1 }
+    }
+    w.count[0] = w.total
+    w
+}
+
+fn World.say(mut w: World, what: Ev, x: f32, y: f32, size: f32, c: u8, who: u32) {
+    if w.events.len() < 200 { w.events.push(Event { what, x, y, size, c, who }) }
+}
+
+/// The part of the ground that a colour owns, from 0 to 1.
+fn World.share(w: World, c: u64) -> f32 { w.count[c].to_f32() / rk.max(1.0, w.total.to_f32()) }
+fn World.owner(w: World, x: f32, y: f32) -> u8 { w.own[cell_at(x, y)] }
+
+fn World.give(mut w: World, i: u64, c: u8) {
+    let was = w.own[i]
+    w.count[was.to_u64()] -= 1
+    w.count[c.to_u64()] += 1
+    w.own[i] = c
+}
+
+/// Paint a line. Returns how many cells are new for this colour.
+fn World.dab(mut w: World, c: u8, x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> u32 {
+    let got = w.dab_at(c, x0, y0, x1, y1, r)
+    if w.a.wraps {
+        let low = rk.min(x0, x1) - r
+        let high = rk.max(x0, x1) + r
+        if low < 0.0 { got += w.dab_at(c, x0 + FW, y0, x1 + FW, y1, r) }
+        if high > FW { got += w.dab_at(c, x0 - FW, y0, x1 - FW, y1, r) }
+    }
+    got
+}
+fn World.dab_at(mut w: World, c: u8, x0: f32, y0: f32, x1: f32, y1: f32, r: f32) -> u32 {
+    w.stamps.push(Stamp { x0, y0, x1, y1, r, c })
+    let got: u32 = 0
+    let lx = rk.clamp((rk.min(x0, x1) - r) / CELL, 0.0, GW.to_f32()).to_u64()
+    let hx = rk.clamp((rk.max(x0, x1) + r) / CELL + 1.0, 0.0, GW.to_f32()).to_u64()
+    let ly = rk.clamp((rk.min(y0, y1) - r) / CELL, 0.0, GH.to_f32()).to_u64()
+    let hy = rk.clamp((rk.max(y0, y1) + r) / CELL + 1.0, 0.0, GH.to_f32()).to_u64()
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let l2 = dx * dx + dy * dy
+    // A cell counts when the paint covers its middle.
+    let r2 = (r - 1.0) * (r - 1.0)
+    for cy in ly..hy {
+        let y = (cy.to_f32() + 0.5) * CELL - y0
+        for cx in lx..hx {
+            let i = cy * GW + cx
+            if w.kind[i] != 0 || w.own[i] == c { continue }
+            let x = (cx.to_f32() + 0.5) * CELL - x0
+            let k = if l2 > 0.01 { rk.clamp((x * dx + y * dy) / l2, 0.0, 1.0) } else { 0.0 }
+            let (qx, qy) = (x - dx * k, y - dy * k)
+            if qx * qx + qy * qy > r2 { continue }
+            w.give(i, c)
+            got += 1
+        }
+    }
+    got
+}
+
+/// Look for ground that the paint of a colour closes in, and fill it. With a rainbow, each paint is a wall.
+/// Returns how many cells the loop won.
+fn World.close(mut w: World, c: u8, rainbow: bool, x: f32, y: f32) -> u32 {
+    for i in 0..CELLS { w.seen[i] = 0 }
+    w.queue.clear()
+    // Start outside: from all cells at the edge of the field.
+    for cx in 0..GW { w.look(cx, c, rainbow); w.look((GH - 1) * GW + cx, c, rainbow) }
+    for cy in 0..GH { w.look(cy * GW, c, rainbow); w.look(cy * GW + GW - 1, c, rainbow) }
+    let at: u64 = 0
+    while at < w.queue.len() {
+        let i = w.queue[at].to_u64()
+        at += 1
+        let cx = i % GW
+        if cx > 0 { w.look(i - 1, c, rainbow) } else if w.a.wraps { w.look(i + GW - 1, c, rainbow) }
+        if cx + 1 < GW { w.look(i + 1, c, rainbow) } else if w.a.wraps { w.look(i + 1 - GW, c, rainbow) }
+        if i >= GW { w.look(i - GW, c, rainbow) }
+        if i + GW < CELLS { w.look(i + GW, c, rainbow) }
+    }
+    // What the way from outside did not reach is inside. The wave starts near the snail.
+    let inside: u32 = 0
+    let first: u64 = CELLS
+    let near: f32 = 999999.0
+    for i in 0..CELLS {
+        if w.seen[i] != 0 || w.kind[i] != 0 || w.own[i] == c || (rainbow && w.own[i] != 0) { continue }
+        inside += 1
+        let far = std.f32.hypot(cell_x(i) - x, cell_y(i) - y)
+        if far < near { near = far; first = i }
+    }
+    if inside == 0 { return 0 }
+    // More than one loop can close at once, so each part starts its own wave.
+    let cells: Vec<u32> = []
+    let (mx, my): (f32, f32) = (0.0, 0.0)
+    let start = first
+    while start < CELLS {
+        let from = cells.len()
+        cells.push(start.to_u32())
+        w.seen[start] = 2
+        let k = from
+        while k < cells.len() {
+            let i = cells[k].to_u64()
+            k += 1
+            let cx = i % GW
+            if cx > 0 { w.wave(i - 1, c, rainbow, mut cells) }
+            if cx + 1 < GW { w.wave(i + 1, c, rainbow, mut cells) }
+            if i >= GW { w.wave(i - GW, c, rainbow, mut cells) }
+            if i + GW < CELLS { w.wave(i + GW, c, rainbow, mut cells) }
+        }
+        start = CELLS
+        for i in 0..CELLS { if w.seen[i] == 0 && w.kind[i] == 0 && w.own[i] != c && (!rainbow || w.own[i] == 0) { start = i; break } }
+    }
+    let won: Vec<u32> = []
+    for i in cells {
+        let k = i.to_u64()
+        mx += cell_x(k)
+        my += cell_y(k)
+        if w.kind[k] == 0 { w.give(k, c); won.push(i) }
+    }
+    let n = won.len().to_u32()
+    let all = rk.max(1.0, cells.len().to_f32())
+    if n >= 8 { w.say(.Fill, mx / all, my / all, n.to_f32(), c, 0) }
+    w.fills.push(Fill { c, cells: move won, at: 0, t: 0.0, x, y, long: rk.min(0.75, 0.16 + n.to_f32() * 0.0004) })
+    n
+}
+/// One step of the way from outside.
+fn World.look(mut w: World, i: u64, c: u8, rainbow: bool) {
+    if w.seen[i] != 0 { return }
+    if w.own[i] == c || (rainbow && w.own[i] != 0) { return }
+    w.seen[i] = 1
+    w.queue.push(i.to_u32())
+}
+/// One step of the wave inside. It also goes over water and walls.
+fn World.wave(mut w: World, i: u64, c: u8, rainbow: bool, mut cells: Vec<u32>) {
+    if w.seen[i] != 0 || w.own[i] == c || (rainbow && w.own[i] != 0) { return }
+    w.seen[i] = 2
+    cells.push(i.to_u32())
+}
+
+/// The waves paint their cells. A cell that another snail took in the meantime stays as it is.
+fn World.flow(mut w: World, dt: f32) {
+    for n in 0..w.fills.len() {
+        let c = w.fills[n].c
+        w.fills[n].t += dt
+        let all = w.fills[n].cells.len()
+        let k = rk.clamp(w.fills[n].t / w.fills[n].long, 0.0, 1.0)
+        let to = (all.to_f32() * k * (0.45 + 0.55 * k) + 0.5).to_u64()
+        if k >= 1.0 { to = all }
+        while w.fills[n].at < to {
+            let i = w.fills[n].cells[w.fills[n].at].to_u64()
+            w.fills[n].at += 1
+            if w.own[i] == c { let (x, y) = (cell_x(i), cell_y(i)); 
+                w.stamps.push(Stamp { x0: x, y0: y, x1: x, y1: y, r: 12.5, c })
+            }
+        }
+    }
+    w.fills.retain({ (f) -> bool => f.at < f.cells.len() })
+}
+
+/// A round splash with fingers and drops around it.
+fn World.splash(mut w: World, c: u8, x: f32, y: f32, r: f32) {
+    let _ = w.dab(c, x, y, x, y, r * 0.8)
+    let n = (7.0 + r * 0.05).to_u32()
+    let turn = w.dice.range(0.0, 6.28)
+    for i in 0..n {
+        let (s, k) = std.f32.sin_cos(turn + (i.to_f32() + w.dice.range(-0.3, 0.3)) / n.to_f32() * 6.2832)
+        let far = r * w.dice.range(0.82, 1.18)
+        let _ = w.dab(c, x + k * r * 0.5, y + s * r * 0.5, x + k * far, y + s * far, r * w.dice.range(0.13, 0.22))
+        if w.dice.chance(0.7) {
+            let out = far + r * w.dice.range(0.2, 0.42)
+            let _ = w.dab(c, x + k * out, y + s * out, x + k * out, y + s * out, r * w.dice.range(0.06, 0.12))
+        }
+    }
+    w.say(.Splash, x, y, r, c, 0)
+}
+
+/// One step of everything. `hands` are the people.
+fn World.step(mut w: World, dt: f32, hands: [rk.Hand; 2]) {
+    w.time += dt
+    for i in 0..w.snails.len() {
+        let s = w.snails[i]
+        let hand = if s.person >= 0 { hands[s.person.to_u64()] } else { w.think(i, mut s, dt) }
+        w.slide(i, mut s, hand, dt)
+        w.snails[i] = s
+    }
+    w.meet()
+    w.live(dt)
+    // One snail in each step looks for its loops: this is quick enough for the eye, and cheap.
+    if w.snails.len() > 0 {
+        w.turn = (w.turn + 1) % w.snails.len()
+        let s = w.snails[w.turn]
+        if s.fresh {
+            w.snails[w.turn].fresh = false
+            let n = w.close(s.c, s.rainbow > 0.0, s.x, s.y)
+            if n >= 8 {
+                w.loops[w.turn] += n
+                w.snails[w.turn].glad = 1.0 + rk.min(0.8, n.to_f32() * 0.001)
+                w.snails[w.turn].plan = 0.0
+                w.scare(s.c)
+            }
+        }
+    }
+    w.flow(dt)
+}
+/// A loop fills under the feet of others: they jump up.
+fn World.scare(mut w: World, c: u8) {
+    for i in 0..w.snails.len() {
+        let s = w.snails[i]
+        if s.c == c || s.z > 0.0 { continue }
+        let at = cell_at(s.x, s.y)
+        if w.own[at] == c && w.seen[at] == 2 && s.st == .Slide { s.hop(210.0); s.oh = 0.8; w.snails[i] = s; w.say(.Eek, s.x, s.y, 1.0, s.c, i.to_u32()) }
+    }
+}

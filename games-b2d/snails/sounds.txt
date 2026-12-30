@@ -1,0 +1,50 @@
+bell | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+bloom | https://opengameart.org/content/80-cc0-creature-sfx | CC0 | by rubberduck
+bonk1 | https://opengameart.org/content/100-cc0-sfx-2 | CC0 | by rubberduck
+bonk2 | https://opengameart.org/content/100-cc0-sfx-2 | CC0 | by rubberduck
+bub1 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+burp | https://opengameart.org/content/80-cc0-creature-sfx | CC0 | by rubberduck
+burst | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+cheer | https://opengameart.org/content/freesound-620397-little-girl-saying-woo-hoo | CC0 | by LadyImperatrix | https://freesound.org/people/LadyImperatrix/sounds/620397/
+chess | https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips | CC0 | by Kenney
+choose | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+clap | https://opengameart.org/content/applause-in-a-large-hall-or-church | CC0 | by eXpl0it3r
+croak | https://opengameart.org/content/birdcricketfrog-and-mosquito-sounds | CC0 | by Aj_
+eek1 | https://opengameart.org/content/80-cc0-creature-sfx | CC0 | by rubberduck
+eek2 | https://opengameart.org/content/80-cc0-creature-sfx | CC0 | by rubberduck
+eek3 | https://opengameart.org/content/80-cc0-creature-sfx | CC0 | by rubberduck
+fill1 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+fill2 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+fill3 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+get | https://opengameart.org/content/level-up-power-up-coin-get-13-sounds | CC0 | by wobbleboxx
+glad1 | https://opengameart.org/content/80-cc0-creature-sfx | CC0 | by rubberduck
+glad2 | https://opengameart.org/content/80-cc0-creature-sfx | CC0 | by rubberduck
+grain | https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips | CC0 | by Kenney
+gulp | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+hop | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+jelly1 | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+jelly2 | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+jingle | https://opengameart.org/content/win-jingle | CC0 | by Fupi
+knock | https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips | CC0 | by Kenney
+m_calm | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_slide | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_sugar | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_title | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_wheels | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_win | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+move | https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips | CC0 | by Kenney
+no | https://opengameart.org/content/100-cc0-sfx-2 | CC0 | by rubberduck
+photo | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+pop1 | https://opengameart.org/content/bubble-sound-effects | CC0 | by BMacZero
+rise | https://opengameart.org/content/level-up-power-up-coin-get-13-sounds | CC0 | by wobbleboxx
+salt | https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips | CC0 | by Kenney
+shoot | https://opengameart.org/content/100-cc0-sfx-2 | CC0 | by rubberduck
+skip | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+snow | https://opengameart.org/content/freesound-378059-sfx-snowball-hit-02 | CC0 | by bajko | https://freesound.org/people/bajko/sounds/378059/
+splat1 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+splat2 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+splat3 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+splat4 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+star | https://opengameart.org/content/level-up-power-up-coin-get-13-sounds | CC0 | by wobbleboxx
+toot | https://opengameart.org/content/steam-whistle | CC0 | by bart
+vent | https://opengameart.org/content/100-cc0-sfx-2 | CC0 | by rubberduck

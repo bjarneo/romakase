@@ -1,0 +1,16 @@
+boing | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+cloth | https://opengameart.org/content/50-rpg-sound-effects | CC0 | by Kenney
+door | https://opengameart.org/content/50-rpg-sound-effects | CC0 | by Kenney
+land | https://opengameart.org/content/metal-impact-sounds | CC0 | by BMacZero
+m_city | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_corn | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_giant | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_meadow | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_snow | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_title | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_win | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+move | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+pop | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+throw | https://opengameart.org/content/swishes-sound-pack | CC0 | by artisticdude
+thud | https://opengameart.org/content/metal-impact-sounds | CC0 | by BMacZero
+v_*, l_*, beam, big, bonk, boost, catch, chute, crow, dark, drop, giant, gulp, in, long, press, star, wish | made for this game from numbers with art/voices.py | own sounds

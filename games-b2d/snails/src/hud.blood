@@ -1,0 +1,127 @@
+/// What lies over the garden while people play: who has how much, the clock, and large words.
+namespace game
+
+/// Text and boxes of the kit. After each of them, the colour is white again, so that pictures keep their colours.
+fn say(mut g: b2d.Game, l: rk.Look, s: str, x: f32, y: f32, size: f32, c: b2d.Color, at: rk.At) needs { b2d.Host } { rk.words(mut g, l, s, x, y, size, c, at); g.color(paper()) }
+fn note(mut g: b2d.Game, l: rk.Look, s: str, x: f32, y: f32, size: f32, c: b2d.Color, at: rk.At) needs { b2d.Host } { rk.plain(mut g, l, s, x, y, size, c, at); g.color(paper()) }
+/// The help line in front of a garden: a dark band keeps it easy to read.
+fn hint(mut g: b2d.Game, l: rk.Look, v: rk.View, pairs: [str]) needs { b2d.Host } {
+    g.color(b2d.hex(0x2A1B4A).with_alpha(0.72))
+    g.rect(0.0, v.h - 62.0, v.w, 62.0)
+    g.color(paper())
+    rk.help(mut g, l, v, pairs)
+}
+fn board(mut g: b2d.Game, l: rk.Look, x: f32, y: f32, w: f32, h: f32, c: b2d.Color) needs { b2d.Host } { rk.panel(mut g, l, x, y, w, h, c); g.color(paper()) }
+
+/// The small head of a snail, for the bar and for lists.
+fn mug(mut g: b2d.Game, a: Art, x: f32, y: f32, c: u8, shell: u64, size: f32, joy: bool, t: f32) needs { b2d.Host } {
+    let bob = std.f32.sin(t * 4.0 + c.to_f32() * 1.3) * 1.5 * size
+    let k = size
+    g.color(ink())
+    g.circle(x + 15.0 * k, y + 5.0 * k + bob, 15.0 * k)
+    g.color(skin(c))
+    g.circle(x + 15.0 * k, y + 5.0 * k + bob, 11.0 * k)
+    tinted(mut g, a.shell_low, x, y + 3.0 * k, 0.0, k * 0.8, k * 0.8, deep(c))
+    tinted(mut g, a.shell, x, y, 0.0, k * 0.8, k * 0.8, hue(c))
+    rk.put_with(mut g, a.pat[shell], x, y, 0.3, k * 0.8, k * 0.8)
+    rk.put_with(mut g, a.shine, x, y, 0.0, k * 0.8, k * 0.8)
+    for side in [0.0f32, 1.0] {
+        let (ex, ey) = (x + (13.0 + side * 13.0) * k, y - (15.0 - side * 1.0) * k + bob)
+        g.color(ink())
+        g.line_width(9.0 * k)
+        g.line(x + (12.0 + side * 8.0) * k, y + bob, ex, ey + 3.0 * k)
+        g.color(skin(c))
+        g.line_width(4.0 * k)
+        g.line(x + (12.0 + side * 8.0) * k, y + bob, ex, ey + 3.0 * k)
+        g.color(paper())
+        rk.put_with(mut g, a.eye, ex, ey, 0.0, k * 0.8, k * 0.8)
+        if joy { g.color(skin(c)); g.circle(ex, ey, 6.5 * k); g.color(paper()); rk.put_with(mut g, a.glad, ex, ey, 0.0, k * 0.56, k * 0.62) } else { rk.put_with(mut g, a.pupil, ex + 2.0 * k, ey, 0.0, k * 0.8, k * 0.8) }
+    }
+    rk.put_with(mut g, if joy { a.grin } else { a.smile }, x + 19.0 * k, y + 9.0 * k + bob, 0.0, k * 0.55, k * 0.55)
+}
+
+/// A tube of paint: each colour takes as much of it as it has of the garden.
+fn tube(mut g: b2d.Game, x: f32, y: f32, w: f32, h: f32, parts: [(u8, f32)], t: f32) needs { b2d.Host } {
+    g.color(ink().with_alpha(0.3))
+    g.round_rect(x - 4.0, y + 3.0, w + 8.0, h + 6.0, h * 0.5 + 4.0)
+    g.color(ink())
+    g.round_rect(x - 5.0, y - 5.0, w + 10.0, h + 10.0, h * 0.5 + 5.0)
+    g.color(b2d.hex(0xEDEAF2))
+    g.round_rect(x, y, w, h, h * 0.5)
+    // From the last colour to the first, so that each one ends with a round front.
+    let sum: f32 = 0.0
+    for p in parts { sum += p.1 }
+    for i in 0..parts.len() {
+        let k = parts.len() - 1 - i
+        let to = sum
+        sum -= parts[k].1
+        if parts[k].1 < 0.002 { continue }
+        let wide = rk.max(h, w * rk.min(1.0, to))
+        g.color(ink())
+        if to < 0.995 { g.round_rect(x, y, rk.min(w, wide + 3.0), h, h * 0.5) }
+        g.color(hue(parts[k].0))
+        g.round_rect(x, y, wide, h, h * 0.5)
+        g.color(hue(parts[k].0).mix(b2d.hex(0x2A1050), 0.25))
+        g.round_rect(x + 4.0, y + h - 8.0, wide - 8.0, 6.0, 3.0)
+    }
+    g.color(paper().with_alpha(0.75))
+    g.round_rect(x + 12.0, y + 5.0, w - 24.0, 5.0, 2.5)
+    let _ = t
+    g.color(paper())
+}
+
+/// A round clock that gets empty.
+fn clock(mut g: b2d.Game, l: rk.Look, x: f32, y: f32, left: f32, all: f32, t: f32) needs { b2d.Host } {
+    let hot = left < 10.0 && left > 0.0
+    let k: f32 = if hot { 1.0 + 0.14 * std.f32.abs(std.f32.sin(left * 3.14159)) } else { 1.0 }
+    let r = 33.0 * k
+    g.color(ink().with_alpha(0.3))
+    g.circle(x + 1.0, y + 6.0, r + 6.0)
+    g.color(ink())
+    g.circle(x, y, r + 5.0)
+    g.color(paper())
+    g.circle(x, y, r)
+    g.color(if hot { b2d.hex(0xFF5A4A) } else { b2d.hex(0xFFD45A) })
+    let part = rk.clamp(left / all, 0.0, 1.0)
+    if part > 0.995 { g.circle(x, y, r) } else if part > 0.005 { g.pie(x, y, r, -1.5708, -1.5708 + part * 6.2832) }
+    g.color(paper())
+    say(mut g, l, "${std.f32.ceil(left).to_u32()}", x, y - 2.0, 34.0, l.paper, .Middle)
+    let _ = t
+}
+
+/// Three stars in a row. `got` can be in between, for stars that come one after the other.
+fn stars(mut g: b2d.Game, a: Art, x: f32, y: f32, got: f32, size: f32, gap: f32) needs { b2d.Host } {
+    for i in 0..3u32 {
+        let o = (i.to_f32() - 1.0) * gap
+        let up: f32 = if i == 1 { -0.16 * gap } else { 0.0 }
+        rk.put_with(mut g, a.star_grey, x + o, y + up, (i.to_f32() - 1.0) * 0.12, size, size)
+        let k = rk.pop(got - i.to_f32())
+        if got > i.to_f32() { rk.put_with(mut g, a.star, x + o, y + up, (i.to_f32() - 1.0) * 0.12, size * k, size * k) }
+    }
+}
+
+/// A word that jumps in and out in the middle: 3, 2, 1, Go.
+fn shout(mut g: b2d.Game, l: rk.Look, v: rk.View, s: str, age: f32, life: f32, y: f32, size: f32, c: b2d.Color) needs { b2d.Host } {
+    if age < 0.0 || age > life { return }
+    let k = rk.pop(age * 5.0) * rk.min(1.0, (life - age) * 7.0)
+    if k < 0.02 { return }
+    g.push()
+    g.move_by(v.w * 0.5, y)
+    g.turn(std.f32.sin(age * 5.0) * 0.03)
+    g.scale(k, k)
+    say(mut g, l, s, 0.0, 0.0, size, c, .Middle)
+    g.pop()
+}
+
+/// A button of the gamepad with a picture of what it does.
+fn key(mut g: b2d.Game, l: rk.Look, name: str, x: f32, y: f32, down: f32) needs { b2d.Host } {
+    g.color(ink())
+    g.circle(x, y + 4.0, 27.0)
+    g.color(b2d.hex(0x8A4DFF).mix(ink(), 0.35))
+    g.circle(x, y + 3.0, 22.0)
+    g.color(ink())
+    g.circle(x, y + down * 4.0, 25.0)
+    g.color(b2d.hex(0x8A4DFF))
+    g.circle(x, y + down * 4.0, 21.0)
+    say(mut g, l, name, x, y - 2.0 + down * 4.0, 28.0, l.paper, .Middle)
+}

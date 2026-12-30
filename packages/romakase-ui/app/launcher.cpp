@@ -157,19 +157,29 @@ SleepCounts sleep_counts(const std::string& stats_dir) {
     return {read_count("success"), read_count("fail")};
 }
 
-bool sleep_device() {
-    const SleepCounts before = sleep_counts();
+void set_backlight_power(bool on, const std::string& backlight_dir) {
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(backlight_dir, ec)) {
+        std::ofstream out(entry.path() / "bl_power");
+        if (out) out << (on ? "0\n" : "4\n"); // FB_BLANK_UNBLANK / FB_BLANK_POWERDOWN
+    }
+}
+
+bool sleep_device(const std::string& stats_dir, double timeout_seconds) {
+    const SleepCounts before = sleep_counts(stats_dir);
     std::string out;
     if (run_capture({"systemctl", "suspend"}, out) != 0) {
         std::fprintf(stderr, "romakase-ui: cannot sleep: %s\n", out.c_str());
         return false;
     }
-    // systemctl does not wait for the sleep. This clock stands still during the sleep.
-    constexpr double kSleepSeconds = 10.0;
-    for (const double start = play_clock(); play_clock() - start < kSleepSeconds;) {
-        const SleepCounts now = sleep_counts();
+    // systemctl does not wait for the sleep. Always check once more after thawing,
+    // because CLOCK_MONOTONIC still advances during sync, driver suspend and resume.
+    const double start = play_clock();
+    for (;;) {
+        const SleepCounts now = sleep_counts(stats_dir);
         if (now.done > before.done) return true;
         if (now.failed > before.failed) break;
+        if (play_clock() - start >= timeout_seconds) break;
         constexpr timespec kPause{0, 30'000'000};
         nanosleep(&kPause, nullptr);
     }

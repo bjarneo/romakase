@@ -1,0 +1,239 @@
+/// Spin Cycle: a sock climbs out of a washing machine, and the whole drum turns by a quarter.
+///
+/// Test scenes, in RK_SCENE. They never save, and all but `play` and `long` work without a player.
+///   play N          play room N from 1, with your own hands
+///   idle N         room N without a player: after 14 seconds the computer shows the way
+///   way N [T]       the computer plays the recorded way of room N. With T, it starts T seconds later in the room
+///   acts N ACTS     the computer does these acts in room N. See mind.blood for the letters
+///   title, map, drawer, end, pause N, win N    one screen of the game, with all rooms finished
+///   socks           all socks with their faces
+///   measure FROM TO TIMES     the computer plays rooms many times without a picture. The table is in the file RK_OUT
+///   solve FROM TO MOST [q]    the proof for rooms: the shortest way, the way with all coins, and states without a way out
+///   child FROM TO SECONDS     presses buttons without a plan, and looks each 15 seconds whether there is still a way out
+///   long SECONDS N            the computer plays the whole game by itself from room N on, and the file RK_OUT says how it went
+///   coins N WAY     a map of the places where this way takes a coin
+///   make ...        finds new rooms. See maker.blood
+namespace game
+
+@derive(Copy, Eq)
+enum Where { Title, Map, Drawer, Play, End }
+
+struct App {
+    a: Art, l: rk.Look, levels: Vec<Level>, ways: Vec<str>, save: Save, show: Show, snd: Sounds
+    here: Where, next: Where, level: u64, wipe: rk.Wipe, pause: rk.Pause
+    title: Title, tower: Tower, drawer: Drawer, room: Room, ending: Ending, last: rk.Hand
+    /// The computer holds the buttons.
+    pilot: Pilot
+    /// Whether the child has pressed a button in this room, and how often it washed the room again.
+    watching: bool, touched: bool, tries: u32, tried: u64
+}
+const SONGS: [str; 4] = ["cotton", "wool", "night", "hot"]
+
+fn App.go(mut o: App, to: Where) { if !o.wipe.busy() { o.next = to; o.wipe.close() } }
+/// Come to a screen.
+fn App.enter(mut o: App, mut g: b2d.Game, to: Where) needs { b2d.Host } {
+    o.here = to
+    let v = rk.View.of(g)
+    o.last = rk.Hand {}
+    if v.w != o.show.view.w || v.h != o.show.view.h || v.s != o.show.view.s { o.show.resize(mut g, v) }
+    match to {
+        .Title => { o.title = Title.new(o.levels, o.ways, o.demo_room()); o.title_room(mut g); o.snd.music("title", true) }
+        .Map => { o.tower = Tower.new(o.level); o.show.wall.paint_map(mut g, o.a, v); o.snd.music("title", true) }
+        .Drawer => { o.drawer = Drawer.new(o.save.who); o.show.wall.paint_drawer(mut g, o.a, v); o.snd.music("title", true) }
+        .Play => {
+            let l = o.levels[o.level].clone()
+            o.room = Room.new(l, o.level)
+            if o.watching { o.watching = false; o.pilot.on = false }
+            o.touched = false
+            if o.tried != o.level { o.tried = o.level; o.tries = 0 }
+            o.show.start(mut g, o.a, o.room.w, o.level, l.place, o.save.who, 0.0, 0.0)
+            o.snd.music(if o.level == LEVELS - 1 { "final" } else { SONGS[l.place.to_u64()] }, true)
+            if o.pilot.on { o.pilot = Pilot.new(o.room.w, o.ways[o.level], o.level * 7 + 1, l.pause()); o.pilot.think = true }
+        }
+        .End => { o.ending = Ending.new(); o.show.wall.paint_ending(mut g, o.a, v); o.save.ended = true; o.save.write(mut g); o.snd.music("end", true) }
+    }
+}
+/// The title shows a room that the child knows, or the first ones.
+fn App.demo_room(o: App) -> u64 { let far_room = o.save.next(); let i = (o.title.demo.level + 1) % LEVELS; if i > rk.max(5.0, far_room.to_f32()).to_u64() { 1 } else { i } }
+fn App.title_room(mut o: App, mut g: b2d.Game) needs { b2d.Host } {
+    let d = o.title.demo.level
+    let (x, y) = title_off(o.show.view)
+    o.show.start(mut g, o.a, o.title.demo.w, d, o.levels[d].place, o.save.who, x, y)
+}
+/// The buttons of this picture: from the player, or from the computer.
+fn App.hands(o: App, h: rk.Hand) -> rk.Hand {
+    if !o.pilot.on { return h }
+    let out = rk.Hand {}
+    match o.here {
+        .Play => {
+            // Its buttons for the room come from the pilot, in `Room.update`.
+            if o.room.w.won { if o.room.done > 1.2 { out.a_hit = true } } else if o.pilot.idle > 4.0 { out.c = true }
+        }
+        .Title => { if o.title.age > 6.0 { out.a_hit = true } }
+        .Map => { if o.tower.age > 2.0 { out.a_hit = true } }
+        .Drawer => { if o.drawer.age > 2.0 { out.b_hit = true } }
+        .End => { if o.ending.age > 9.0 { out.a_hit = true } }
+    }
+    out
+}
+
+fn App.update(mut o: App, mut g: b2d.Game, hands: rk.Hands) needs { b2d.Host } {
+    let dt = rk.min(0.05, g.dt())
+    let v = rk.View.of(g)
+    if v.w != o.show.view.w || v.h != o.show.view.h || v.s != o.show.view.s { let here = o.here; let keep = o.room.w.clone(); o.enter(mut g, here); if here == .Play { o.room.w = keep } }
+    let playing = o.here != .Title
+    let wish = o.pause.update(mut g, hands, playing)
+    if wish == .Again { o.go(o.here) }
+    if wish == .Home { o.go(.Title) }
+    if o.wipe.update(dt) { let to = o.next; o.enter(mut g, to) }
+    if o.pause.on { return }
+    let hand = if o.wipe.busy() { rk.Hand {} } else { hands.all }
+    if o.pilot.on { hand = if o.wipe.busy() { rk.Hand {} } else { o.hands(hand) } }
+    match o.here {
+        .Title => {
+            if !o.title.demo.update(dt, mut o.show) { let i = o.demo_room(); o.title.demo = Demo.new(o.levels, o.ways, i); o.title_room(mut g) }
+            o.show.shake.update(g)
+            if o.title.update(mut g, hand, mut o.snd) is .Some(n) { if n == 0 { o.level = o.save.next(); o.go(.Play) } else if n == 1 { o.level = o.save.next(); o.go(.Map) } else { o.go(.Drawer) } }
+        }
+        .Map => {
+            if o.tower.update(mut g, hand, o.save, mut o.snd) is .Some(i) { o.level = i; o.go(.Play) }
+            if hand.b_hit { o.go(.Title) }
+        }
+        .Drawer => {
+            if o.drawer.update(mut g, hand, o.save, mut o.snd) is .Some(i) { o.save.who = i; o.save.write(mut g) }
+            if hand.b_hit { o.go(.Title) }
+        }
+        .Play => {
+            hand = o.show_way(mut g, hands.all, hand)
+            let (what, left) = o.room.update(mut g, mut o.show, mut o.snd, mut o.save, o.levels[o.level], o.a, mut o.pilot, hand, o.last)
+            o.last = left
+            match what {
+                .Stay => {}
+                .Again => { if !o.room.watch { o.tries += 1 }; if !o.wipe.busy() { o.snd.play(mut g, "again", 0.7, 1.0, 0.0) }; o.go(.Play) }
+                .Map => { o.go(.Map) }
+                .On => {
+                    if o.level == LEVELS - 1 { o.go(.End) } else { o.level += 1; o.go(.Play) }
+                }
+            }
+        }
+        .End => { if o.ending.update(mut g, hand, o.save, mut o.snd) { o.go(.Title) } }
+    }
+}
+/// A child who presses nothing at the start sees how the computer does it. Any button gives the sock back.
+/// The computer comes sooner when the child has washed the room again.
+fn App.show_way(mut o: App, mut g: b2d.Game, real: rk.Hand, now: rk.Hand) -> rk.Hand needs { b2d.Host } {
+    if o.pilot.on && !o.watching || o.wipe.busy() { return now }
+    let any = abs(real.x) > 0.3 || abs(real.y) > 0.3 || real.a || real.b || real.l || real.r || real.c
+    if any {
+        o.touched = true
+        if o.watching { o.watching = false; o.pilot.on = false; o.room.watch = false; o.last = rk.Hand {} }
+        return real
+    }
+    let wait: f32 = if o.tries > 0 { 4.0 } else { 14.0 }
+    if !o.touched && !o.watching && o.room.age > wait && !o.room.w.won && o.ways[o.level] != "" {
+        o.watching = true
+        // A drum that turns by itself must start from the beginning.
+        let l = o.levels[o.level].clone()
+        if l.auto_wait > 0.0 { o.room = Room.new(l, o.level); o.show.start(mut g, o.a, o.room.w, o.level, l.place, o.save.who, 0.0, 0.0) }
+        o.room.watch = true
+        o.room.age = 0.0
+        o.pilot = Pilot.new(o.room.w, o.ways[o.level], 5, l.pause())
+    }
+    now
+}
+fn App.draw(o: App, mut g: b2d.Game) needs { b2d.Host } {
+    let v = o.show.view
+    match o.here {
+        .Title => { o.show.draw(mut g, o.a, o.title.demo.w); o.title.draw(mut g, o.a, o.l, v, o.save) }
+        .Map => o.tower.draw(mut g, o.a, o.l, v, o.show.wall, o.save, o.levels)
+        .Drawer => o.drawer.draw(mut g, o.a, o.l, v, o.show.wall, o.save)
+        .Play => { o.show.draw(mut g, o.a, o.room.w); o.room.draw(mut g, o.show, o.a, o.l, o.levels[o.level], false) }
+        .End => o.ending.draw(mut g, o.a, o.l, v, o.show.wall, o.save)
+    }
+    o.pause.draw(mut g, v, o.l)
+    o.wipe.draw(mut g, v, col(0x2A1F45))
+}
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Spin Cycle", background: b2d.hex(0x2A1F45) })?
+        defer g.close()
+        let start = rk.scene()
+        let f = start.split(" ")
+        let levels = read_levels(std.text.from_utf8(b2d.read_file("levels.txt")?) ?? "")
+        let ways: Vec<str> = []
+        for line in (std.text.from_utf8(b2d.read_file("ways.txt") catch { _ => { Vec.new() } }) ?? "").lines() { ways.push(line.clone()) }
+        while ways.len() < levels.len() { ways.push("") }
+        let n: u64 = std.num.max(word(start, 1, 1), 1).to_u64() - 1
+        if f[0] == "solve" { solve_all(levels, n, word(start, 2, 99).to_u64(), word(start, 3, 30000).to_u64(), f.len() > 4)?; return }
+        if f[0] == "measure" { measure(levels, ways, n, word(start, 2, 99).to_u64(), word(start, 3, 5))?; return }
+        if f[0] == "coins" { coin_places(levels[n], f[2])?; return }
+        if f[0] == "child" { child(levels, n, word(start, 2, 99).to_u64(), word(start, 3, 60).to_f32())?; return }
+        if f[0] == "make" {
+            let plans = read_plans(std.text.from_utf8(b2d.read_file(rk.env("RK_PLAN"))?) ?? "")
+            make_rooms(plans[word(start, 1, 0).to_u64()], word(start, 2, 1).to_u64(), word(start, 3, 1000), rk.env("RK_OUT"))?
+            return
+        }
+        let l = rk.Look { font: g.load_font("font.ttf", 40.0)?, box: col(0x5A3F80), main: col(0xFF5F8F) }
+        let a = Art.load(mut g)?
+        if f[0] == "socks" { all_socks(mut g, a, l); return }
+        // The first picture says that the game loads.
+        if g.next() { let v = rk.View.of(g); v.hud(mut g); g.color(paper()); rk.put(mut g, a.wheel_big, v.w * 0.5, v.h * 0.5) }
+        let save = Save.read(g, start == "")
+        if start != "" && f[0] != "long" { for i in 0..LEVELS { save.got[i] = if i % 5 == 3 { 3 } else { 7 } } }
+        let v = rk.View.of(g)
+        let first = World.new(levels[0])
+        let o = App {
+            a, l, room: Room.new(levels[0], 0), title: Title.new(levels, ways, 0), tower: Tower.new(0), drawer: Drawer.new(0), ending: Ending.new(), levels, ways, save, show: Show.new(mut g, v), snd: Sounds.load(mut g, f[0] == "long")
+            here: .Title, next: .Title, level: if n < LEVELS { n } else { 0 }, wipe: rk.Wipe.new(), pause: rk.Pause.new(), last: rk.Hand {}, pilot: Pilot.new(first, "", 1, 0.0), watching: false, touched: false, tries: 0, tried: 99
+        }
+        o.pilot.on = false
+        if f[0] == "long" { o.pilot.on = true; long_run(mut g, mut o, word(start, 1, 60).to_f32(), word(start, 2, 1).to_u64() - 1)?; return }
+        let here: Where = match f[0] { "play" | "idle" | "way" | "acts" | "pause" | "win" => .Play, "map" => .Map, "drawer" => .Drawer, "end" => .End, _ => .Title }
+        if start != "" { o.wipe.k = 0.0; o.wipe.way = 0.0 }
+        o.enter(mut g, here)
+        if f[0] == "way" || f[0] == "win" || f[0] == "acts" {
+            o.pilot = Pilot.new(o.room.w, if f[0] != "acts" { o.ways[o.level] } else if f.len() > 2 { f[2] } else { "" }, 1, o.levels[o.level].pause())
+        }
+        if f[0] == "way" || f[0] == "win" { o.skip(mut g, if f[0] == "win" { 99.0 } else { word(start, 2, 0).to_f32() }) }
+        if f[0] == "win" { o.pilot.on = false; o.room.w.won_age = 1.2 }
+        if f[0] == "pause" { o.pause.on = true }
+        let hands = rk.Hands.new()
+        while g.next() {
+            hands.read(g)
+            o.update(mut g, hands)
+            o.snd.next_song(mut g)
+            o.draw(mut g)
+        }
+    }
+}
+/// Let the computer play on without a picture, to come to a later moment of a room.
+fn App.skip(mut o: App, mut g: b2d.Game, seconds: f32) needs { b2d.Host } {
+    let t: f32 = 0.0
+    while t < seconds && !o.room.w.won {
+        let hand = o.pilot.hand(o.room.w)
+        o.room.w.step(hand)
+        for e in o.room.w.evs { if e.what == .Coin { o.room.coins += 1 }; o.show.event(e, o.room.w) }
+        o.room.w.evs.clear()
+        o.show.update(DT, o.room.w, hand)
+        o.room.age += DT
+        t += DT
+    }
+    let _ = g
+}
+fn all_socks(mut g: b2d.Game, a: Art, l: rk.Look) needs { b2d.Host } {
+    while g.next() {
+        let v = rk.View.of(g)
+        v.hud(mut g)
+        g.color(col(0x9FD8E8))
+        g.rect(0.0, 0.0, v.w, v.h)
+        for i in 0..SOCKS {
+            let moods: [Mood; 8] = [.Calm, .Glad, .Oh, .Work, .Sleepy, .Asleep, .Dizzy, .Sad]
+            let t = g.time().to_f32() * 3.0 + i.to_f32()
+            let p = Pose { lean: 0.25 * sin(t), flop: 0.3 * sin(t - 0.8), tall: 1.0 + 0.1 * sin(t * 1.3), toe: rk.max(0.0, sin(t * 1.7)) * 0.7, mood: if i < 13 { .Calm } else { moods[i % 8] } }
+            let (x, y) = (90.0 + (i % 9).to_f32() * 135.0, 190.0 + (i / 9).to_f32() * 225.0)
+            draw_sock(mut g, a.sock, i, p, x, y, 130.0, if i % 4 == 3 { -1.0 } else { 1.0 }, 0.0)
+            rk.words(mut g, l, NAMES[i], x, y + 20.0, 22.0, paper(), .Middle)
+        }
+    }
+}

@@ -1,0 +1,361 @@
+/// How one fight looks: the camera, the order of all things, and the things in the water.
+namespace game
+
+/// The colours of the four players.
+const TEAM: [u32; 4] = [0xFFD93A, 0xFF7DB8, 0x7FE052, 0x5CB8FF]
+
+struct Scene {
+    place: Place
+    fx: Fx
+    foam: Foam
+    x: f32
+    y: f32
+    zoom: f32
+    time: f32
+    /// 0 to 1: the bars at the start of a boss.
+    show: f32
+    /// Behind a menu, no marks show.
+    bare: bool = false
+}
+fn Scene.new(mut g: b2d.Game, a: Art, w: World) -> Scene needs { b2d.Host } {
+    let place = Place.new(w.plan.place, w.tub)
+    place.paint(mut g, a)
+    Scene { place, fx: Fx.new(), foam: Foam.new(), x: 0.0, y: 0.0, zoom: ZOOM * 1.25, time: 0.0, show: 0.0 }
+}
+
+/// Move the camera: it goes with the players, and looks a little to where they swim and shoot.
+fn Scene.step(mut q: Scene, g: b2d.Game, w: World, dt: f32) {
+    let v = rk.View.of(g)
+    q.time += dt
+    q.fx.feel(w)
+    q.fx.step(w, dt)
+    q.fx.shake.update(g)
+    for e in w.events { if e.what == E_HEAP || e.what == E_CHICK || e.what == E_WIN || e.what == E_ANGRY { q.place.joy = 1.6 } }
+    q.place.joy = rk.max(0.0, q.place.joy - dt)
+    let (x0, y0, x1, y1): (f32, f32, f32, f32) = (1.0e9, 1.0e9, -1.0e9, -1.0e9)
+    for i in 0..(if w.duel { w.people } else { 2u64 }) {
+        let s = w.ships[i]
+        if !s.here() { continue }
+        let (ax, ay) = (s.x + s.vx * 0.22, s.y + s.vy * 0.22)
+        if s.aim > 0 && s.aim <= w.ships.len() && s.state == S_SAIL { let o = w.ships[s.aim - 1]; ax += (o.x - s.x) * 0.24; ay += (o.y - s.y) * 0.24 }
+        x0 = rk.min(x0, ax)
+        x1 = rk.max(x1, ax)
+        y0 = rk.min(y0, ay * Q)
+        y1 = rk.max(y1, ay * Q)
+    }
+    if w.boss.kind > 0 && w.ships[w.boss.ship].mode != B_ROAM {
+        // Keep the boss in the picture.
+        let b = w.ships[w.boss.ship]
+        let k: f32 = if b.mode == B_COME || b.mode == B_END { 0.85 } else { 0.4 }
+        let (mx, my) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+        x0 = rk.min(x0, rk.mix(mx, b.x, k))
+        x1 = rk.max(x1, rk.mix(mx, b.x, k))
+        y0 = rk.min(y0, rk.mix(my, b.y * Q, k))
+        y1 = rk.max(y1, rk.mix(my, b.y * Q, k))
+    }
+    if x1 < x0 { x0 = 0.0; x1 = 0.0; y0 = 0.0; y1 = 0.0 }
+    // A duel shows the whole tub.
+    if w.duel { x0 = 280.0 - w.tub.hx - 110.0; x1 = -x0; y0 = 235.0 - w.tub.hy * Q - 90.0; y1 = -y0 }
+    let least = rk.max(v.w / GROUND_W, v.h / GROUND_H) * 1.01
+    let want = rk.clamp(rk.min(v.w / (x1 - x0 + 560.0), v.h / (y1 - y0 + 470.0)), 0.66, ZOOM)
+    want = rk.max(want, least)
+    let e = rk.ease(2.6, dt)
+    q.zoom += (want - q.zoom) * rk.ease(1.8, dt)
+    q.x += ((x0 + x1) * 0.5 - q.x) * e
+    q.y += ((y0 + y1) * 0.5 - q.y) * e
+    q.show = if w.boss.kind > 0 && w.ships[w.boss.ship].mode == B_COME { rk.min(1.0, q.show + dt * 3.0) } else { rk.max(0.0, q.show - dt * 3.0) }
+    let (hw, hh) = (v.w * 0.5 / q.zoom, v.h * 0.5 / q.zoom)
+    // It does not go far from the tub.
+    let (mx, my) = (rk.max(0.0, w.tub.hx + RIM + 130.0 - hw), rk.max(0.0, w.tub.hy * Q + RIM + 90.0 - hh))
+    q.x = rk.clamp(q.x, -mx, mx)
+    q.y = rk.clamp(q.y, -my - 24.0, my + 6.0)
+    // And the picture ends at the end of the floor.
+    q.x = if hw * 2.0 >= GROUND_W { GX + GROUND_W * 0.5 } else { rk.clamp(q.x, GX + hw + 8.0, GX + GROUND_W - hw - 8.0) }
+    q.y = if hh * 2.0 >= GROUND_H { GY + GROUND_H * 0.5 } else { rk.clamp(q.y, GY + hh + 8.0, GY + GROUND_H - hh - 8.0) }
+}
+
+/// What stands in the water, from the far side to the near side. `what`: 0 a ship, 1 a thing, 2 an island, 3 a duckling, 4 a ball, 5 a pearl.
+fn Scene.draw(mut q: Scene, mut g: b2d.Game, a: Art, w: World, rescued: u32) needs { b2d.Host } { q.draw_with(mut g, a, w, rescued, [], [], [], 0) }
+/// The same with more to sort: 6 is a boss of `friends`, and 7 is a duckling at `spots`.
+fn Scene.draw_with(mut q: Scene, mut g: b2d.Game, a: Art, w: World, rescued: u32, extra: Vec<(f32, u32, u64)>, friends: Vec<World>, spots: Vec<(f32, f32, f32)>, chicks: u32) needs { b2d.Host } {
+    let v = rk.View.of(g)
+    let t = q.time
+    v.camera(mut g, q.x + q.fx.shake.x, q.y + q.fx.shake.y, q.zoom, q.fx.shake.x * 0.0004)
+    g.color(white())
+    let k = 1.0 / a.ground_k
+    g.place(a.ground.image, b2d.Place { x: GX, y: GY, sx: k, sy: k })
+    q.place.live_far(mut g, a, w, t, rescued)
+    draw_hole(mut g, a, w, q.place.tone)
+    q.place.water.draw(mut g, a, w, q.place.tone, t)
+    q.shore(mut g, a, t)
+    q.fx.draw_low(mut g, a, w, t)
+    q.low(mut g, a, w, t)
+    let list: Vec<(f32, u32, u64)> = []
+    for i in 0..w.ships.len() { if w.ships[i].here() { list.push((w.ships[i].y, 0, i)) } }
+    for i in 0..w.things.len() { let o = w.things[i]; list.push((o.y - (if o.kind == T_SPONGE { 30.0 } else if o.kind == T_FLOAT && o.k == 0 { 40.0 } else { 0.0 }), 1, i)) }
+    for i in 0..w.islands.len() { list.push((w.islands[i].y, 2, i)) }
+    for i in 0..w.chicks.len() { list.push((w.chicks[i].y, 3, i)) }
+    for i in 0..w.balls.len() { list.push((w.balls[i].y, 4, i)) }
+    for i in 0..w.pearls.len() { list.push((w.pearls[i].y, 5, i)) }
+    for e in extra { list.push(e) }
+    for (x, y, _) in spots { g.color(white().with_alpha(0.85)); a.flat(mut g, F_DISC, x, y * Q + 3.0, 24.0) }
+    for i in 1..list.len() { let e = list[i]; let j = i; while j > 0 && list[j - 1].0 > e.0 { list[j] = list[j - 1]; j -= 1 }; list[j] = e }
+    for (_, what, i) in list {
+        match what {
+            0 => { if w.ships[i].kind == BOSS { draw_boss(mut g, a, mut q.foam, w, t) } else { draw_ship(mut g, a, mut q.foam, w, i, t) } }
+            1 => q.thing(mut g, a, w, w.things[i], t)
+            2 => q.island(mut g, a, w.islands[i], t)
+            3 => { let c = w.chicks[i]; draw_chick(mut g, a, c.x, c.y * Q - c.z * UP + 1.6 * sin(t * 3.0 + c.x), c.yaw, c.joy, t, 0.92, if c.armed { c.hat } else { 99 }) }
+            4 => q.ball(mut g, a, w.balls[i], t)
+            6 => draw_boss(mut g, a, mut q.foam, friends[i], t)
+            7 => { let (x, y, turn) = spots[i]; if has(chicks, i) { draw_chick(mut g, a, x, y * Q - 5.0 * abs(sin(t * 5.0 + i.to_f32())), turn, 1.0, t, 0.95, i % 8) } else { g.color(white()); let k = 0.62 + 0.03 * sin(t * 3.0 + i.to_f32()); rk.put_with(mut g, a.bubble, x, y * Q - 14.0, 0.0, k, k) } }
+            _ => { let p = w.pearls[i]; let y = p.y * Q - p.z * UP; g.color(white()); let r = (if p.gold { 23.0 } else { 17.0 }) * (if p.t > 21.0 { 0.75 + 0.25 * sin(p.t * 16.0) } else { 1.0 }) * (1.0 + 0.06 * sin(t * 4.0 + p.x)); a.dot(mut g, F_PEARL, p.x, y - 3.0, r, 0.0) }
+        }
+    }
+    g.color(white())
+    q.place.front(mut g, a)
+    q.place.live_near(mut g, a, w, t)
+    q.fx.draw_high(mut g, a)
+    q.marks(mut g, a, w, t)
+}
+
+/// Shadows and white rings under everything that swims.
+fn Scene.low(mut q: Scene, mut g: b2d.Game, a: Art, w: World, t: f32) needs { b2d.Host } {
+    let shade = ink().with_alpha(0.20)
+    for s in w.ships {
+        if !s.here() || s.kind == BOSS || s.state == S_DIVE { continue }
+        let up = rk.max(0.0, s.z)
+        let k = rk.clamp(1.0 - up / 700.0, 0.45, 1.0) * (if s.z < 0.0 { rk.max(0.1, 1.0 + s.z / 78.0) } else { 1.0 })
+        g.color(shade)
+        a.flat(mut g, F_DISC, s.x + 7.0, s.y * Q + 9.0, (s.r + 9.0) * k)
+        if up < 14.0 {
+            // A collar of foam where the toy meets the water.
+            let r = (s.r + 8.0 + 2.0 * sin(t * 4.0 + s.seed)) * k
+            g.color(white().with_alpha(0.92))
+            a.flat(mut g, F_DISC, s.x, s.y * Q + 5.0, r)
+            g.color(q.place.tone.near)
+            a.flat(mut g, F_DISC, s.x + 1.0, s.y * Q + 4.0, r - 5.5)
+        }
+    }
+    for b in w.balls { g.color(shade); a.flat(mut g, F_DISC, b.x + 3.0, b.y * Q + 4.0, b.r * rk.clamp(1.1 - b.z / 260.0, 0.5, 1.0)) }
+    for c in w.chicks { g.color(white().with_alpha(0.85)); a.flat(mut g, F_DISC, c.x, c.y * Q + 3.0, 24.0); g.color(shade); a.flat(mut g, F_DISC, c.x + 3.0, c.y * Q + 4.0, 19.0) }
+    for p in w.pearls { g.color(shade); a.flat(mut g, F_DISC, p.x + 2.0, p.y * Q + 5.0, 10.0) }
+    for i in w.islands { g.color(white().with_alpha(0.55)); a.flat(mut g, F_DISC, i.x, i.y * Q + 6.0, i.r * 1.12 + 4.0 * sin(t * 2.0 + i.seed)); g.color(shade); a.flat(mut g, F_DISC, i.x + 6.0, i.y * Q + 12.0, i.r * 1.02) }
+    g.color(white())
+}
+/// White foam laps at the edge of the tub.
+fn Scene.shore(mut q: Scene, mut g: b2d.Game, a: Art, t: f32) needs { b2d.Host } {
+    let c = white().with_alpha(0.9)
+    let p = q.place.water
+    for k in 0..TURNS {
+        let (fk, fe) = (k.to_f32(), ((k + 1) % TURNS).to_f32())
+        let (r0, r1) = (-5.0 - 4.0 * sin(fk * 1.047 + t * 1.6) - 3.0 * sin(fk * 0.524 - t * 1.1), -5.0 - 4.0 * sin(fe * 1.047 + t * 1.6) - 3.0 * sin(fe * 0.524 - t * 1.1))
+        let ((x0, y0), (x1, y1)) = (p.edge_at(k, 2.0), p.edge_at(k + 1, 2.0))
+        let ((u0, v0), (u1, v1)) = (p.edge_at(k, r0), p.edge_at(k + 1, r1))
+        quad4(mut g, a, x0, y0 * Q, x1, y1 * Q, u1, v1 * Q, u0, v0 * Q, c)
+        g.color(c)
+        g.line_width(5.0)
+        g.line(u0, v0 * Q, u1, v1 * Q)
+    }
+}
+
+fn Scene.island(mut q: Scene, mut g: b2d.Game, a: Art, o: Island, t: f32) needs { b2d.Host } {
+    let r = o.r
+    if r < 4.0 { return }
+    let (x, y) = (o.x + o.shake * 5.0 * sin(t * 46.0 + o.seed), o.y * Q)
+    let n: u32 = 10
+    // A wide ring on the water, and two smaller ones on top of it.
+    for i in 0..n {
+        let c = i.to_f32() / n.to_f32() * 2.0 * PI + o.seed
+        let wild = 1.0 + 0.16 * sin(i.to_f32() * 2.7 + o.seed) + 0.04 * sin(t * 2.0 + i.to_f32())
+        q.foam.add(x + cos(c) * r * 0.70, y + sin(c) * r * 0.70 * Q - r * 0.08, r * 0.35 * wild)
+    }
+    q.foam.add(x, y - r * 0.1, r * 0.62)
+    q.foam.draw(mut g, a, 5.0, white())
+    for i in 0..6u32 {
+        let c = i.to_f32() / 6.0 * 2.0 * PI + o.seed * 1.7
+        q.foam.add(x + cos(c) * r * 0.36, y + sin(c) * r * 0.34 * Q - r * 0.44, r * 0.29 * (1.0 + 0.12 * sin(i.to_f32() * 3.1 + o.seed) + 0.04 * sin(t * 2.4 + i.to_f32() * 2.0)))
+    }
+    q.foam.draw(mut g, a, 0.0, white())
+    q.foam.add(x - r * 0.1, y - r * 0.78, r * 0.25)
+    q.foam.add(x + r * 0.17, y - r * 0.68, r * 0.2)
+    q.foam.draw(mut g, a, 0.0, white())
+    g.color(white())
+    // Large bubbles sit in the foam.
+    for (u, v, k) in [(0.46f32, -0.16f32, 0.15f32), (-0.5, -0.02, 0.12), (0.08, 0.32, 0.13)] { a.dot(mut g, F_BUBBLE, x + u * r, y + v * r, r * k * (1.0 + 0.08 * sin(t * 3.0 + u * 9.0)), 0.0) }
+    if o.chick {
+        // A duckling looks out of the foam and calls.
+        let up = 6.0 * rk.max(0.0, sin(t * 3.4))
+        draw_chick(mut g, a, x, y - r * 0.72 - up, PI * 0.5 + 0.5 * sin(t * 0.9), 0.0, t, 0.95, 99)
+        for i in 0..4u32 { let c = i.to_f32(); q.foam.add(x - 24.0 + c * 16.0, y - r * 0.60 + 3.0 * sin(c * 2.0), 12.0) }
+        q.foam.draw(mut g, a, 0.0, white())
+        g.color(white())
+    }
+}
+
+fn Scene.ball(mut q: Scene, mut g: b2d.Game, a: Art, b: Ball, t: f32) needs { b2d.Host } {
+    let (x, y) = (b.x, b.y * Q - b.z * UP)
+    g.color(white())
+    match b.kind {
+        3 => { let k = b.r * 1.5 / 30.0; rk.put_with(mut g, a.soaps[3], x, y, t * 15.0, k, k) }
+        4 => { let k = b.r * 1.1 / 38.0 * rk.min(1.0, 0.4 + b.t * 4.0); rk.put_with(mut g, a.soaps[4], x, y - 6.0, 0.0, k * (1.0 + 0.06 * sin(t * 8.0)), k * (1.0 - 0.06 * sin(t * 8.0))) }
+        5 => { a.dot(mut g, F_SPIT, x, y, b.r + 3.0, t * 6.0) }
+        6 => {
+            // A torpedo of soap with bubbles behind it.
+            let (c, s) = (b.vx / rk.max(1.0, hyp(b.vx, b.vy)), b.vy / rk.max(1.0, hyp(b.vx, b.vy)))
+            for i in 1..5u32 { let k = i.to_f32(); a.dot(mut g, F_BUBBLE, x - c * k * 17.0, y - s * k * 17.0 * Q + 3.0 * sin(t * 20.0 + k), 11.0 - k * 1.6, 0.0) }
+            a.dot(mut g, F_SPIT, x, y - 4.0, b.r + 5.0, 0.0)
+        }
+        7 => { a.dot(mut g, F_PASTE, x, y, b.r + 4.0, t * 7.0) }
+        _ => { a.dot(mut g, F_SOAP, x, y, (b.r + 3.5) * (1.0 + 0.05 * sin(t * 20.0)), t * 5.0) }
+    }
+    if b.team == 0 && b.kind == TORPEDO { let _ = q }
+}
+
+fn Scene.thing(mut q: Scene, mut g: b2d.Game, a: Art, w: World, o: Thing, t: f32) needs { b2d.Host } {
+    let y = o.y * Q
+    let bob = 2.0 * sin(t * 1.8 + o.seed + o.x)
+    g.color(white())
+    match o.kind {
+        0 => {
+            // The tap stands on the rim, and its water falls into the tub.
+            let p = P_TAP + (if w.plan.place == CASTLE { 1u64 } else if w.plan.place == GARDEN { 2 } else { 0 })
+            let (mx, my) = (o.x + 30.0, y)
+            if o.on > 0.03 {
+                let wide = 13.0 * o.on
+                g.color(ink())
+                g.round_rect(mx - wide - 4.0, my - 76.0, wide * 2.0 + 8.0, 80.0, 8.0)
+                g.color(hue(0x9CEBFA))
+                g.round_rect(mx - wide, my - 76.0, wide * 2.0, 80.0, 7.0)
+                g.color(white())
+                for i in 0..3u32 { let u = std.f32.fract(t * 2.6 + i.to_f32() * 0.33); g.round_rect(mx - wide * 0.7 + i.to_f32() * wide * 0.5, my - 74.0 + u * 52.0, 4.0, 20.0, 2.0) }
+                for i in 0..7u32 { let c = i.to_f32() * 0.9; q.foam.add(mx + cos(c) * 24.0, my + sin(c) * 13.0, (12.0 + 4.0 * sin(t * 13.0 + c * 3.0)) * o.on) }
+                q.foam.draw(mut g, a, 3.4, white())
+            }
+            g.color(white())
+            rk.put_with(mut g, a.props[p], mx, my - HIGH + (if o.on > 0.3 { sin(t * 50.0) } else { 0.0 }), 0.0, 1.15, 1.15)
+        }
+        1 => {
+            let k = 1.0 + o.hit.at * 0.12
+            rk.put_with(mut g, a.props[P_SPONGE], o.x, y + bob, 0.012 * sin(t * 1.3), 0.98 * k, 0.98 / k)
+            // It shines when a player needs it.
+            for i in 0..w.people { if w.ships[i].foam > 0.45 { let u = std.f32.fract(t * 0.9); g.color(white().with_alpha(1.0 - u)); g.line_width(7.0); g.ellipse_line(o.x, y, o.r + 20.0 + 44.0 * u, (o.r + 20.0 + 44.0 * u) * Q) } }
+        }
+        2 => {
+            if o.state == 2 { return }
+            let shiver = if o.state == 1 { 4.0 * sin(t * 70.0) } else { 0.0 }
+            let k = 1.05 * (if o.state == 1 { 1.0 + o.t * 0.5 } else if o.t < 0.3 && !o.once { rk.pop(o.t * 3.3) } else { 1.0 })
+            if o.state == 1 { let u = std.f32.fract(o.t * 4.0); g.color(hue(BOMB_TONES[o.k.to_u64() % 5]).with_alpha(0.7)); g.line_width(6.0); g.ellipse_line(o.x, y, BOMB_REACH * (0.35 + 0.65 * u), BOMB_REACH * (0.35 + 0.65 * u) * Q); g.color(white()) }
+            rk.put_with(mut g, a.bombs[o.k.to_u64() % 5], o.x + shiver, y + bob, 0.14 * sin(t * 1.4 + o.x), k, k)
+            // Small bubbles rise from it.
+            for i in 0..3u32 { let u = std.f32.fract(t * 0.6 + i.to_f32() * 0.33); a.dot(mut g, F_BUBBLE, o.x + 16.0 * sin(i.to_f32() * 2.0 + o.x), y - 24.0 - u * 40.0, 7.0 * (1.0 - u), 0.0) }
+        }
+        3 => {
+            // A small cloud rains on the tub.
+            for i in 0..34u32 {
+                let fi = i.to_f32()
+                let c = fi * 2.4
+                let far = std.f32.sqrt(std.f32.fract(fi * 0.618)) * o.r * 0.95
+                let (px, py) = (o.x + cos(c) * far, y + sin(c) * far * Q)
+                let u = std.f32.fract(t * 1.7 + fi * 0.37)
+                if u < 0.75 { g.color(hue(0xDDF8FF).with_alpha(0.9)); g.line_width(4.0); let z = 250.0 * (1.0 - u / 0.75); g.line(px, py - z - 24.0, px, py - z) }
+                else { let e = (u - 0.75) * 4.0; g.color(white().with_alpha(0.8 * (1.0 - e))); g.line_width(2.6); g.ellipse_line(px, py, 5.0 + 14.0 * e, (5.0 + 14.0 * e) * Q) }
+            }
+            let (cx, cy) = (o.x, y - 270.0 + 5.0 * sin(t * 1.6))
+            for (dx, dy, r) in [(-92.0f32, 8.0f32, 34.0f32), (92.0, 8.0, 34.0), (-48.0, 16.0, 38.0), (48.0, 16.0, 38.0), (0.0, 18.0, 40.0), (-58.0, -20.0, 42.0), (50.0, -24.0, 46.0), (-4.0, -40.0, 50.0)] { q.foam.add(cx + dx, cy + dy + 2.0 * sin(t * 2.0 + dx), r) }
+            q.foam.draw(mut g, a, 5.0, hue(0x9CC8F0))
+            g.color(white())
+            let shut = std.f32.fract(t * 0.23) > 0.96
+            for e in [-1.0f32, 1.0] { rk.put_with(mut g, if shut { a.shut } else { a.eye }, cx + e * 24.0, cy - 6.0, 0.0, 1.0, 1.0); if !shut { rk.put_with(mut g, a.pupil, cx + e * 24.0, cy - 1.0, 0.0, 1.0, 1.0) }; g.color(hue(0xFF9AC4).with_alpha(0.8)); g.ellipse(cx + e * 46.0, cy + 10.0, 10.0, 6.0); g.color(white()) }
+            g.color(ink())
+            g.ellipse(cx, cy + 14.0, 7.0, 5.0)
+        }
+        4 => {
+            let k = o.r / (if o.k == 0 { 60.0 } else if o.k == 1 { 38.0 } else { 50.0 }) * (1.0 + o.hit.at * 0.1)
+            let p = if o.k == 0 { P_LILY + (if o.r > 61.0 { 1u64 } else { 0 }) } else if o.k == 1 { P_CANDLE } else { P_RING }
+            rk.put_with(mut g, a.props[p], o.x, y + bob, 0.03 * sin(t * 1.2 + o.x) + o.hit.at * 0.1, if o.x > 0.0 { -k } else { k }, k)
+            if o.k == 1 {
+                g.color(hue(0xFFC860).with_alpha(0.13))
+                a.flat(mut g, F_DISC, o.x, y - 6.0, 92.0 + 5.0 * sin(t * 9.0 + o.x))
+                g.color(white())
+                rk.put_with(mut g, a.flame, o.x, y + bob - 31.0 * k, 0.12 * sin(t * 7.0 + o.x), 0.62 * k, k * (0.66 + 0.09 * sin(t * 13.0 + o.x)))
+            }
+        }
+        5 => {
+            // The mouth of a jet on the ground, bubbles, and then a fountain.
+            for i in 0..6u32 { let c = i.to_f32() * PI / 3.0 + 0.3; g.color(q.place.tone.deep.mix(ink(), 0.3).with_alpha(0.5)); a.flat(mut g, F_DISC, o.x + cos(c) * 22.0, y + sin(c) * 22.0 * Q, 7.0) }
+            g.color(white())
+            if o.state == 1 { for i in 0..12u32 { let u = std.f32.fract(t * 1.5 + i.to_f32() * 0.29); let c = i.to_f32() * 2.4; a.dot(mut g, F_BUBBLE, o.x + cos(c) * o.r * 0.55 * u, y + sin(c) * o.r * 0.4 * u - u * 16.0, 5.0 + 9.0 * u, 0.0) } }
+            if o.on > 0.3 {
+                let k = o.on
+                let high = 120.0 * k + 9.0 * sin(t * 21.0)
+                for i in 0..9u32 { let c = i.to_f32() * 0.7; q.foam.add(o.x + cos(c) * 44.0, y + sin(c) * 26.0, (17.0 + 5.0 * sin(t * 15.0 + c * 2.0)) * k) }
+                for i in 0..6u32 { let u = i.to_f32() / 6.0; q.foam.add(o.x + 4.0 * sin(t * 18.0 + i.to_f32()), y - high * u, (28.0 - 8.0 * u) * k) }
+                for i in 0..5u32 { let c = (i.to_f32() - 2.0) * 17.0; q.foam.add(o.x + c, y - high - 8.0 + abs(c) * 0.4, (17.0 + 3.0 * sin(t * 17.0 + c)) * k) }
+                q.foam.draw(mut g, a, 4.4, hue(0xA8E8FF))
+                // Clear water runs up in the middle, and drops fly out at the top.
+                g.color(hue(0x9CE6FA))
+                g.round_rect(o.x - 12.0 * k, y - high + 8.0, 24.0 * k, rk.max(4.0, high - 14.0), 11.0 * k)
+                g.color(white())
+                for i in 0..4u32 { let u = std.f32.fract(t * 2.3 + i.to_f32() * 0.27); g.round_rect(o.x - 9.0 * k + i.to_f32() * 5.0 * k, y - 12.0 - u * rk.max(1.0, high - 40.0), 3.4, 18.0 * k, 1.7) }
+                for i in 0..9u32 {
+                    let u = std.f32.fract(t * 1.25 + i.to_f32() * 0.381)
+                    let c = i.to_f32() * 2.4
+                    let (dx, dy) = (cos(c) * (18.0 + 62.0 * u) * k, y - high - 60.0 * u * (1.0 - u) * 2.0 + u * u * high * 0.96 + sin(c) * 18.0 * u)
+                    g.color(ink())
+                    a.dot(mut g, F_DROP, o.x + dx, dy, 11.0 * k, PI * u)
+                    g.color(hue(0xC8F4FF))
+                    a.dot(mut g, F_DROP, o.x + dx, dy, 7.4 * k, PI * u)
+                }
+                g.color(white())
+            }
+        }
+        6 => {
+            // The lost duckling in a bubble.
+            let z = 26.0 + 7.0 * sin(t * 2.0)
+            g.color(ink().with_alpha(0.16))
+            a.flat(mut g, F_DISC, o.x, y + 6.0, 30.0)
+            draw_chick(mut g, a, o.x, y - z + 14.0, t * 0.9, 0.0, t, 0.86, 99)
+            g.color(white())
+            let k = 0.94 + 0.03 * sin(t * 4.0)
+            rk.put_with(mut g, a.bubble, o.x, y - z, 0.0, k, 1.86 - k)
+        }
+        7 => {
+            // A ring to swim through.
+            if o.state == 1 { return }
+            let k = rk.pop(o.t * 3.0) * (1.0 + 0.04 * sin(t * 5.0))
+            for (r, wide, c) in [(66.0f32, 24.0f32, ink()), (63.0, 17.0, hue(0xFFD93A))] { g.color(c); g.line_width(wide); g.ellipse_line(o.x, y, r * k + 6.0, (r * k + 6.0) * Q) }
+            for i in 0..8u32 { let c = i.to_f32() * PI / 4.0 + t * 0.8; g.color(white()); a.flat(mut g, F_DISC, o.x + cos(c) * 57.0 * k, y + sin(c) * 57.0 * k * Q, 5.4) }
+            rk.put_with(mut g, a.mark, o.x, y - 64.0 - 13.0 * abs(sin(t * 4.0)), 0.0, 1.7, 1.7)
+        }
+        8 => {
+            let k = o.on * rk.clamp((7.5 - o.t) * 2.0, 0.0, 1.0)
+            g.color(ink())
+            for (dx, dy, r) in [(0.0f32, 0.0f32, 46.0f32), (34.0, 10.0, 26.0), (-32.0, -8.0, 28.0)] { a.flat(mut g, F_DISC, o.x + dx * k, y + dy * k, (r + 5.0) * k) }
+            for (dx, dy, r, c) in [(0.0f32, 0.0f32, 46.0f32, 0x4FE0C0u32), (34.0, 10.0, 26.0, 0x4FE0C0), (-32.0, -8.0, 28.0, 0x4FE0C0), (-4.0, -4.0, 32.0, 0xFFFFFF), (32.0, 8.0, 14.0, 0xFFFFFF), (-2.0, -3.0, 18.0, 0xFF7A9A)] { g.color(hue(c)); a.flat(mut g, F_DISC, o.x + dx * k, y + dy * k, r * k) }
+        }
+        _ => {}
+    }
+    g.color(white())
+}
+
+/// Over everything: which foe a player aims at, and what is under the water.
+fn Scene.marks(q: Scene, mut g: b2d.Game, a: Art, w: World, t: f32) needs { b2d.Host } {
+    if w.done >= 0.0 || q.bare { return }
+    for i in 0..w.people {
+        let s = w.ships[i]
+        if s.aim == 0 || s.aim > w.ships.len() || s.state != S_SAIL { continue }
+        let o = w.ships[s.aim - 1]
+        if !(o.state == S_SAIL || o.state == S_TRAP) { continue }
+        let (x, y) = (o.x, o.y * Q)
+        let r = o.r * (if o.kind == BOSS { 1.25 } else { 1.0 }) + 21.0 + 4.0 * sin(t * 7.0)
+        g.color(hue(TEAM[i]))
+        for k in 0..4u32 {
+            let c = t * 1.5 + k.to_f32() * PI * 0.5 + i.to_f32() * PI * 0.25
+            let (px, py) = (cos(c) * r, sin(c) * r * Q)
+            rk.put_with(mut g, a.mark, x + px, y + py, angle_of(-px, -py) - PI * 0.5, 0.86, 0.86)
+        }
+        rk.put_with(mut g, a.mark, x, y - (if o.kind == BOSS { 190.0 } else { 122.0 * KIND[o.kind].size }) - 7.0 * abs(sin(t * 5.0)), 0.0, 1.25, 1.25)
+    }
+    g.color(white())
+}

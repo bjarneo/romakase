@@ -1,0 +1,297 @@
+/// Things in the tub that belong to nobody: taps, the sponge, bath bombs, the shower, leaves, jets, and lost ducklings.
+namespace game
+
+const T_TAP: u32 = 0
+const T_SPONGE: u32 = 1
+const T_BOMB: u32 = 2
+const T_SHOWER: u32 = 3
+const T_FLOAT: u32 = 4
+const T_JET: u32 = 5
+/// A bubble with the lost duckling in it, and a ring to swim through in the first fight.
+const T_BUBBLE: u32 = 6
+const T_GATE: u32 = 7
+/// Toothpaste that floats on the water, and makes ships slow.
+const T_PASTE: u32 = 8
+
+/// `k` is how a float looks, or the colour of a bath bomb. `r` is its size, or how far the stream of a tap goes.
+@derive(Copy)
+struct Thing { kind: u32, x: f32, y: f32, r: f32 = 60.0, a: f32 = 0.0, k: u32 = 0, on: f32 = 0.0, state: u32 = 0, t: f32 = 0.0, run: f32 = 6.0, rest: f32 = 4.0, vx: f32 = 0.0, vy: f32 = 0.0, seed: f32 = 0.0, once: bool = false, hit: Spring = Spring {} }
+
+/// A lost duckling. When it is free, it swims behind a player.
+@derive(Copy)
+struct Chick { x: f32, y: f32, yaw: f32 = 1.57, vx: f32 = 0.0, vy: f32 = 0.0, z: f32 = 0.0, who: u64 = 0, n: u32 = 0, t: f32 = 0.0, wait: f32 = 2.0, armed: bool = false, hat: u64 = 0, joy: f32 = 0.0 }
+
+fn World.free_chick(mut w: World, x: f32, y: f32) {
+    let who = w.person(x, y)
+    w.chicks.push(Chick { x, y, z: 10.0, who, n: w.chicks.len().to_u32(), joy: 2.0, hat: w.plan.n % 8 })
+    w.found = true
+    w.tell(E_CHICK, x, y, 1.0, 99)
+}
+fn World.step_chicks(mut w: World, dt: f32) {
+    for k in 0..w.chicks.len() {
+        let c = w.chicks[k]
+        c.t += dt
+        c.joy = rk.max(0.0, c.joy - dt)
+        // Each one swims behind the one before it.
+        let first = true
+        let (gx, gy) = (w.ships[c.who].x, w.ships[c.who].y)
+        for m in 0..k { if w.chicks[m].who == c.who { gx = w.chicks[m].x; gy = w.chicks[m].y; first = false } }
+        let (dx, dy) = (gx - c.x, gy - c.y)
+        let d = rk.max(1.0, hyp(dx, dy))
+        let keep: f32 = if first { 82.0 } else { 46.0 }
+        let v = rk.clamp((d - keep) * 3.4, 0.0, 420.0)
+        let e = rk.ease(7.0, dt)
+        c.vx += (dx / d * v - c.vx) * e
+        c.vy += (dy / d * v - c.vy) * e
+        c.x += c.vx * dt
+        c.y += c.vy * dt
+        c.z = 26.0 * rk.max(0.0, sin(c.t * 9.0)) * rk.min(1.0, c.joy)
+        if hyp(c.vx, c.vy) > 14.0 { c.yaw += rk.turn_to(c.yaw, angle_of(c.vx, c.vy)) * rk.ease(9.0, dt) }
+        let deep = w.tub.depth(c.x, c.y)
+        if deep < 24.0 { let (nx, ny) = w.tub.inward(c.x, c.y); c.x += nx * (24.0 - deep); c.y += ny * (24.0 - deep) }
+        // In the last fights the ducklings help.
+        if c.armed && w.done < 0.0 {
+            c.wait -= dt
+            if c.wait <= 0.0 {
+                c.wait = w.dice.range(1.3, 2.1)
+                let (near, to): (f32, u64) = (430.0, 999)
+                for j in 2..w.ships.len() { let o = w.ships[j]; if o.state == S_SAIL && o.team != 0 { let q = hyp(o.x - c.x, o.y - c.y) - o.r; if q < near { near = q; to = j } } }
+                if to < 999 {
+                    let o = w.ships[to]
+                    let far = rk.max(60.0, hyp(o.x - c.x, o.y - c.y))
+                    w.balls.push(Ball { kind: BALL, team: 0, who: c.who, x: c.x, y: c.y, z: 14.0, vx: (o.x - c.x) / far * 480.0, vy: (o.y - c.y) / far * 480.0, long: far / 480.0, z0: 14.0, peak: 20.0 + far * 0.07, r: 9.0, power: 0.32 })
+                    w.events.push(Event { what: E_SHOOT, x: c.x, y: c.y, z: 14.0, k: 9.0, who: 99 })
+                    c.joy = 0.2
+                }
+            }
+        }
+        w.chicks[k] = c
+    }
+}
+
+fn World.drop_bomb(mut w: World, x: f32, y: f32) {
+    let k = w.dice.below(5).to_u32()
+    if w.tub.depth(x, y) > 30.0 { w.things.push(Thing { kind: T_BOMB, x, y, r: 26.0, k, t: 0.0, once: true, seed: w.time }) }
+}
+const BOMB_REACH: f32 = 195.0
+fn World.bomb_bursts(mut w: World, n: u64) {
+    let t = w.things[n]
+    w.tint = t.k + 1
+    w.tint_k = 1.0
+    w.events.push(Event { what: E_BOMB, x: t.x, y: t.y, k: 1.0, who: t.k.to_u64() })
+    for j in 0..w.ships.len() {
+        let s = w.ships[j]
+        if !s.open() || s.kind == BOSS { continue }
+        let (dx, dy) = (s.x - t.x, s.y - t.y)
+        let far = rk.max(1.0, hyp(dx, dy))
+        if far > BOMB_REACH + s.r * 0.4 { continue }
+        s.vx += dx / far * 330.0
+        s.vy += dy / far * 330.0
+        w.ships[j] = s
+        w.soap_up(j, if j < 2 && !w.duel { 0.2 * w.ease } else { 2.4 / s.hp }, 99)
+    }
+    for m in 0..w.islands.len() { let q = w.islands[m]; if q.want > 0.0 && hyp(q.x - t.x, q.y - t.y) < BOMB_REACH + q.r { w.hit_island(m, 2.0) } }
+    // Other bombs near it start too.
+    for m in 0..w.things.len() { let q = w.things[m]; if m != n && q.kind == T_BOMB && q.state == 0 && hyp(q.x - t.x, q.y - t.y) < BOMB_REACH + 20.0 { w.things[m].state = 1; w.things[m].t = 0.25 } }
+}
+
+fn World.step_things(mut w: World, dt: f32) {
+    for n in 0..w.things.len() {
+        let t = w.things[n]
+        t.t += dt
+        t.hit.go(0.0, 120.0, 9.0, dt)
+        match t.kind {
+            0 => {
+                // The tap runs and rests.
+                let all = t.run + t.rest
+                let at = std.f32.fract((w.time + t.seed) / all) * all
+                let on: f32 = if at < t.run || t.rest <= 0.0 { 1.0 } else { 0.0 }
+                t.on += (on - t.on) * rk.ease(if on > 0.5 { 3.0 } else { 2.0 }, dt)
+            }
+            1 => {
+                // At the sponge, foam goes away.
+                let used = false
+                for j in 0..(if w.duel { 4u64 } else { 2u64 }) {
+                    let s = w.ships[j]
+                    if s.state == S_SAIL && hyp(s.x - t.x, s.y - t.y) < t.r + 30.0 && s.foam > 0.0 { s.foam = rk.max(0.0, s.foam - 0.42 * dt); w.ships[j] = s; used = true }
+                }
+                if used { t.hit.at = 0.25; if t.t > 0.3 { t.t = 0.0; w.tell(E_WASH, t.x, t.y, 1.0, 99) } }
+            }
+            2 => {
+                let (fx, fy) = w.flow(t.x, t.y)
+                t.x += (fx * 0.7 + t.vx) * dt
+                t.y += (fy * 0.7 + t.vy) * dt
+                let d = w.tub.depth(t.x, t.y)
+                if d < t.r { let (nx, ny) = w.tub.inward(t.x, t.y); t.x += nx * (t.r - d); t.y += ny * (t.r - d) }
+                if t.state == 0 {
+                    for s in w.ships { if s.state == S_SAIL && s.z < 20.0 && (s.dash > 0.0 || s.kind == BOSS) && hyp(s.x - t.x, s.y - t.y) < s.r + t.r { t.state = 1; t.t = 0.0; w.tell(E_WIND, t.x, t.y, 1.0, 99) } }
+                    if t.once && t.t > 2.6 { t.state = 1; t.t = 0.0; w.tell(E_WIND, t.x, t.y, 1.0, 99) }
+                } else if t.state == 1 && t.t > 0.75 {
+                    w.things[n] = t
+                    w.bomb_bursts(n)
+                    t = w.things[n]
+                    t.state = 2
+                    t.t = 0.0
+                } else if t.state == 2 && t.t > 9.0 && !t.once {
+                    // A new one falls into the tub.
+                    let (x, y) = w.place(110.0, 210.0)
+                    t.x = x
+                    t.y = y
+                    t.state = 0
+                    t.t = 0.0
+                    t.k = (t.k + 1) % 5
+                    w.tell(E_MISS, x, y, 1.6, 0)
+                }
+            }
+            3 => {
+                // The shower goes slowly over the tub, and washes everybody.
+                t.a += dt * 0.32
+                t.x = sin(t.a + t.seed) * w.tub.hx * 0.56
+                t.y = sin(t.a * 1.37 + t.seed * 2.0) * w.tub.hy * 0.52
+                t.on += (1.0 - t.on) * rk.ease(1.0, dt)
+                for j in 0..w.ships.len() {
+                    let s = w.ships[j]
+                    if s.state == S_SAIL && s.kind != BOSS && s.foam > 0.0 && hyp(s.x - t.x, s.y - t.y) < t.r { s.foam = rk.max(0.0, s.foam - (if j < 2 { 0.3 } else { 0.1 }) * dt); w.ships[j] = s }
+                }
+                for m in 0..w.islands.len() { let q = w.islands[m]; if q.want > 0.0 && hyp(q.x - t.x, q.y - t.y) < t.r { w.islands[m].want = rk.max(34.0, q.want - 3.0 * dt) } }
+            }
+            4 => {
+                // Leaves, candles and rings float, and ships push them away.
+                let e = std.f32.exp(-0.9 * dt)
+                t.vx *= e
+                t.vy *= e
+                let (fx, fy) = w.flow(t.x, t.y)
+                t.x += (t.vx + fx * 0.6) * dt
+                t.y += (t.vy + fy * 0.6) * dt
+                t.a += (t.vx - t.vy) * 0.0016 * dt * 10.0 * 0.4
+                let d = w.tub.depth(t.x, t.y)
+                if d < t.r { let (nx, ny) = w.tub.inward(t.x, t.y); t.x += nx * (t.r - d); t.y += ny * (t.r - d); let into = rk.max(0.0, -(t.vx * nx + t.vy * ny)); t.vx += nx * into * 1.6; t.vy += ny * into * 1.6 }
+                for j in 0..w.ships.len() {
+                    let s = w.ships[j]
+                    if s.state != S_SAIL || s.z > 14.0 || s.kind == FROG { continue }
+                    let (dx, dy) = (t.x - s.x, t.y - s.y)
+                    let far = rk.max(1.0, hyp(dx, dy))
+                    let over = t.r * 0.86 + s.r * 0.8 - far
+                    if over <= 0.0 { continue }
+                    t.x += dx / far * over * 0.7
+                    t.y += dy / far * over * 0.7
+                    s.x -= dx / far * over * 0.3
+                    s.y -= dy / far * over * 0.3
+                    let come = (s.vx - t.vx) * dx / far + (s.vy - t.vy) * dy / far
+                    if come > 0.0 {
+                        t.vx += dx / far * come * 0.9
+                        t.vy += dy / far * come * 0.9
+                        s.vx -= dx / far * come * 0.35
+                        s.vy -= dy / far * come * 0.35
+                        if come > 110.0 { t.hit.v += 2.4; w.tell(E_BUMP, (t.x + s.x) * 0.5, (t.y + s.y) * 0.5, come / 700.0, 99) }
+                    }
+                    w.ships[j] = s
+                }
+                for m in n + 1..w.things.len() {
+                    let q = w.things[m]
+                    if q.kind != T_FLOAT { continue }
+                    let (dx, dy) = (q.x - t.x, q.y - t.y)
+                    let far = rk.max(1.0, hyp(dx, dy))
+                    let over = q.r + t.r - far
+                    if over > 0.0 { t.x -= dx / far * over * 0.5; t.y -= dy / far * over * 0.5; q.x += dx / far * over * 0.5; q.y += dy / far * over * 0.5; q.vx += dx / far * 20.0; q.vy += dy / far * 20.0; w.things[m] = q }
+                }
+            }
+            5 => {
+                // The jet: quiet, then small bubbles, then a fountain that throws ships into the air.
+                let all = t.rest + 1.1 + t.run
+                let at = std.f32.fract((w.time + t.seed) / all) * all
+                let was = t.state
+                t.state = if at < t.rest { 0 } else if at < t.rest + 1.1 { 1 } else { 2 }
+                t.on += ((if t.state == 2 { 1.0 } else if t.state == 1 { 0.25 } else { 0.0 }) - t.on) * rk.ease(8.0, dt)
+                if t.state == 2 && was != 2 { w.tell(E_JET, t.x, t.y, 1.0, 99) }
+                if t.state == 2 {
+                    for j in 0..w.ships.len() {
+                        let s = w.ships[j]
+                        if s.state == S_SAIL && s.kind != BOSS && s.z <= 1.0 && hyp(s.x - t.x, s.y - t.y) < t.r + 12.0 { s.vz = 560.0; s.z = 2.0; s.flat.v += 8.0; w.ships[j] = s; w.tell(E_HOP, s.x, s.y, 1.0, j) }
+                    }
+                }
+            }
+            6 => {
+                // The duckling in its bubble moves slowly around.
+                t.a += dt * 0.5
+                let (fx, fy) = w.flow(t.x, t.y)
+                t.x += (cos(t.a) * 26.0 + fx * 0.2) * dt
+                t.y += (sin(t.a * 1.3) * 26.0 + fy * 0.2) * dt
+                let d = w.tub.depth(t.x, t.y)
+                if d < 60.0 { let (nx, ny) = w.tub.inward(t.x, t.y); t.x += nx * (60.0 - d); t.y += ny * (60.0 - d) }
+                for j in 0..2u64 { let s = w.ships[j]; if s.state == S_SAIL && hyp(s.x - t.x, s.y - t.y) < s.r + t.r && t.state == 0 { t.state = 1; w.tell(E_POP, t.x, t.y, 1.0, 99); w.things[n] = t; w.free_chick(t.x, t.y) } }
+            }
+            8 => { t.on += (1.0 - t.on) * rk.ease(9.0, dt); if t.t > 7.5 { t.state = 1 } }
+            _ => {}
+        }
+        w.things[n] = t
+    }
+    w.things.retain({ (t) -> bool => !(t.kind == T_BUBBLE && t.state == 1) && !(t.kind == T_BOMB && t.once && t.state == 2) && !(t.kind == T_GATE && t.state == 2) && !(t.kind == T_PASTE && t.state == 1) })
+}
+
+fn World.step_plug(mut w: World, dt: f32) {
+    let p = w.plug
+    if !p.on { return }
+    p.t += dt
+    let was = p.want
+    if p.shut <= 0.0 { p.want = true } else { p.want = std.f32.fract(p.t / (p.shut + p.run)) * (p.shut + p.run) > p.shut }
+    if w.done >= 0.0 { p.want = false }
+    if p.want && !was { w.tell(E_PLUG, p.x, p.y, 1.0, 99) }
+    if !p.want && was { w.tell(E_PLUG, p.x, p.y, 0.0, 99) }
+    p.open += ((if p.want { 1.0 } else { 0.0 }) - p.open) * rk.ease(1.6, dt)
+    p.spin += p.open * dt * 5.0
+    w.plug = p
+}
+fn World.step_islands(mut w: World, dt: f32) {
+    for n in 0..w.islands.len() {
+        let q = w.islands[n]
+        q.shake = rk.max(0.0, q.shake - dt * 2.2)
+        if q.grows > 0.0 && q.want < q.grows && q.want > 0.0 { q.want = rk.min(q.grows, q.want + dt * 1.2) }
+        q.r += (q.want - q.r) * rk.ease(9.0, dt)
+        let (fx, fy) = w.flow(q.x, q.y)
+        q.x += (q.vx + fx * 0.14) * dt
+        q.y += (q.vy + fy * 0.14) * dt
+        let d = w.tub.depth(q.x, q.y)
+        if d < q.r * 0.7 { let (nx, ny) = w.tub.inward(q.x, q.y); q.x += nx * dt * 40.0; q.y += ny * dt * 40.0 }
+        w.islands[n] = q
+    }
+    w.islands.retain({ (q) -> bool => q.want > 0.0 || q.r > 5.0 })
+    for q in mut w.waves { q.t += dt; q.r += q.speed * dt }
+    w.waves.retain({ (q) -> bool => q.t < q.long })
+}
+fn World.step_pearls(mut w: World, dt: f32) {
+    for n in 0..w.pearls.len() {
+        let p = w.pearls[n]
+        p.t += dt
+        if p.z > 0.0 || p.vz > 0.0 {
+            p.vz -= 900.0 * dt
+            p.z += p.vz * dt
+            if p.z <= 0.0 { p.z = 0.0; if p.vz < -140.0 { p.vz *= -0.42 } else { p.vz = 0.0 }; p.vx *= 0.5; p.vy *= 0.5 }
+        } else {
+            let e = std.f32.exp(-1.6 * dt)
+            p.vx *= e
+            p.vy *= e
+            let (fx, fy) = w.flow(p.x, p.y)
+            p.x += fx * 0.35 * dt
+            p.y += fy * 0.35 * dt
+        }
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+        let d = w.tub.depth(p.x, p.y)
+        if d < 22.0 { let (nx, ny) = w.tub.inward(p.x, p.y); p.x += nx * (22.0 - d); p.y += ny * (22.0 - d) }
+        if p.t > 0.5 {
+            let s = w.ships[w.person(p.x, p.y)]
+            let (dx, dy) = (s.x - p.x, s.y - p.y)
+            let far = rk.max(1.0, hyp(dx, dy))
+            if s.state == S_SAIL {
+                let reach: f32 = if w.done >= 0.0 { 3000.0 } else { 185.0 }
+                if far < reach { let v = 300.0 + 340.0 * (if w.done >= 0.0 { 1.4 } else { 1.0 - far / reach }); p.x += dx / far * v * dt; p.y += dy / far * v * dt }
+                if far < 54.0 { p.t = 99.0; w.got += if p.gold { 10 } else { 1 }; w.tell(E_PEARL, p.x, p.y, if p.gold { 2.0 } else { 1.0 }, w.person(p.x, p.y)) }
+            }
+        }
+        // Pearls wait a long time for a small child.
+        if p.t > 24.0 { p.t = 99.0 }
+        w.pearls[n] = p
+    }
+    w.pearls.retain({ (p) -> bool => p.t < 90.0 })
+}

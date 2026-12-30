@@ -1,0 +1,228 @@
+/// The signs for the player: wishes, hearts, rings, the mark for button A, the arrow, and the row at the top.
+namespace game
+
+/// Where the wish of a seat hangs: its middle, and its size.
+fn wish_at(w: World, k: u64) -> (f32, f32, f32) {
+    if w.giant.on { return ([-392.0f32, 392.0, 392.0][k], [140.0f32, 106.0, 232.0][k], 0.74) }
+    let x = seat_x(w.day.seats, k)
+    if w.day.seats >= 3 { (x + 92.0, 150.0, 0.80) } else { (x + 112.0, 132.0, 1.0) }
+}
+/// A dish, its things and its breath, in a bubble. `k` goes from 0 to 1 when it opens.
+fn draw_wish(mut g: b2d.Game, b: Book, dish: u32, x: f32, y: f32, size: f32, k: f32, face: f32, t: f32) needs { b2d.Host } {
+    let z = size * rk.pop(k)
+    if z <= 0.01 { return }
+    g.push()
+    g.move_by(x, y + 2.0 * sin(t * 2.0 + x))
+    g.scale(z, z)
+    g.color(white())
+    rk.put_with(mut g, b.f.wish, 0.0, 0.0, 0.0, face, 1.0)
+    let r = DISHES[dish.to_u64()]
+    let big: f32 = if dish >= VOLCANO { 0.36 } else { 0.98 }
+    rk.put_with(mut g, b.a.food[dish.to_u64()], 0.0, if dish >= VOLCANO { -24.0 } else { -28.0 }, 0.03 * sin(t * 3.0), big, big)
+    // The things in a row, and the breath behind them.
+    let n = r.n.to_f32() + 1.0
+    let step: f32 = if r.n >= 4 { 27.0 } else if r.n == 3 { 33.0 } else { 40.0 }
+    let small: f32 = if r.n >= 4 { 0.48 } else if r.n == 3 { 0.56 } else { 0.66 }
+    for i in 0..r.n { rk.put_with(mut g, b.a.things[r.needs[i].to_u64()], (i.to_f32() - (n - 1.0) * 0.5) * step, 12.0, 0.0, small, small) }
+    rk.put_with(mut g, b.f.sign[r.breath.to_u64()], ((n - 1.0) * 0.5) * step + 1.0, 13.0, 0.0, small * 1.02 + 0.03 * sin(t * 5.0), small * 1.02 + 0.03 * sin(t * 5.0))
+    g.pop()
+}
+/// Three hearts that get empty. This is the time that a guest still waits.
+fn draw_hearts(mut g: b2d.Game, f: FxArt, x: f32, y: f32, left: f32, size: f32, t: f32) needs { b2d.Host } {
+    for i in 0..3u32 {
+        let part = rk.clamp(left * 3.0 - i.to_f32(), 0.0, 1.0)
+        let hx = x + (i.to_f32() - 1.0) * 44.0 * size
+        g.color(white())
+        rk.put_with(mut g, f.heart_empty, hx, y, 0.0, 0.62 * size, 0.62 * size)
+        let beat = if left < 0.34 { 0.12 * abs(sin(t * 6.0)) } else { 0.0 }
+        if part > 0.05 { let z = 0.62 * size * (0.25 + 0.75 * part + beat); rk.put_with(mut g, f.heart, hx, y, 0.0, z, z) }
+    }
+}
+fn draw_wishes(mut g: b2d.Game, b: Book, w: World, t: f32) needs { b2d.Host } {
+    if w.giant.on {
+        let o = w.giant
+        for k in 0..3u64 {
+            if o.want[k] == NONE || o.state != .Eat { continue }
+            let (x, y, z) = wish_at(w, k)
+            draw_wish(mut g, b, o.want[k], x, y, z, rk.min(1.0, o.age[k] * 2.6), if x > 0.0 { -1.0 } else { -1.0 }, t)
+        }
+        if o.state == .Ask { draw_wish(mut g, b, w.day.big, 392.0, 100.0, 0.80, rk.min(1.0, o.t * 1.6), -1.0, t) }
+        if o.state == .Dirty {
+            let z = rk.pop(o.t * 2.0)
+            g.color(white()); rk.put_with(mut g, b.f.wish, 392.0, 100.0, 0.0, -0.8 * z, 0.8 * z)
+            rk.put_with(mut g, b.f.sign[2], 392.0, 82.0, 0.0, 1.7 * z, 1.7 * z)
+        }
+        return
+    }
+    for k in 0..w.day.seats {
+        let o = w.guests[k]
+        if !o.on || o.state != .Wait { continue }
+        let (x, y, z) = wish_at(w, k)
+        let q = o.wish()
+        if q == NONE { continue }
+        let warn = if o.patience < 0.3 { 0.05 * sin(t * 12.0) } else { 0.0 }
+        draw_wish(mut g, b, q, x, y, z * (1.0 + warn), rk.min(1.0, o.t * 3.0), 1.0, t)
+        // The dishes that it wants after this one.
+        let j: f32 = 0.0
+        let first = true
+        for i in 0..o.n {
+            if o.got[i] { continue }
+            if first { first = false; continue }
+            g.color(white())
+            rk.put_with(mut g, b.f.disc, x + 56.0 * z, y + (-92.0 + 50.0 * j) * z, 0.0, 0.92 * z, 0.92 * z)
+            g.color(ink()); g.line_width(4.0); g.circle_line(x + 56.0 * z, y + (-92.0 + 50.0 * j) * z, 27.0 * z)
+            g.color(white())
+            rk.put_with(mut g, b.a.food[o.wants[i].to_u64()], x + 56.0 * z, y + (-78.0 + 50.0 * j) * z, 0.0, 0.44 * z, 0.44 * z)
+            j += 1.0
+        }
+        draw_hearts(mut g, b.f, x - 4.0 * z, y + 51.0 * z, o.patience, z * rk.min(1.0, o.t * 3.0), t)
+    }
+}
+
+/// The rings over the pans, and the breath that a pan needs.
+fn draw_rings(mut g: b2d.Game, b: Book, w: World, t: f32) needs { b2d.Host } {
+    for s in w.st {
+        if !s.pan() || !s.on || s.dish == NONE { continue }
+        let (x, y): (f32, f32) = if s.kind == BIG { (s.x + 176.0, s.y - 130.0) } else { (s.x + (if s.x > 0.0 { 34.0 } else { -34.0 }), s.y - 152.0) }
+        if s.kind == BIG { y -= 6.0 }
+        if s.p > 0.0 { draw_ring(mut g, b.f, x, y, s.p, if s.kind == BIG { 1.15 } else { 0.84 }, t) }
+        else {
+            let k = 1.05 + 0.13 * sin(t * 7.0)
+            g.color(white())
+            rk.put_with(mut g, b.f.sign[s.breath(w.day.big).to_u64()], x, y, 0.1 * sin(t * 3.5), k, k)
+        }
+    }
+    for k in 0..w.day.seats { if w.dirt[k] > 0.0 && !w.giant.on { g.color(white()); let z = 0.95 + 0.1 * sin(t * 6.0); rk.put_with(mut g, b.f.sign[2], seat_x(w.day.seats, k), 218.0, 0.0, z, z) } }
+}
+/// A ring on the floor around the place that button A uses now, in the colour of the dragon.
+fn draw_spots(mut g: b2d.Game, w: World, t: f32) needs { b2d.Host } {
+    for i in 0..2u64 {
+        let d = w.d[i]
+        if !d.on || d.mark == NONE || w.over { continue }
+        let good = w.useful(d, d.mark)
+        let pulse = 0.5 + 0.5 * sin(t * 8.0)
+        let (x, y) = w.point(d.mark)
+        let kind = if d.mark >= SEAT { NONE } else { w.st[d.mark.to_u64()].kind }
+        let (rx, ry, cy): (f32, f32, f32) = if kind == NONE { (84.0, 11.0, 364.0) } else if kind == CRATE { (62.0 + 3.0 * pulse, 13.0, 710.0) } else if kind == BIG { (168.0, 42.0, y + 18.0) } else if kind == PET { (40.0, 12.0, y + 4.0) } else { (108.0 + 4.0 * pulse, 27.0, y + 20.0) }
+        g.color(ink().with_alpha(if good { 0.55 } else { 0.18 })); g.line_width(if good { 11.0 } else { 6.0 }); g.ellipse_line(x, cy, rx, ry)
+        g.color(col(COLORS[i]).with_alpha(if good { 1.0 } else { 0.4 })); g.line_width(if good { 5.0 } else { 3.0 }); g.ellipse_line(x, cy, rx, ry)
+    }
+}
+/// The colours of the two dragons.
+const COLORS: [u32; 2] = [0x5FF5D2, 0xFF9CD0]
+/// The button that hops over that place.
+fn draw_marks(mut g: b2d.Game, b: Book, w: World, t: f32) needs { b2d.Host } {
+    for i in 0..2u64 {
+        let d = w.d[i]
+        if !d.on || d.mark == NONE || w.over || !w.useful(d, d.mark) || d.breath > 0.3 { continue }
+        let (x, y) = w.point(d.mark)
+        let kind = if d.mark >= SEAT { NONE } else { w.st[d.mark.to_u64()].kind }
+        let (bx, by): (f32, f32) = if kind == NONE { (x, 316.0) } else if kind == CRATE { (x, 578.0) } else if kind == BIG { (x - 150.0, y - 96.0) } else if kind == PET { (x, y - 92.0) } else { (x - (if x > 0.0 { 62.0 } else { -62.0 }), y - 122.0) }
+        let hop = 5.0 * abs(sin(t * 5.0))
+        g.color(white())
+        let holds = d.mark < SEAT && w.st[d.mark.to_u64()].raw() && d.hold == NONE && d.dish == NONE || d.mark >= SEAT && d.dish == NONE
+        if holds {
+            // This place needs breath: the button goes down and stays down, and a ring fills around it.
+            let k = std.f32.fract(t * 0.62)
+            let down = rk.smooth(k * 9.0) * rk.smooth((0.92 - k) * 9.0)
+            let full = rk.clamp((k - 0.1) / 0.75, 0.0, 1.0)
+            g.line_width(16.0); g.color(ink()); g.circle_line(bx, by, 37.5)
+            g.line_width(7.0); g.color(col(0x6A5A78)); g.circle_line(bx, by, 33.0)
+            if full > 0.02 { g.color(col(if d.mark >= SEAT { 0xFF9CE8 } else if w.st[d.mark.to_u64()].breath(w.day.big) == ICE { 0x7FD4FF } else { 0xFFB03A })); g.arc(bx, by, 33.0, -1.5708, -1.5708 + 6.2832 * full) }
+            g.color(white())
+            if w.people == 1 { rk.put_with(mut g, b.f.btn_a, bx, by, 0.0, 0.94 - 0.12 * down, 0.94 - 0.16 * down) } else { g.color(ink()); g.circle(bx, by, 17.0 - 2.0 * down); g.color(col(COLORS[i])); g.circle(bx, by, 12.0 - 2.0 * down); g.color(white()) }
+        } else if w.people == 1 { rk.put_with(mut g, b.f.btn_a, bx, by - hop, 0.0, 0.94, 0.94) }
+        else { g.color(ink()); g.circle(bx, by - hop, 17.0); g.color(col(COLORS[i])); g.circle(bx, by - hop, 12.0); g.color(white()) }
+    }
+}
+/// The large arrow: it points at the next thing to do.
+fn draw_arrow(mut g: b2d.Game, b: Book, w: World, i: u64, t: f32) needs { b2d.Host } {
+    let d = w.d[i]
+    let q = w.think(i)
+    if q.what == G_NOTHING || q.at == NONE { return }
+    let (x, y) = w.point(q.at)
+    let top: f32 = if q.at >= SEAT { 306.0 } else if w.st[q.at.to_u64()].kind == CRATE { w.st[q.at.to_u64()].y - 92.0 } else if w.st[q.at.to_u64()].kind == BIG { y - 200.0 } else if w.st[q.at.to_u64()].kind == PET { y - 96.0 } else { y - 128.0 }
+    if d.mark == q.at && w.useful(d, d.mark) { return }
+    let hop = 12.0 * abs(sin(t * 5.0))
+    g.color(if w.people > 1 { col([0xA8FFEAu32, 0xFFC4E4][i]) } else { white() })
+    rk.put_with(mut g, b.f.arrow, x, top - hop, 0.0, 1.0, 1.0)
+    g.color(white())
+}
+
+// ---------------------------------------------------------------------------------------------- the row at the top
+
+/// The guests of the day in a row, the coins, and the candle of a feast.
+fn draw_top(mut g: b2d.Game, v: rk.View, l: rk.Look, b: Book, w: World, s: Show, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    if w.giant.on {
+        // One plate for each dish of the feast, and the candle.
+        let all = w.day.wishes.len() + 1
+        let step: f32 = 38.0
+        let x0 = 42.0
+        g.color(ink().with_alpha(0.55)); g.round_rect(12.0, 10.0, all.to_f32() * step + 26.0, 48.0, 24.0)
+        for i in 0..all {
+            let x = x0 + i.to_f32() * step
+            let had = i < w.giant.eaten || w.giant.state == .Party || w.giant.state == .Dirty
+            g.color(if had { white() } else { white().with_alpha(0.28) })
+            rk.put_with(mut g, if i + 1 == all { b.f.star } else { b.a.plate }, x, 34.0, 0.0, if i + 1 == all { 0.6 } else { 0.34 }, if i + 1 == all { 0.6 } else { 0.46 })
+            if had && i + 1 < all { g.color(white()); rk.put_with(mut g, b.f.heart, x, 32.0, 0.0, 0.36, 0.36) }
+        }
+        let left = rk.clamp(1.0 - w.giant.time / (w.day.candle * w.help), 0.0, 1.0)
+        g.color(white())
+        if left > 0.0 {
+            rk.put_with(mut g, b.f.candle, 44.0, 122.0, 0.0, 0.9, 0.9 * (0.3 + 0.7 * left))
+            rk.put_with(mut g, b.f.wick, 44.0, 122.0 - 72.0 * 0.9 * (0.3 + 0.7 * left), 0.1 * sin(t * 9.0), 0.8 + 0.08 * sin(t * 13.0), 0.8 + 0.12 * sin(t * 17.0))
+        }
+    } else if !w.party {
+        let n = w.day.guests.len()
+        let step: f32 = if n > 9 { 40.0 } else { 46.0 }
+        g.color(ink().with_alpha(0.55)); g.round_rect(12.0, 10.0, n.to_f32() * step + 14.0, 48.0, 24.0)
+        for i in 0..n {
+            let x = 40.0 + i.to_f32() * step
+            let how = w.ends[i]
+            let kind = w.day.guests[i].kind
+            let here = i < w.next && how == 0
+            g.color(if how > 0 || here { white() } else { col(0x6A5A78) })
+            draw_small(mut g, b, kind, x, 54.0 - (if here { 3.0 * abs(sin(t * 5.0)) } else { 0.0 }), 0.2)
+            g.color(white())
+            if how == 1 || how == 3 { rk.put_with(mut g, if how == 3 { b.f.star } else { b.f.heart }, x + 14.0, 50.0, 0.0, 0.42, 0.42) }
+            if how == 2 { rk.put_with(mut g, b.m.tear, x + 14.0, 50.0, 0.0, 0.62, 0.62) }
+        }
+    }    else {
+        // The party: how many guests were glad, and three hearts.
+        let sad: u32 = 0
+        for e in w.ends { if e == 2 { sad += 1 } }
+        g.color(ink().with_alpha(0.55)); g.round_rect(12.0, 10.0, 226.0, 48.0, 24.0)
+        g.color(white())
+        draw_small(mut g, b, GULP, 42.0, 54.0, 0.2)
+        rk.words(mut g, l, "${w.glad()}", 70.0, 33.0, 34.0, l.paper, .Left)
+        for i in 0..3u32 { rk.put_with(mut g, if i + sad < 3 { b.f.heart } else { b.f.heart_empty }, 140.0 + 34.0 * i.to_f32(), 34.0, 0.0, 0.62, 0.62) }
+    }
+    draw_coins(mut g, v, l, b, s.coins.to_u32(), s.coin_pop)
+}
+fn draw_coins(mut g: b2d.Game, v: rk.View, l: rk.Look, b: Book, n: u32, pop: f32) needs { b2d.Host } {
+    let text = "${n}"
+    g.font(l.font.sized(34.0))
+    let wide = g.text_width(text)
+    g.color(ink().with_alpha(0.55)); g.round_rect(v.w - wide - 78.0, 10.0, wide + 66.0, 48.0, 24.0)
+    g.color(white())
+    rk.put_with(mut g, b.f.coin, v.w - wide - 52.0, 34.0, 0.0, 0.78 + 0.25 * pop, 0.78 + 0.25 * pop)
+    rk.words(mut g, l, text, v.w - 26.0, 31.0, 34.0, l.paper, .Right)
+}
+/// A small whole guest, for rows and lists.
+fn draw_small(mut g: b2d.Game, b: Book, kind: u32, x: f32, y: f32, k: f32) needs { b2d.Host } {
+    let m = b.m
+    let i = kind.to_u64()
+    if kind == TWINS { rk.put_with(mut g, m.body[7], x, y, 0.0, k, k); rk.put_with(mut g, m.twin[0], x - 52.0 * k, y - 30.0 * k, 0.0, k, k); rk.put_with(mut g, m.twin[1], x + 52.0 * k, y - 30.0 * k, 0.0, k, k) }
+    else if kind == BIT { rk.put_with(mut g, m.body[6], x, y - 42.0 * k, 0.0, k * 1.7, k * 1.7) }
+    else { rk.put_with(mut g, m.body[i], x, y, 0.0, k, k) }
+    if kind == DOZY { rk.put_with(mut g, m.night_cap, x - 8.0 * k, y - 134.0 * k, 0.0, k, k) }
+    if kind == LALA { rk.put_with(mut g, m.crest, x, y - 128.0 * k, 0.0, k, k); rk.put_with(mut g, m.beak, x, y - 60.0 * k, 0.0, k * 1.2, k * 1.2) }
+    if kind == PEEP { rk.put_with(mut g, m.mushroom, x, y - 88.0 * k, 0.0, k, k) }
+    // Two dark points as eyes are enough at this size.
+    let (ex, ey, r): (f32, f32, f32) = [(42.0f32, -120.0f32, 1.5f32), (27.0, -84.0, 1.2), (30.0, -92.0, 1.2), (40.0, -84.0, 1.3), (24.0, -60.0, 1.3), (34.0, -88.0, 1.2), (0.0, -112.0, 2.6), (52.0, -78.0, 1.6)][i]
+    rk.put_with(mut g, b.a.eye, x - ex * k, y + ey * k, 0.0, r * k, r * k)
+    if kind != BIT { rk.put_with(mut g, b.a.eye, x + ex * k, y + ey * k, 0.0, r * k, r * k) }
+    rk.put_with(mut g, b.a.pupil, x - ex * k, y + ey * k, 0.0, r * k * 1.1, r * k * 1.1)
+    if kind != BIT { rk.put_with(mut g, b.a.pupil, x + ex * k, y + ey * k, 0.0, r * k * 1.1, r * k * 1.1) }
+}

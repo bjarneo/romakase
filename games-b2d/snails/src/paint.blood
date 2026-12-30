@@ -1,0 +1,151 @@
+/// The wet paint. The first canvas has flat colours. The second one has the same paint with edges, light and shade,
+/// and only the small boxes that changed are drawn again. So the paint costs one picture in each frame.
+namespace game
+
+/// The size of one box in units, and how many there are.
+const BOX: f32 = 60.0
+const BX: u64 = 15
+const BY: u64 = 10
+/// The most boxes that one frame draws again.
+const MOST: u32 = 60
+
+const WET: str = "
+float other(vec3 a, vec3 b) { vec3 d = abs(a - b); return smoothstep(0.30, 0.62, d.r + d.g + d.b); }
+vec4 raw_pixel(vec4 image, vec4 brush, vec2 uv) {
+    vec2 px = value(0).xy;
+    vec3 c = image.rgb;
+    float most = max(c.r, max(c.g, c.b));
+    float on = smoothstep(0.30, 0.66, most);
+    vec3 near = raw_look(uv + vec2(-1.7, -2.5) * px).rgb;
+    float hi = other(c, near);
+    vec3 far = raw_look(uv + vec2(-5.0, -7.0) * px).rgb;
+    float in1 = other(c, far);
+    float in2 = other(c, raw_look(uv + vec2(-8.0, -11.0) * px).rgb);
+    float lo = other(c, raw_look(uv + vec2(1.6, 2.6) * px).rgb);
+    float lo2 = other(c, raw_look(uv + vec2(4.0, 7.5) * px).rgb);
+    vec2 p = uv / px;
+    float dash = smoothstep(-0.1, 0.25, sin(p.x * 0.05 - p.y * 0.034 + sin(p.y * 0.021) * 2.0));
+    float shine = in2 * (1.0 - in1) * dash;
+    // Wide soft bands, as light lies on thick paint.
+    float band = sin(p.x * 0.019 + p.y * 0.043 + 1.9 * sin(p.y * 0.017 - p.x * 0.011));
+    band = smoothstep(0.42, 0.50, band) * 0.10 - smoothstep(0.55, 0.63, -band) * 0.07;
+    vec3 col = c * (0.92 / clamp(most, 0.01, 0.92));
+    vec3 dark = col * vec3(0.60, 0.50, 0.68);
+    vec3 half_ = col * vec3(0.84, 0.76, 0.88);
+    vec3 light = mix(col, vec3(1.0), 0.45);
+    col = mix(col, vec3(1.0), max(band, 0.0)) * (1.0 + min(band, 0.0));
+    col = mix(col, half_, lo2);
+    col = mix(col, dark, lo);
+    col = mix(col, light, hi * (1.0 - lo));
+    col = mix(col, vec3(1.0), shine * 0.92 * (1.0 - lo2));
+    float shadow = smoothstep(0.34, 0.62, max(far.r, max(far.g, far.b))) * 0.30;
+    float cover = on + shadow * (1.0 - on);
+    return vec4(mix(vec3(0.114, 0.078, 0.125) * shadow, col, on), cover);
+}
+"
+
+/// The colours of the paint: the first four are for a race, and the free mode has all eight.
+const INKS: [u32; 9] = [0x000000, 0xFF2E7E, 0xFFC21A, 0x14B4F4, 0x8A4DFF, 0xFF7A1A, 0x3ECF4A, 0xFFFFFF, 0x3D5BFF]
+fn hue(c: u8) -> b2d.Color { b2d.hex(INKS[c.to_u64()]) }
+
+struct Paint {
+    flat: b2d.Canvas
+    wet: b2d.Canvas
+    /// Black where nobody can paint. It goes over the flat colours after each stroke.
+    mask: b2d.Canvas
+    /// Pixels of the canvases for one unit.
+    k: f32
+    shader: b2d.Shader
+    dirty: Vec<bool>
+    next: u64
+}
+fn Paint.new(mut g: b2d.Game) -> Paint needs { b2d.Host } fails { b2d.Error } {
+    let all = g.width() * g.height()
+    let k: f32 = if all > 1500000.0 { 2.0 } else if all > 620000.0 { 1.5 } else { 1.0 }
+    let (w, h) = ((FW * k).to_u32(), (FH * k).to_u32())
+    let shader = g.make_shader(WET)?
+    g.shader_value(shader, 0, 1.0 / FW, 1.0 / FH, 0.0, 0.0)
+    Paint { flat: g.make_canvas(w, h), wet: g.make_canvas(w, h), mask: g.make_canvas(w, h), k, shader, dirty: Vec.filled<bool>(BX * BY, true), next: 0 }
+}
+
+/// Empty ground. The first canvas is black where there is no paint.
+fn Paint.clean(mut p: Paint, mut g: b2d.Game, a: Garden) needs { b2d.Host } {
+    let none = b2d.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+    let black = b2d.hex(0x000000)
+    g.begin_canvas(p.mask)
+    g.clear(black)
+    g.scale(p.k, p.k)
+    g.blend(.Replace)
+    g.color(none)
+    for f in a.land { if f.add { f.draw(mut g, 0.0) } }
+    g.color(black)
+    for f in a.land { if !f.add { f.draw(mut g, 0.0) } }
+    for f in a.water { f.draw(mut g, 0.0) }
+    g.blend(.Alpha)
+    g.end_canvas()
+    g.begin_canvas(p.flat)
+    g.clear(black)
+    g.end_canvas()
+    g.begin_canvas(p.wet)
+    g.clear(none)
+    g.end_canvas()
+    for i in 0..p.dirty.len() { p.dirty[i] = false }
+}
+
+/// Put the new strokes on the first canvas, and draw the boxes that they touched on the second one.
+fn Paint.update(mut p: Paint, mut g: b2d.Game, mut stamps: Vec<Stamp>) needs { b2d.Host } {
+    if stamps.len() > 0 {
+        g.begin_canvas(p.flat)
+        g.scale(p.k, p.k)
+        for s in stamps {
+            g.color(hue(s.c))
+            if s.x0 == s.x1 && s.y0 == s.y1 { g.circle(s.x0, s.y0, s.r) } else { g.line_width(s.r * 2.0); g.line(s.x0, s.y0, s.x1, s.y1) }
+            p.mark(rk.min(s.x0, s.x1) - s.r, rk.min(s.y0, s.y1) - s.r, rk.max(s.x0, s.x1) + s.r, rk.max(s.y0, s.y1) + s.r)
+        }
+        g.reset()
+        g.color(b2d.hex(0xFFFFFF))
+        let size = BOX * p.k
+        for i in 0..BX * BY {
+            if !p.dirty[i] { continue }
+            let (x, y) = ((i % BX).to_f32() * size, (i / BX).to_f32() * size)
+            g.image(p.mask.image.part(x, y, size, size), x, y)
+        }
+        g.end_canvas()
+        stamps.clear()
+    }
+    let any = false
+    for d in p.dirty { if d { any = true; break } }
+    if !any { return }
+    g.begin_canvas(p.wet)
+    g.blend(.Replace)
+    g.shader(p.shader)
+    g.color(b2d.hex(0xFFFFFF))
+    let done: u32 = 0
+    let size = BOX * p.k
+    for n in 0..BX * BY {
+        let i = (p.next + n) % (BX * BY)
+        if !p.dirty[i] { continue }
+        if done >= MOST { p.next = i; break }
+        p.dirty[i] = false
+        done += 1
+        let (x, y) = ((i % BX).to_f32() * size, (i / BX).to_f32() * size)
+        g.image(p.flat.image.part(x, y, size, size), x, y)
+    }
+    g.no_shader()
+    g.blend(.Alpha)
+    g.end_canvas()
+}
+/// The light reads some units around each pixel, so a stroke changes a little more than its own box.
+fn Paint.mark(mut p: Paint, x0: f32, y0: f32, x1: f32, y1: f32) {
+    let ax = rk.clamp((x0 - 10.0) / BOX, 0.0, BX.to_f32()).to_u64()
+    let bx = rk.clamp((x1 + 12.0) / BOX + 1.0, 0.0, BX.to_f32()).to_u64()
+    let ay = rk.clamp((y0 - 10.0) / BOX, 0.0, BY.to_f32()).to_u64()
+    let by = rk.clamp((y1 + 14.0) / BOX + 1.0, 0.0, BY.to_f32()).to_u64()
+    for y in ay..by { for x in ax..bx { p.dirty[y * BX + x] = true } }
+}
+/// The paint on the ground of the world.
+fn Paint.draw(p: Paint, mut g: b2d.Game) needs { b2d.Host } { p.draw_at(mut g, 0.0) }
+fn Paint.draw_at(p: Paint, mut g: b2d.Game, x: f32) needs { b2d.Host } {
+    g.color(b2d.hex(0xFFFFFF))
+    g.place(p.wet.image, b2d.Place { x, y: 0.0, sx: 1.0 / p.k, sy: 1.0 / p.k })
+}

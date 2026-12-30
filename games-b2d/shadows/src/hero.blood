@@ -1,0 +1,202 @@
+/// The paper hero: he walks, jumps, stands on the edges of shadows, and flies back to the last bow after a fall.
+namespace game
+
+const WALK: f32 = 205.0
+const JUMP: f32 = 575.0
+/// The seconds that the way back to a bow takes.
+const HOME: f32 = 0.95
+/// The steepest edge that carries him.
+const STEEP: f32 = 1.75
+
+@derive(Copy)
+struct Hero {
+    /// The place of his feet.
+    x: f32, y: f32
+    vx: f32 = 0.0, vy: f32 = 0.0
+    face: f32 = 1.0
+    /// 0 is the air, 1 is ground of card, and 2 is a shadow.
+    on: u32 = 1
+    pair: u64 = 0
+    /// The point of the toy that he stands on, in the units of its drawing.
+    px: f32 = 0.0, py: f32 = 0.0
+    slope: f32 = 0.0
+    /// The speed that a shadow gave him.
+    drift: f32 = 0.0
+    air: f32 = 0.0, wish: f32 = 0.0, pass: f32 = 0.0, hold_down: f32 = 0.0
+    thrown: bool = false
+    color: u64 = 0, swapped: bool = false, flash: f32 = 0.0
+    /// The way back to the bow: the seconds that are left, and where it starts.
+    lost: f32 = 0.0, from_x: f32 = 0.0, from_y: f32 = 0.0
+    bow: Spot, bow_set: u64 = 0
+    /// For the picture: steps go up softly.
+    lift: f32 = 0.0, walked: f32 = 0.0, still: f32 = 0.0
+}
+fn Hero.new(bow: Spot) -> Hero { Hero { x: bow.x, y: bow.y, bow } }
+fn Hero.fly_up(mut h: Hero, speed: f32) { h.vy = -speed; h.on = 0; h.air = 1.0; h.thrown = true; h.drift = 0.0 }
+
+@derive(Copy)
+struct Ground { on: bool = false, y: f32 = 0.0, x: f32 = 0.0, kind: u32 = 0, pair: u64 = 0, slope: f32 = 0.0 }
+
+const NOTHING: f32 = -100000.0
+/// The height of a line of card at x, or NOTHING beside it.
+fn Land.top(l: Land, x: f32) -> f32 {
+    for i in 1..l.points.len() {
+        let (x0, y0) = l.points[i - 1]
+        let (x1, y1) = l.points[i]
+        if x >= x0 && x <= x1 && x1 > x0 { return y0 + (y1 - y0) * (x - x0) / (x1 - x0) }
+    }
+    NOTHING
+}
+/// The highest place to stand at x, between the heights `high` and `low`.
+fn World.ground(w: World, x: f32, high: f32, low: f32, shadows: bool) -> Ground {
+    let g = Ground {}
+    for l in w.plan.land {
+        let y = l.top(x)
+        if y >= high && y <= low && (!g.on || y < g.y) { g = Ground { on: true, y, x, kind: 1 } }
+    }
+    if !shadows { return g }
+    for i in 0..w.pairs.len() {
+        let q = w.pairs[i]
+        if w.plan.colors && q.color != w.h.color { continue }
+        if abs(x - q.now.x) > q.reach { continue }
+        let turned = q.now.kx < 0.0
+        for e in w.shapes.all[w.toys[q.toy].plan.shape].edges {
+            let (ax, ay) = q.now.to(e.x0, e.y0)
+            let (bx, by) = q.now.to(e.x1, e.y1)
+            if turned { let (cx, cy) = (ax, ay); ax = bx; ay = by; bx = cx; by = cy }
+            if bx <= ax || x < ax || x > bx { continue }
+            let slope = (by - ay) / (bx - ax)
+            if abs(slope) > STEEP { continue }
+            let y = ay + slope * (x - ax)
+            if y >= high && y <= low && (!g.on || y < g.y) { g = Ground { on: true, y, x, kind: 2, pair: i, slope } }
+        }
+    }
+    g
+}
+/// The same for two feet: a small gap between two edges is no hole.
+fn World.stand(w: World, x: f32, high: f32, low: f32, wide: f32, shadows: bool) -> Ground {
+    let g = w.ground(x, high, low, shadows)
+    if g.on { return g }
+    let a = w.ground(x - wide, high, low, shadows)
+    let b = w.ground(x + wide, high, low, shadows)
+    if a.on && (!b.on || a.y < b.y) { a } else { b }
+}
+/// The side of card stops him, at the end of a piece and at a step in it. `up` is how high he can step.
+fn World.wall(w: World, from: f32, to: f32, y: f32, up: f32) -> f32 {
+    let x = rk.clamp(to, 22.0, w.plan.wide() - 22.0)
+    for l in w.plan.land {
+        if l.shelf { continue }
+        let top = l.top(x)
+        if top != NOTHING && y > top + up {
+            let old = l.top(from)
+            if old == NOTHING || y <= old + up { x = from }
+        }
+    }
+    x
+}
+
+fn World.move_hero(mut w: World, d: Drive, dt: f32) {
+    let h = w.h
+    h.flash = rk.max(0.0, h.flash - dt * 2.0)
+    h.lift = h.lift * std.f32.exp(-16.0 * dt)
+    if h.lost > 0.0 {
+        h.lost -= dt
+        let k = 1.0 - rk.clamp(h.lost / HOME, 0.0, 1.0)
+        h.x = rk.mix(h.from_x, h.bow.x, rk.smooth(k))
+        h.y = rk.mix(h.from_y, h.bow.y, rk.smooth(k)) - sin(k * 3.14159) * 150.0
+        h.face = if h.bow.x > h.from_x { 1.0 } else { -1.0 }
+        if h.lost <= 0.0 { h = Hero { color: h.color, bow_set: h.bow_set, face: 1.0, walked: h.walked, ..Hero.new(h.bow) }; w.note(N_BACK, h.x, h.y); if w.tumbles >= TUMBLES && !w.wings { w.wings = true; w.note(N_WINGS, h.x, h.y) } }
+        w.h = h
+        return
+    }
+    let was = h.on
+    if h.on == 2 {
+        // The shadow carries him: his point of the toy has a new place on the wall.
+        let q = w.pairs[h.pair]
+        let (x0, y0) = q.was.to(h.px, h.py)
+        let (x1, y1) = q.now.to(h.px, h.py)
+        let (dx, dy) = (rk.clamp(x1 - x0, -16.0, 16.0), rk.clamp(y1 - y0, -16.0, 16.0))
+        h.x = w.wall(h.x, h.x + dx, h.y + dy, 26.0)
+        h.y += dy
+        if dt > 0.0 { h.drift = rk.clamp(dx / dt, -240.0, 240.0) }
+        if w.plan.colors && q.color != h.color { h.on = 0; h.air = 0.2 }
+    } else if h.on == 1 { h.drift = 0.0 } else { h.drift *= std.f32.exp(-1.2 * dt) }
+
+    h.vx = toward(h.vx, d.x * WALK, (if h.on == 0 { 1100.0 } else { 1900.0 }) * dt)
+    if abs(d.x) > 0.15 { h.face = sign(d.x) }
+    let side = h.vx * dt + (if h.on == 0 { h.drift * dt } else { 0.0 })
+    let x = w.wall(h.x, h.x + side, h.y, if h.on != 0 { 26.0 } else if h.vy >= 0.0 { 16.0 } else { 0.0 })
+    if h.on != 0 { h.walked += abs(x - h.x) }
+    h.still = if abs(h.vx) < 8.0 && h.on != 0 { h.still + dt } else { 0.0 }
+    h.x = x
+
+    h.wish = if d.jump_hit { 0.14 } else { rk.max(0.0, h.wish - dt) }
+    h.pass = rk.max(0.0, h.pass - dt)
+    h.hold_down = if d.down && h.on == 2 { h.hold_down + dt } else { 0.0 }
+    if h.hold_down > 0.16 { h.pass = 0.24; h.hold_down = 0.0; h.on = 0; h.air = 0.2; h.vy = 60.0 }
+
+    if h.on != 0 {
+        let g = w.stand(h.x, h.y - (if h.on == 2 { 33.0 } else { 26.0 }), h.y + 9.0 + abs(side) * 1.9, 9.0, true)
+        if !g.on && h.on == 2 && abs(side) > 0.0 && w.shapes.all[w.toys[w.pairs[h.pair].toy].plan.shape].covers(w.pairs[h.pair].now, h.x, h.y - 5.0) {
+            // A high step of the same shadow is before him. He stops, and can jump up.
+            h.x -= side
+            g = w.stand(h.x, h.y - 26.0, h.y + 9.0, 9.0, true)
+        }
+        if g.on { h.settle(w, g) } else { h.on = 0; h.air = 0.0; h.vy = 0.0 }
+    }
+    if h.on == 0 {
+        h.air += dt
+        h.vy = rk.min(480.0, h.vy + (if h.vy < 0.0 && (d.jump || h.thrown) { 1550.0 } else if h.vy < 0.0 { 3400.0 } else { 1750.0 }) * dt)
+        // With wings he glides as long as the button stays down.
+        if w.wings && d.jump && h.vy > 135.0 { h.vy = 135.0 }
+        h.y += h.vy * dt
+        if h.vy >= 0.0 {
+            h.thrown = false
+            let g = w.stand(h.x, h.y - 17.0, h.y, 6.0, h.pass <= 0.0)
+            if g.on {
+                if h.air > 0.12 { w.note(N_LAND, h.x, g.y) }
+                h.settle(w, g)
+            }
+        }
+    }
+    if h.wish > 0.0 && (h.on != 0 || h.air < 0.11 && h.vy >= 0.0) {
+        h.wish = 0.0
+        h.vy = -JUMP
+        h.on = 0
+        h.air = 0.2
+        w.note(N_JUMP, h.x, h.y)
+    }
+    if h.on != 0 && floor(h.walked / 34.0) != floor((h.walked - abs(side)) / 34.0) { w.note(N_STEP, h.x, h.y) }
+    let _ = was
+    // The bows on his way.
+    for i in 0..w.plan.sets.len() {
+        let b = w.plan.sets[i].bow
+        if i > h.bow_set && abs(h.x - b.x) < 40.0 && h.y > b.y - 150.0 && h.y < b.y + 30.0 { h.bow = b; h.bow_set = i; w.tumbles = 0; w.wings = false; w.note(N_BOW, b.x, b.y) }
+    }
+    if h.y > (if w.plan.water > 0.0 { w.plan.water + 30.0 } else { DEEP - 10.0 }) {
+        w.falls += 1
+        w.tumbles += 1
+        h.lost = HOME
+        h.from_x = h.x
+        h.from_y = h.y
+        h.on = 0
+        w.note(N_LOST, h.x, h.y)
+    }
+    w.h = h
+}
+/// Put him on a place, and keep the point of the toy under his foot.
+fn Hero.settle(mut h: Hero, w: World, g: Ground) {
+    h.lift = rk.clamp(h.lift + g.y - h.y, -30.0, 30.0)
+    h.y = g.y
+    h.on = g.kind
+    h.vy = 0.0
+    h.air = 0.0
+    h.thrown = false
+    h.slope = g.slope
+    if g.kind == 2 {
+        h.pair = g.pair
+        let (u, v) = w.pairs[g.pair].now.back(g.x, g.y)
+        h.px = u
+        h.py = v
+    }
+}

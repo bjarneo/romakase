@@ -1,0 +1,38 @@
+/// Small helpers for all files.
+namespace game
+
+/// The size of one set of a scene. The paper is SET_W wide for each set and 640 high.
+const SET_W: f32 = 860.0
+const DEEP: f32 = 660.0
+
+fn sin(a: f32) -> f32 { std.f32.sin(a) }
+fn cos(a: f32) -> f32 { std.f32.cos(a) }
+fn abs(a: f32) -> f32 { std.f32.abs(a) }
+fn hypot(a: f32, b: f32) -> f32 { std.f32.hypot(a, b) }
+fn floor(a: f32) -> f32 { std.f32.floor(a) }
+fn sign(a: f32) -> f32 { if a < 0.0 { -1.0 } else { 1.0 } }
+fn white() -> b2d.Color { b2d.hex(0xFFFFFF) }
+fn gray(k: f32) -> b2d.Color { b2d.Color { r: k, g: k, b: k } }
+fn clear_white(a: f32) -> b2d.Color { b2d.hex(0xFFFFFF).with_alpha(a) }
+/// Go to a value by at most `step`.
+fn toward(from: f32, to: f32, step: f32) -> f32 { if to > from { rk.min(to, from + step) } else { rk.max(to, from - step) } }
+/// A number from 0 to 1 that goes up and down in `long` seconds.
+fn wave(t: f32, long: f32) -> f32 { 0.5 + 0.5 * sin(t * 6.28319 / long) }
+
+fn number(s: str) -> f32 { (std.num.parse_f64(s) catch { _ => 0.0 }).to_f32() }
+/// The word at a place of a line, as a number.
+fn word_of(line: str, i: u64, other: f32) -> f32 {
+    let f = line.split(" ")
+    if i < f.len() && f[i] != "" { number(f[i]) } else { other }
+}
+
+/// A value that follows another one with a small swing.
+@derive(Copy)
+struct Spring { x: f32 = 0.0, v: f32 = 0.0 }
+fn Spring.go(mut s: Spring, to: f32, hard: f32, brake: f32, dt: f32) {
+    // Two small steps keep a hard spring quiet at 30 frames.
+    for _ in 0..2u32 {
+        s.v += ((to - s.x) * hard - s.v * brake) * dt * 0.5
+        s.x += s.v * dt * 0.5
+    }
+}

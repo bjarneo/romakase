@@ -1,0 +1,56 @@
+/// A test that presses the buttons of all menus in turn, and looks at which screen comes.
+namespace game
+
+const K_A: u8 = 0
+const K_B: u8 = 1
+const K_DOWN: u8 = 2
+const K_RIGHT: u8 = 3
+/// Wait until the picnic or the race is over. The computer plays.
+const K_WAIT: u8 = 4
+/// Go to the last picnic on the map.
+const K_LAST: u8 = 5
+
+/// The button, and the screen after it.
+const TOUR: [(u8, str); 48] = [
+    (K_A, "map"), (K_B, "title"), (K_DOWN, "title"), (K_A, "join"), (K_B, "title"), (K_DOWN, "title"), (K_A, "join"), (K_A, "map"), (K_A, "play"), (K_WAIT, "finish"), (K_A, "play"), (K_WAIT, "finish")
+    (K_DOWN, "finish"), (K_DOWN, "finish"), (K_A, "map"), (K_B, "title"), (K_DOWN, "title"), (K_DOWN, "title"), (K_A, "who"), (K_B, "title"), (K_DOWN, "title"), (K_DOWN, "title"), (K_A, "who"), (K_A, "join")
+    (K_A, "map"), (K_RIGHT, "map"), (K_A, "play"), (K_WAIT, "finish"), (K_DOWN, "finish"), (K_A, "map"), (K_B, "title"), (K_DOWN, "title"), (K_DOWN, "title"), (K_A, "who"), (K_DOWN, "who"), (K_A, "map")
+    (K_A, "play"), (K_WAIT, "finish"), (K_A, "play"), (K_WAIT, "finish"), (K_DOWN, "finish"), (K_DOWN, "finish"), (K_A, "title"), (K_LAST, "map"), (K_A, "play"), (K_WAIT, "finish"), (K_A, "party"), (K_WAIT, "nest")
+]
+struct Tour { on: bool = false, at: u64 = 0, wait: f32 = 1.2, asked: bool = false, long: f32 = 0.0, bad: u32 = 0, text: str = "" }
+fn Screen.name(s: Screen) -> str { match s { .Title => "title", .Who => "who", .Join => "join", .Map => "map", .Play => "play", .Finish => "finish", .Nest => "nest", .Party => "party" } }
+
+/// Press the next button. Returns true at the end.
+fn Tour.step(mut t: Tour, mut o: App, dt: f32) -> bool {
+    if t.at >= TOUR.len() { return true }
+    let (key, goal) = TOUR[t.at]
+    t.wait -= dt
+    t.long += dt
+    let h = rk.Hand {}
+    if !t.asked {
+        if t.wait > 0.0 { o.hands.all = h; return false }
+        t.asked = true
+        t.wait = 1.6
+        t.long = 0.0
+        match key {
+            0 => h.a_hit = true
+            1 => h.b_hit = true
+            2 => h.step_y = 1
+            3 => h.step_x = 1
+            5 => { for i in 0..PICNICS - 1 { o.book.marks[i] |= DONE }; o.mode = ALONE; o.n = PICNICS - 1; o.go(.Map) }
+            _ => {}
+        }
+    }
+    if key == K_WAIT && o.screen == .Party && o.party.all > 6.0 { h.a_hit = true }
+    o.hands.all = h
+    let there = o.screen.name() == goal && !o.wipe.busy()
+    if key == K_WAIT && !there && t.long < 400.0 { t.wait = 0.5; return false }
+    if t.wait > 0.0 { return false }
+    if !there { t.bad += 1 }
+    t.text.push("${t.at + 1}: ${["A", "B", "down", "right", "wait", "last picnic"][key.to_u64()]} -> ${o.screen.name()}${if there { "" } else { ", WRONG, it must be $goal" }}\n")
+    t.at += 1
+    t.asked = false
+    t.wait = 1.2
+    t.long = 0.0
+    t.at >= TOUR.len()
+}

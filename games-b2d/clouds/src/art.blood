@@ -1,0 +1,141 @@
+/// All pictures, ready before the game starts.
+namespace game
+
+/// How a figure is put together. All places are in units, seen from its feet or from its neck.
+@derive(Copy)
+struct Rig {
+    body: rk.Part
+    head: rk.Part
+    tail: rk.Part
+    front: rk.Part
+    has_tail: bool
+    has_front: bool
+    has_head: bool
+    /// The neck, seen from the feet.
+    hx: f32
+    hy: f32
+    /// The eyes and the mouth, seen from the neck. `er` is 0 when it has no face.
+    ex0: f32
+    ex1: f32
+    ey: f32
+    er: f32
+    mx: f32
+    my: f32
+    ms: f32
+    /// The tail and the part in front, seen from the feet.
+    tx: f32
+    ty: f32
+    fx: f32
+    fy: f32
+    /// The middle of the picture of the head, seen from its pivot. A figure without a head has the middle of its body.
+    cx: f32 = 0.0
+    cy: f32 = 0.0
+}
+
+struct Art {
+    sheets: Vec<rk.Sheet>
+    /// The grid of small things for g.many.
+    crowd: b2d.Image
+    white: b2d.Image
+    glow: b2d.Image
+    none: rk.Part
+    names: Vec<str>
+    rigs: Vec<Rig>
+    eye: rk.Part
+    pupil: rk.Part
+    shut: rk.Part
+    glad: rk.Part
+    lid: rk.Part
+    smile: rk.Part
+    sad: rk.Part
+    laugh: rk.Part
+    oh: rk.Part
+    cheek: rk.Part
+    flat: rk.Part
+    winds: [rk.Part; 2]
+    tails: [rk.Part; 2]
+    marks: [rk.Part; 3]
+    /// The signs of the needs, in the order of `Need`.
+    signs: Vec<rk.Part>
+    /// The letters of the logo: the middle of each one, and its row.
+    letters: Vec<Letter>
+}
+@derive(Copy)
+struct Letter { part: rk.Part, x: f32, row: u32 }
+const SHEETS: [str; 4] = ["crowd", "folk", "land", "ui"]
+const SIGNS: [str; 9] = ["i_rain", "i_big", "i_giant", "i_snow", "i_wind", "i_shade", "i_grow", "i_bow", "i_carry"]
+/// The side of a cell of the grid in pixels, and in units.
+const SPOT: f32 = 64.0
+
+fn Art.get(a: Art, name: str) -> rk.Part {
+    for s in a.sheets { if s.parts.lookup(name) is .Some(p) { return p } }
+    a.none
+}
+fn Art.has(a: Art, name: str) -> bool {
+    for s in a.sheets { if s.parts.contains(name) { return true } }
+    false
+}
+fn Art.figure(a: Art, name: str) -> u64 {
+    for i in 0..a.names.len() { if a.names[i] == name { return i } }
+    0
+}
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let sheets: Vec<rk.Sheet> = []
+    for n in SHEETS { sheets.push(rk.Sheet.open(mut g, n)?) }
+    let white = rk.white(mut g)
+    let none = rk.Part { image: white, w: 2.0, h: 2.0, k: 1.0 }
+    let crowd = sheets[0].part("crowd")?.image
+    let a = Art { sheets: move sheets, crowd, white, glow: rk.glow(mut g), none, names: [], rigs: [], eye: none, pupil: none, shut: none, glad: none, lid: none, smile: none, sad: none, laugh: none, oh: none, cheek: none, flat: none, winds: [none, none], tails: [none, none], marks: [none, none, none], signs: [], letters: [] }
+    a.eye = a.get("eye")
+    a.pupil = a.get("pupil")
+    a.shut = a.get("shut")
+    a.glad = a.get("glad")
+    a.lid = a.get("lid")
+    a.smile = a.get("smile")
+    a.sad = a.get("sad")
+    a.laugh = a.get("laugh")
+    a.oh = a.get("oh")
+    a.cheek = a.get("cheek")
+    a.flat = a.get("flat")
+    a.winds = [a.get("wind0"), a.get("wind1")]
+    a.tails = [a.get("wind0s"), a.get("wind1s")]
+    a.marks = [a.get("cap"), a.get("bow"), a.get("tuft")]
+    for n in SIGNS { a.signs.push(a.get(n)) }
+    let bytes = b2d.read_file("rigs.txt")?
+    let text = std.text.from_utf8(bytes) ?? ""
+    for line in text.lines() {
+        let f = line.split(" ")
+        if f.len() < 15 { continue }
+        let n = f[1]
+        let v: [f32; 13] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        for i in 0..13u64 { v[i] = num(f[i + 2]) }
+        a.names.push(n.clone())
+        a.rigs.push(Rig {
+            body: a.get("${n}_b"), head: a.get("${n}_h"), tail: a.get("${n}_t"), front: a.get("${n}_f"), has_tail: a.has("${n}_t"), has_front: a.has("${n}_f"), has_head: a.has("${n}_h")
+            hx: v[0], hy: v[1], ex0: v[2], ex1: v[3], ey: v[4], er: v[5], mx: v[6], my: v[7], ms: v[8], tx: v[9], ty: v[10], fx: v[11], fy: v[12]
+        })
+    }
+    // The middle of each head comes from the list of the sheet.
+    let list = b2d.read_file("folk.txt")?
+    for line in (std.text.from_utf8(list) ?? "").lines() {
+        let f = line.split(" ")
+        if f.len() < 8 { continue }
+        for i in 0..a.names.len() {
+            let n = a.names[i]
+            if f[0] != (if a.rigs[i].has_head && n != "seed" { "${n}_h" } else { "${n}_b" }) { continue }
+            let r = a.rigs[i]
+            r.cx = (num(f[3]) * 0.5 - num(f[5])) / num(f[7])
+            r.cy = (num(f[4]) * 0.5 - num(f[6])) / num(f[7])
+            a.rigs[i] = r
+        }
+    }
+    let rows = b2d.read_file("logo.txt")?
+    let n: u32 = 0
+    for line in (std.text.from_utf8(rows) ?? "").lines() {
+        let f = line.split(" ")
+        if f.len() < 3 { continue }
+        a.letters.push(Letter { part: a.get("logo${n}"), x: num(f[1]), row: whole(f[2]).to_u32() })
+        n += 1
+    }
+    a
+}

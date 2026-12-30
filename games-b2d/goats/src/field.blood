@@ -275,6 +275,16 @@ fn Stage.new(mut g: b2d.Game, a: Art, place: u64) -> Stage needs { b2d.Host } fa
     }
     boards(mut g, place, false)
     let back = g.end_layer()
+    if a.still_k > 0.0 {
+        // A small graphics chip shows one picture much quicker than hundreds of shapes.
+        g.begin_canvas(a.still)
+        g.clear(b2d.hex(c.grass))
+        g.scale(a.still_k, a.still_k)
+        g.move_by(STILL_W * 0.5, -STILL_Y)
+        g.color(paper())
+        g.layer(back)
+        g.end_canvas()
+    }
 
     // ------------------------------------------------------------ what stands in front
     g.begin_layer()

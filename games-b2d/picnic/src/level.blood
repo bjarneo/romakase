@@ -1,0 +1,193 @@
+/// What a picnic is made of. The files places_*.blood say what lies where.
+namespace game
+
+const GARDEN: u8 = 0
+const BEACH: u8 = 1
+const CABIN: u8 = 2
+const PARTY: u8 = 3
+
+/// Things that only stand there: the names of their pictures, and the room that they take on the ground.
+const PROPS: [str; 33] = [
+    "bottle", "glass", "jar", "cup", "shaker", "stone_a", "stone_b", "mush_red", "mush_brown", "bucket", "spade", "ball", "shell", "snail_house", "starfish", "tower", "cream", "parasol", "weed", "gift_a", "gift_b", "hat", "light", "cork", "mug", "boot", "wood", "oil", "cone_", "book", "kettle", "drift", "bush"
+]
+const BOTTLE: u8 = 0
+const GLASS: u8 = 1
+const JAR: u8 = 2
+const CUP: u8 = 3
+const SHAKER: u8 = 4
+const STONE: u8 = 5
+const PEBBLE: u8 = 6
+const MUSH_RED: u8 = 7
+const MUSH_BROWN: u8 = 8
+const BUCKET: u8 = 9
+const SPADE: u8 = 10
+const BALL: u8 = 11
+const SHELL: u8 = 12
+const SNAIL_HOUSE: u8 = 13
+const STARFISH: u8 = 14
+const TOWER: u8 = 15
+const CREAM: u8 = 16
+const PARASOL: u8 = 17
+const WEED: u8 = 18
+const GIFT_PINK: u8 = 19
+const GIFT_BLUE: u8 = 20
+const HAT: u8 = 21
+const LIGHT: u8 = 22
+const CORK: u8 = 23
+const MUG: u8 = 24
+const BOOT: u8 = 25
+const WOOD: u8 = 26
+const OIL: u8 = 27
+const PINE_CONE: u8 = 28
+const BOOK: u8 = 29
+const KETTLE: u8 = 30
+const DRIFT: u8 = 31
+const BUSH: u8 = 32
+const ROOM_X: [f32; 33] = [34.0, 32.0, 46.0, 30.0, 26.0, 68.0, 44.0, 26.0, 28.0, 46.0, 28.0, 46.0, 36.0, 48.0, 40.0, 60.0, 34.0, 12.0, 28.0, 62.0, 62.0, 46.0, 38.0, 20.0, 44.0, 74.0, 106.0, 38.0, 28.0, 84.0, 66.0, 140.0, 110.0]
+const ROOM_Y: [f32; 33] = [18.0, 18.0, 26.0, 16.0, 16.0, 30.0, 22.0, 14.0, 14.0, 22.0, 12.0, 24.0, 16.0, 20.0, 18.0, 28.0, 18.0, 10.0, 14.0, 34.0, 34.0, 20.0, 20.0, 12.0, 24.0, 24.0, 34.0, 20.0, 16.0, 36.0, 28.0, 26.0, 40.0]
+fn prop_room(art: u8) -> (f32, f32) { (ROOM_X[art.to_u64()], ROOM_Y[art.to_u64()]) }
+
+/// Flat things on the ground that change how one walks.
+const PUDDLE: u8 = 0
+const GAP: u8 = 1
+const SYRUP: u8 = 2
+@derive(Copy)
+struct Patch { look: u8, x: f32, y: f32, rx: f32, ry: f32 }
+/// A long thing in the way, such as a stick.
+@derive(Copy)
+struct Bar { look: u8, x0: f32, y0: f32, x1: f32, y1: f32 }
+/// A raised box: nobody climbs it without a ramp.
+@derive(Copy)
+struct Ledge { look: u8, x: f32, y: f32, w: f32, h: f32 }
+const HIGH: f32 = 44.0
+/// A thing that only stands there.
+@derive(Copy)
+struct Prop { art: u8, x: f32, y: f32, size: f32 }
+/// A piece of cloth on the ground.
+@derive(Copy)
+struct Cloth { x: f32, y: f32, w: f32, h: f32, look: u8, turn: f32 }
+
+struct Level {
+    n: u64
+    place: u8
+    name: str
+    w: f32
+    h: f32
+    nx: f32
+    ny: f32
+    nx2: f32 = 0.0
+    ny2: f32 = 0.0
+    race: bool = false
+    clock: f32 = 0.0
+    start: u32 = 12
+    /// The time for the star, in seconds.
+    par: f32 = 120.0
+    things: Vec<Thing> = []
+    spans: Vec<Span> = []
+    rains: Vec<Rain> = []
+    patches: Vec<Patch> = []
+    bars: Vec<Bar> = []
+    ledges: Vec<Ledge> = []
+    props: Vec<Prop> = []
+    cloths: Vec<Cloth> = []
+    puppy: bool = false
+    px: f32 = 0.0
+    py: f32 = 0.0
+    pwide: f32 = 0.0
+    lady: bool = false
+    lx: f32 = 0.0
+    ly: f32 = 0.0
+    /// The sea lies at the right side.
+    sea: bool = false
+    feet: Vec<Foot> = []
+}
+/// The two feet of someone who sleeps.
+@derive(Copy)
+struct Foot { x: f32, y: f32, look: u8 }
+
+fn Level.food(mut l: Level, kind: u8, x: f32, y: f32) {
+    let need = kind_of(kind).need
+    // A thing gives about as many ants as it needs.
+    let worth = if kind == SUGAR { 0 } else { worth_of(need) }
+    l.things.push(Thing { x, y, sx: x, sy: y, kind, need, worth })
+}
+/// The large thing at the end of a picnic.
+fn Level.final_(mut l: Level, kind: u8, x: f32, y: f32) {
+    l.things.push(Thing { x, y, sx: x, sy: y, kind, need: kind_of(kind).need, worth: 0, last: true })
+}
+/// The golden sugar, below a napkin or behind something.
+fn Level.gold(mut l: Level, x: f32, y: f32) { l.things.push(Thing { x, y, sx: x, sy: y, kind: SUGAR, need: kind_of(SUGAR).need, worth: 0, hidden: true }) }
+fn Level.napkin(mut l: Level, x: f32, y: f32, dx: f32, dy: f32) { l.tool(NAPKIN, x, y, TO_PLACE, dx, dy) }
+/// A thing that goes to its own place.
+fn Level.tool(mut l: Level, kind: u8, x: f32, y: f32, to: u8, dx: f32, dy: f32) { l.things.push(Thing { x, y, sx: x, sy: y, kind, need: kind_of(kind).need, worth: 0, to, dx, dy }) }
+fn Level.puddle(mut l: Level, x: f32, y: f32, rx: f32, ry: f32) { l.patches.push(Patch { look: PUDDLE, x, y, rx, ry }) }
+fn Level.gap(mut l: Level, x: f32, y: f32, rx: f32, ry: f32) { l.patches.push(Patch { look: GAP, x, y, rx, ry }) }
+fn Level.syrup(mut l: Level, x: f32, y: f32, rx: f32, ry: f32) { l.patches.push(Patch { look: SYRUP, x, y, rx, ry }) }
+fn Level.bar(mut l: Level, look: u8, x0: f32, y0: f32, x1: f32, y1: f32) { l.bars.push(Bar { look, x0, y0, x1, y1 }) }
+fn Level.prop(mut l: Level, art: u8, x: f32, y: f32, size: f32) { l.props.push(Prop { art, x, y, size }) }
+fn Level.cloth(mut l: Level, x: f32, y: f32, w: f32, h: f32, look: u8, turn: f32) { l.cloths.push(Cloth { x, y, w, h, look, turn }) }
+/// A box that nobody climbs without a ramp. `look`: 0 is a cool box, 1 is a crate, 2 is a present.
+fn Level.ledge(mut l: Level, look: u8, x: f32, y: f32, w: f32, h: f32) { l.ledges.push(Ledge { look, x, y, w, h }) }
+fn Level.sleeper(mut l: Level, x: f32, y: f32, look: u8) { l.feet.push(Foot { x, y, look }) }
+/// How high the ground is at a point: on a box, or on the ramp to it.
+fn Level.high(l: Level, x: f32, y: f32) -> f32 {
+    for g in l.ledges {
+        let out = rk.max(abs(x - g.x) - g.w * 0.5, abs(y - g.y) - g.h * 0.5)
+        if out < 26.0 { return HIGH * rk.clamp((26.0 - out) / 56.0, 0.0, 1.0) }
+    }
+    0.0
+}
+/// A place for a bridge. Its two ends are on the ground beside the water.
+fn Level.span(mut l: Level, x0: f32, y0: f32, x1: f32, y1: f32, wide: f32) {
+    let p = Span { x0, y0, x1, y1, wide, need: 1 }
+    p.need = span_need(p)
+    l.spans.push(p)
+}
+fn Level.sprinkler(mut l: Level, x: f32, y: f32, r: f32, on: f32, off: f32, phase: f32) {
+    l.rains.push(Rain { kind: SPRINKLER, x, y, rx: r, ry: r * 0.8, on, off, phase, id: (l.rains.len() + 1).to_u8() })
+}
+/// A wave from the right, or from the left when `phase` is below 0. x and y are the middle of the wet sand.
+fn Level.wave(mut l: Level, x: f32, y: f32, rx: f32, ry: f32, on: f32, off: f32, phase: f32) {
+    l.rains.push(Rain { kind: WAVE, x, y, rx, ry, on, off, phase, id: (l.rains.len() + 1).to_u8() })
+}
+fn Level.dog(mut l: Level, x: f32, y: f32, wide: f32) { l.puppy = true; l.px = x; l.py = y; l.pwide = wide }
+fn Level.beetle(mut l: Level, x: f32, y: f32) { l.lady = true; l.lx = x; l.ly = y }
+
+/// Write everything that is in the way into the grid.
+fn Level.carve(l: Level, mut land: Land) {
+    for c in 0..land.kind.len() {
+        let (cx, cy) = (c % land.w, c / land.w)
+        let (x, y) = land.mid(c)
+        let k = FREE
+        for p in l.patches {
+            let inside = if p.look == GAP { abs(x - p.x) < p.rx + 4.0 && abs(y - p.y) < p.ry + 4.0 } else { oval(x - p.x, y - p.y, p.rx, p.ry) < 1.0 }
+            if inside { k = if p.look == SYRUP { GOO } else { WATER } }
+        }
+        for b in l.bars {
+            let (dx, dy) = (b.x1 - b.x0, b.y1 - b.y0)
+            let t = rk.clamp(((x - b.x0) * dx + (y - b.y0) * dy) / rk.max(1.0, dx * dx + dy * dy), 0.0, 1.0)
+            if hyp(x - b.x0 - dx * t, y - b.y0 - dy * t) < 24.0 { k = WALL }
+        }
+        for g in l.ledges {
+            // The edge is a wall, and the top is ground.
+            let out = rk.max(abs(x - g.x) - g.w * 0.5, abs(y - g.y) - g.h * 0.5)
+            if out < 16.0 && out > -30.0 { k = WALL }
+        }
+        for p in l.props {
+            let (rx, ry) = prop_room(p.art)
+            if rx > 0.0 && oval(x - p.x, y - p.y, rx * p.size + 12.0, ry * p.size + 12.0) < 1.0 { k = WALL }
+        }
+        for f in l.feet { if abs(x - f.x) < 150.0 && abs(y - f.y) < 34.0 { k = WALL } }
+        // Nobody walks below the puppy.
+        if l.puppy && y < l.py - 40.0 && abs(x - l.px) < l.pwide + 230.0 { k = WALL }
+        if l.lady && oval(x - l.lx, y - l.ly, LADY_ROOM, LADY_ROOM * 0.8) < 1.0 { k = WALL; land.zone[c] = LADY_ZONE }
+        if cx == 0 || cy == 0 || cx + 1 == land.w || cy + 1 == land.h { k = WALL }
+        land.kind[c] = k
+        if land.zone[c] == 0 && k != WALL {
+            for r in l.rains {
+                let inside = if r.kind == SPRINKLER { oval(x - r.x, y - r.y, r.rx + 14.0, r.ry + 14.0) < 1.0 } else { abs(x - r.x) < r.rx + 10.0 && abs(y - r.y) < r.ry + 10.0 }
+                if inside { land.zone[c] = r.id }
+            }
+        }
+    }
+}

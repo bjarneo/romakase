@@ -1,0 +1,81 @@
+/// All pictures of the game, and small helpers to draw with them.
+namespace game
+
+const FLOOR_W: f32 = 2840.0
+const FLOOR_H: f32 = 1820.0
+struct Art {
+    /// The crowd, the food, the four places, all that lives, and the menus.
+    ants: b2d.Image
+    food: rk.Sheet
+    land: rk.Sheet
+    life: rk.Sheet
+    ui: rk.Sheet
+    /// The food in the order of its numbers.
+    foods: Vec<rk.Part>
+    props: Vec<rk.Part>
+    white: b2d.Image
+    glow: b2d.Image
+    look: rk.Look
+    none: rk.Part
+    /// The ground of a place as one still picture, with this number of pixels for one unit. 0 is a large screen, which has none.
+    floor: b2d.Canvas
+    floor_k: f32
+}
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let ants = g.load_image("ants.png")?
+    let food = rk.Sheet.open(mut g, "food")?
+    let land = rk.Sheet.open(mut g, "land")?
+    let life = rk.Sheet.open(mut g, "life")?
+    let ui = rk.Sheet.open(mut g, "ui")?
+    let foods: Vec<rk.Part> = []
+    for n in ARTS { foods.push(food.part(n)?) }
+    let props: Vec<rk.Part> = []
+    for n in PROPS { props.push(land.part(n)?) }
+    let none = ui.part("tick")?
+    let look = rk.Look { font: g.load_font("font.ttf", 40.0)?, main: b2d.hex(0xFFD23B), box: b2d.hex(0x4A2E5C) }
+    // The largest place needs this many units. A small graphics chip shows one picture much quicker than hundreds of shapes.
+    let k = rk.View.of(g).s
+    let fits = FLOOR_W * k <= 4096.0
+    let floor = if fits { g.make_canvas((FLOOR_W * k).to_u32(), (FLOOR_H * k).to_u32()) } else { g.make_canvas(4, 4) }
+    Art { floor, floor_k: if fits { k } else { 0.0 }, ants, food, land, life, ui, foods, props, white: rk.white(mut g), glow: rk.glow(mut g), look, none }
+}
+fn Art.living(a: Art, name: str) -> rk.Part { a.life.part(name) catch { _ => a.none } }
+fn Art.icon(a: Art, name: str) -> rk.Part { a.ui.part(name) catch { _ => a.none } }
+fn Art.plant(a: Art, name: str) -> rk.Part { a.land.part(name) catch { _ => a.none } }
+
+/// Draw a picture of the menus in the middle of a point.
+fn Art.sign(a: Art, mut g: b2d.Game, name: str, x: f32, y: f32, angle: f32, size: f32) needs { b2d.Host } { rk.put_with(mut g, a.icon(name), x, y, angle, size, size) }
+fn Art.live(a: Art, mut g: b2d.Game, name: str, x: f32, y: f32, angle: f32, sx: f32, sy: f32) needs { b2d.Host } { rk.put_with(mut g, a.living(name), x, y, angle, sx, sy) }
+
+/// A round shape with a wild edge, from one flat colour.
+fn blob(mut g: b2d.Game, white: b2d.Image, x: f32, y: f32, rx: f32, ry: f32, seed: u32, wild: f32, color: b2d.Color) needs { b2d.Host } {
+    let n = 30u32
+    let mid = b2d.Corner { x, y, color }
+    let last = (0.0f32, 0.0f32)
+    for i in 0..=n {
+        let a = (i % n).to_f32() / n.to_f32() * 6.28319
+        let r = 1.0 + (b2d.noise(cos(a) * 1.3 + 5.0, sin(a) * 1.3 + 5.0, seed) - 0.5) * 2.0 * wild
+        let p = (x + cos(a) * rx * r, y + sin(a) * ry * r)
+        if i > 0 { g.quad(white, mid, b2d.Corner { x: last.0, y: last.1, color }, b2d.Corner { x: p.0, y: p.1, color }, mid) }
+        last = p
+    }
+}
+/// The same shape as an outline.
+fn blob_line(mut g: b2d.Game, x: f32, y: f32, rx: f32, ry: f32, seed: u32, wild: f32, wide: f32) needs { b2d.Host } {
+    let points: Vec<f32> = []
+    for i in 0..=30u32 {
+        let a = (i % 30).to_f32() / 30.0 * 6.28319
+        let r = 1.0 + (b2d.noise(cos(a) * 1.3 + 5.0, sin(a) * 1.3 + 5.0, seed) - 0.5) * 2.0 * wild
+        points.push(x + cos(a) * rx * r)
+        points.push(y + sin(a) * ry * r)
+    }
+    g.line_width(wide)
+    g.lines(points)
+}
+/// A soft light on the ground.
+fn Art.light(a: Art, mut g: b2d.Game, x: f32, y: f32, r: f32, color: b2d.Color) needs { b2d.Host } {
+    g.blend(.Add)
+    g.color(color)
+    g.place(a.glow, b2d.Place { x, y, sx: r / 64.0, sy: r / 64.0 * Q })
+    g.blend(.Alpha)
+}

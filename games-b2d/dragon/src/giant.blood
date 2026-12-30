@@ -1,0 +1,134 @@
+/// The giants of the feasts: a mountain of stone, a pink kraken, and a whale from the sky.
+namespace game
+
+struct GiantArt {
+    body: [rk.Part; 3]
+    brow: rk.Part, hand: rk.Part, hat: rk.Part, ring: rk.Part, wing: rk.Part, crown: rk.Part, fin: rk.Part, mud: rk.Part
+    open: rk.Part, smile: rk.Part, line: rk.Part, eye: rk.Part, pupil: rk.Part, lid: rk.Part, glad: rk.Part
+}
+fn GiantArt.load(s: rk.Sheet) -> GiantArt fails { b2d.Error } {
+    GiantArt {
+        body: [s.part("b0_body")?, s.part("b1_body")?, s.part("b2_body")?]
+        brow: s.part("b0_brow")?, hand: s.part("b0_hand")?, hat: s.part("b1_hat")?, ring: s.part("b1_ring")?, wing: s.part("b2_wing")?, crown: s.part("b2_crown")?, fin: s.part("b2_fin")?, mud: s.part("b2_mud")?
+        open: s.part("b_open")?, smile: s.part("b_smile")?, line: s.part("b_line")?, eye: s.part("b_eye")?, pupil: s.part("b_pupil")?, lid: s.part("b_lid")?, glad: s.part("b_glad")?
+    }
+}
+/// How far its mouth is open now, from 0 to 1.
+fn Giant.wide(o: Giant, w: World) -> f32 {
+    if o.state == .Swallow { return if o.t < 1.2 { rk.smooth(o.t * 2.0) } else { 0.0 } }
+    if o.chew < FLY + 0.08 { return rk.smooth(o.chew * 5.0) }
+    if o.yawn > 11.6 { return 0.8 * sin((13.0 - o.yawn) / 1.4 * 3.14159) }
+    for d in w.d { if d.on && d.dish != NONE && o.wants(d.dish) && d.y < 430.0 { return 0.35 } }
+    0.0
+}
+fn draw_giant(mut g: b2d.Game, b: Book, w: World, s: Show, t: f32) needs { b2d.Host } {
+    let o = w.giant
+    let m = b.b
+    let up = if o.state == .Come { rk.pop(o.t / 1.7) } else { 1.0 }
+    let party = o.state == .Party
+    let wide = o.wide(w)
+    let chews = o.chew > FLY && o.chew < 1.7 && o.eats != NONE || o.state == .Swallow && o.t > 1.2
+    let chew = if chews { 0.022 * sin(t * 17.0) } else { 0.0 }
+    let beat = if party { abs(sin(t * 4.6)) } else { 0.0 }
+    let tall = 1.0 + 0.012 * sin(t * 1.7) + o.s * 0.05 + chew + 0.04 * beat
+    let k = o.kind.to_u64()
+    g.clip(-720.0, -200.0, 1440.0, 520.0)
+    if k == 1 { for i in 0..4u32 { tentacle(mut g, b, i, up, party, t) } }
+    g.push()
+    g.move_by(o.no * 14.0 * sin(o.no * 26.0), 302.0 + 330.0 * (1.0 - up))
+    g.turn(0.01 * sin(t * 0.9) + 0.03 * sin(t * 4.6) * beat)
+    g.scale(2.0 - tall + wide * 0.02, tall + wide * 0.03)
+    g.color(white())
+    if k == 2 {
+        let flap = 0.12 * sin(t * 2.4) + 0.35 * beat
+        rk.put_with(mut g, m.wing, -292.0, -118.0, 0.2 + flap, 1.0, 1.0)
+        rk.put_with(mut g, m.wing, 292.0, -118.0, -0.2 - flap, -1.0, 1.0)
+    }
+    rk.put(mut g, m.body[k], 0.0, 0.0)
+    let (ex, ey): (f32, f32) = [(74.0f32, -146.0f32), (80.0, -158.0), (118.0, -128.0)][k]
+    let (my, mk): (f32, f32) = [(-62.0f32, 0.92f32), (-70.0, 0.86), (-50.0, 1.0)][k]
+    // The eyes look at the dragon that has food.
+    let (lx, ly): (f32, f32) = (w.d[0].x, 260.0)
+    for d in w.d { if d.on && d.dish != NONE { lx = d.x } }
+    if o.chew < FLY + 0.1 { ly = -60.0 }
+    for i in 0..2u32 {
+        let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+        let x = side * ex
+        g.color(white())
+        if party || chews { rk.put(mut g, m.glad, x, ey); continue }
+        let far = std.f32.hypot(lx - x, ly)
+        rk.put_with(mut g, m.eye, x, ey, 0.0, 1.0 + 0.1 * wide, 1.0 + 0.1 * wide)
+        rk.put_with(mut g, m.pupil, x + (lx - x) / far * 11.0, ey + ly / far * 13.0, 0.0, 1.0, 1.0)
+        let blink = std.f32.fract(t * 0.19) > 0.968
+        let lid: f32 = if blink { 1.0 } else if o.yawn > 11.6 { 0.75 } else if k == 0 { 0.32 } else { 0.0 }
+        if lid > 0.0 { g.color(col([0xBB97A0u32, 0xFF7F86, 0x5FA4F2][k])); rk.put_with(mut g, m.lid, x, ey - 14.0, 0.0, 1.0, 0.2 + 0.92 * lid); g.color(white()) }
+        if k == 0 { rk.put_with(mut g, m.brow, x, ey - 52.0 - 12.0 * wide, side * 0.12, side, 1.0) }
+    }
+    g.color(white())
+    if wide > 0.06 { rk.put_with(mut g, m.open, 0.0, my + 6.0, 0.0, mk * (0.62 + 0.42 * wide), mk * (0.16 + 0.86 * wide)) }
+    else if chews { rk.put_with(mut g, m.line, 6.0 * sin(t * 17.0), my + 8.0, 0.06 * sin(t * 17.0), mk * 0.8, mk * (1.0 + 0.4 * sin(t * 17.0))) }
+    else if party { rk.put_with(mut g, m.smile, 0.0, my - 8.0, 0.0, mk, mk) }
+    else { rk.put_with(mut g, m.smile, 0.0, my - 4.0, 0.0, mk * 0.72, mk * 0.62) }
+    if k == 1 { rk.put_with(mut g, m.hat, 0.0, -232.0, 0.04 * sin(t * 1.3) + 0.05 * o.s, 1.0, 1.0 + 0.1 * o.s) }
+    if k == 2 {
+        rk.put_with(mut g, m.crown, 0.0, -226.0, 0.05 * sin(t * 1.3), 1.0, 1.0 + 0.1 * o.s)
+        if o.dirt > 0.0 {
+            // The whale has cake all over its face: it wants a bath.
+            for i in 0..5u32 {
+                let q = i.to_f32()
+                let left = rk.clamp(o.dirt * 5.0 - q, 0.0, 1.0)
+                g.color(white().with_alpha(left))
+                rk.put_with(mut g, m.mud, [-204.0f32, 176.0, 8.0, -76.0, 92.0][i.to_u64()], [-74.0f32, -92.0, -176.0, -24.0, -30.0][i.to_u64()], q, 0.8, 0.8)
+            }
+            g.color(white())
+            if o.dirt < 1.0 { for i in 0..16u32 { let q = i.to_f32(); let z = 0.7 + 0.5 * dot(q, 2.0) + 0.1 * sin(t * 6.0 + q); rk.put_with(mut g, b.f.bubble, -240.0 + 480.0 * dot(q, 5.0), -30.0 - 180.0 * dot(q, 7.0), 0.0, z, z) } }
+        }
+    }
+    g.pop()
+    g.no_clip()
+    let _ = s
+}
+/// One long arm of the kraken with a spoon, a fork or nothing.
+fn tentacle(mut g: b2d.Game, b: Book, i: u32, up: f32, party: bool, t: f32) needs { b2d.Host } {
+    let side: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+    let out: f32 = if i < 2 { 246.0 } else { 372.0 }
+    let high: f32 = (if i < 2 { 236.0 } else { 168.0 }) * up
+    let fi = i.to_f32()
+    let quick: f32 = if party { 5.0 } else { 1.6 }
+    for pass in 0..2u32 {
+        g.color(if pass == 0 { ink() } else { col(0xFF7F86) })
+        for j in 0..22u32 {
+            let k = j.to_f32() / 21.0
+            let x = side * (out + 44.0 * k + 40.0 * k * sin(t * quick + k * 3.0 + fi * 1.4))
+            let y = 330.0 - high * k
+            let r = (rk.mix(36.0, 14.0, k) + (if pass == 0 { 6.5 } else { 0.0 })) / 30.0
+            rk.put_with(mut g, b.f.disc, x, y, 0.0, r, r)
+        }
+    }
+    g.color(white())
+    for j in 0..5u32 {
+        let k = 0.24 + j.to_f32() * 0.16
+        let x = side * (out + 44.0 * k + 40.0 * k * sin(t * quick + k * 3.0 + fi * 1.4))
+        let z = rk.mix(0.62, 0.3, k)
+        rk.put_with(mut g, b.b.ring, x - side * 9.0 * (1.0 - k), 330.0 - high * k, 0.0, z, z)
+    }
+    let x = side * (out + 44.0 + 40.0 * sin(t * quick + 3.0 + fi * 1.4))
+    if i != 3 && up >= 1.0 { rk.put_with(mut g, if i == 0 { b.m.fork } else { b.m.spoon }, x, 330.0 - high, side * 0.2 + 0.2 * sin(t * quick + fi), 1.35, 1.35) }
+}
+/// Hands and fins on the counter.
+fn draw_giant_front(mut g: b2d.Game, b: Book, w: World, t: f32) needs { b2d.Host } {
+    let o = w.giant
+    let up = if o.state == .Come { rk.pop((o.t - 0.9) / 0.8) } else { 1.0 }
+    if up <= 0.0 { return }
+    let party = o.state == .Party
+    g.color(white())
+    let lift = if party { 40.0 * abs(sin(t * 4.6)) } else if o.chew < 1.7 { 0.0 } else { 5.0 * rk.max(0.0, sin(t * 2.2)) }
+    if o.kind == 0 {
+        rk.put_with(mut g, b.b.hand, -258.0, 302.0 - lift, 0.0, 0.92 * up, 0.92 * up)
+        rk.put_with(mut g, b.b.hand, 258.0, 302.0 - lift, 0.0, -0.92 * up, 0.92 * up)
+    } else if o.kind == 2 {
+        rk.put_with(mut g, b.b.fin, -262.0, 302.0 - lift, 0.0, 0.9 * up, 0.9 * up)
+        rk.put_with(mut g, b.b.fin, 262.0, 302.0 - lift, 0.0, -0.9 * up, 0.9 * up)
+    }
+    if o.eats != NONE && o.chew < FLY { return }
+}

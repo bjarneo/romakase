@@ -10,9 +10,15 @@
 #   tools/build.sh SLUG sheet N OUT.jpg     build it, then save one sheet with 12 pictures of N frames
 #   tools/build.sh SLUG pack OUT.b2d        build for all PCs, and put data/ in the program
 #   tools/build.sh SLUG pack OUT.b2d arm64  the same for the Anbernic H700 handhelds, on a PC
+#   tools/build.sh SLUG apk OUT.apk [...]   make an Android app. More options go to tools/android.py of b2d, such as --version 1.1 --number 2
 #
 # The ARM build needs clang, bubblewrap and the folder B2D_ARM with `arm-cc` and `sys`, the headers and
 # libraries of the ARM system. The guide of b2d explains both: docs/sharing.md, "Handhelds and other ARM computers".
+#
+# The Android app needs a game with b2d v0.10.0 or later, Java, and the Android SDK with its NDK at ANDROID_HOME.
+# b2d explains it in docs/android.md. art/icon.png is its icon, and the first line of art/icon.txt is the colour behind it.
+#
+# A game with the file art/engine uses the release of b2d that is in it. All others use v0.9.0.
 #
 # SCENE=name goes to the game, which can start there for a test. SIZE=640x480 is the screen of the handheld.
 # Each game builds in its own folder, so builds of different games can run at the same time.
@@ -21,7 +27,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CACHE="$HOME/.cache/romakase-b2d"
 export PATH="$CACHE/blood:$PATH"
-slug="${1:?Usage: tools/build.sh SLUG [run|art|shot|sheet|pack]}"
+slug="${1:?Usage: tools/build.sh SLUG [run|art|shot|sheet|pack|apk]}"
 what="${2:-build}"
 game="$HERE/$slug"
 arm="${B2D_ARM:-$HOME/.cache/arm-build}"
@@ -36,7 +42,8 @@ if [[ $what == art ]]; then
   exec "$CACHE/venv/bin/python" "$HERE/tools/atlas.py" "$game" 2 ${3:+"$3"}
 fi
 
-if [[ $what == pack ]]; then out="$(realpath -m "${3:?name the file}")"; fi
+[[ $what == apk ]] && work="$HERE/../work/b2d-android/$slug"
+if [[ $what == pack || $what == apk ]]; then out="$(realpath -m "${3:?name the file}")"; fi
 mkdir -p "$work/rk"
 rsync -a --delete "$game/src" "$work/"
 rsync -a --delete "$HERE/shared/src" "$work/rk/"
@@ -44,7 +51,9 @@ ln -sfn "$game/data" "$work/data"
 put() { cmp -s - "$1" <<<"$2" || { printf '%s\n' "$2" >"$1"; rm -f "$work/package.lock"; }; }
 # A game with the file art/engine_3d uses the 3D part of b2d, which has no release yet: a copy in the cache.
 members='".", "rk"'
-engine='source: .Git { url: "https://github.com/bjarneo/b2d.git", tag: "v0.9.0" }, '
+tag=v0.9.0
+[[ -f "$game/art/engine" ]] && read -r tag <"$game/art/engine"
+engine="source: .Git { url: \"https://github.com/bjarneo/b2d.git\", tag: \"$tag\" }, "
 if [[ -f "$game/art/engine_3d" ]]; then
   mkdir -p "$work/b2d"
   rsync -a --delete --exclude .git --exclude examples --exclude tests --exclude bench --exclude site --exclude docs --exclude workspace.blood --exclude package.lock "${B2D_3D:-$CACHE/b2d-3d}/" "$work/b2d/"
@@ -72,6 +81,18 @@ put "$work/package.blood" "Package {
 }"
 cd "$work"
 [[ -f package.lock ]] || blood pkg lock >/dev/null
+if [[ $what == apk ]]; then
+  # The app has the files under the same names as the game loads them, so they lie beside the program here.
+  tool="$CACHE/android-$tag.py"
+  [[ -s "$tool" ]] || { curl -fsSL -o "$tool.part" "https://github.com/bjarneo/b2d/raw/$tag/tools/android.py" && mv "$tool.part" "$tool"; }
+  rsync -a "$game/data/" "$work/"
+  files=()
+  for f in "$game"/data/*; do files+=(--files "$(basename "$f")"); done
+  [[ -f "$game/art/icon.png" ]] && files+=(--icon "$game/art/icon.png")
+  [[ -f "$game/art/icon.txt" ]] && files+=(--color "$(head -1 "$game/art/icon.txt")")
+  name="$(sed -n 's/^name: *//p' "$game/meta.yml" | tr -d '"')"
+  exec python3 "$tool" game.main "${files[@]}" --name "$name" --id "org.b2d.$slug" -o "$out" "${@:4}"
+fi
 if [[ $what == pack && $target == arm64 ]]; then
   # The compiler reads the headers at /usr/include, so the build sees the ones of the ARM system there.
   bwrap --dev-bind / / --bind "$arm/sys/usr/include" /usr/include --chdir "$PWD" \

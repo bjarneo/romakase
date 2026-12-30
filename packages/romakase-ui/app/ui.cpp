@@ -7,9 +7,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -80,6 +83,25 @@ bool is_12h_clock(const std::string& value) {
     return lower == "12h" || lower == "12";
 }
 
+bool is_valid_timezone(const std::string& zoneinfo_dir, const std::string& id) {
+    if (id.empty() || id.front() == '/' || id.find("..") != std::string::npos) return false;
+    std::error_code ec;
+    return fs::is_regular_file(fs::path(zoneinfo_dir) / id, ec);
+}
+
+uint32_t read_be32(const unsigned char* p) {
+    return (static_cast<uint32_t>(p[0]) << 24) |
+           (static_cast<uint32_t>(p[1]) << 16) |
+           (static_cast<uint32_t>(p[2]) << 8) |
+           static_cast<uint32_t>(p[3]);
+}
+
+int64_t read_be64(const unsigned char* p) {
+    const uint64_t hi = read_be32(p);
+    const uint64_t lo = read_be32(p + 4);
+    return static_cast<int64_t>((hi << 32) | lo);
+}
+
 constexpr const char* kPad[] = {
     "..###.....###..", ".#############.", ".##.#######.##.", "##...####.#####",
     "###.#######.###", "#####.....#####", "####.......####", ".##.........##."
@@ -137,6 +159,96 @@ std::string format_clock_time(const std::tm& tm, bool use_12h) {
                       tm.tm_hour < 12 ? "AM" : "PM");
     }
     return buf;
+}
+
+std::string format_timezone_label(const std::string& zone_id) {
+    if (zone_id.empty()) return "UTC";
+    std::string raw = zone_id;
+    const size_t slash = raw.find('/');
+    if (slash != std::string::npos && raw.compare(0, slash, "Etc") != 0) {
+        raw = raw.substr(slash + 1);
+    }
+    std::string out;
+    out.reserve(raw.size() + 4);
+    for (char c : raw) {
+        if (c == '_') out.push_back(' ');
+        else if (c == '/') out += " / ";
+        else out.push_back(c);
+    }
+    return out;
+}
+
+std::string format_utc_offset(int offset_seconds) {
+    const char sign = offset_seconds < 0 ? '-' : '+';
+    const int abs_min = std::abs(offset_seconds) / 60;
+    const int hours = abs_min / 60;
+    const int mins = abs_min % 60;
+    char buf[16]{};
+    if (mins == 0) std::snprintf(buf, sizeof(buf), "UTC%c%d", sign, hours);
+    else std::snprintf(buf, sizeof(buf), "UTC%c%d:%02d", sign, hours, mins);
+    return buf;
+}
+
+// Reads the UTC offset in seconds at `now` directly from a TZif file without changing TZ.
+std::optional<int> timezone_utc_offset(const std::string& zoneinfo_dir, const std::string& zone_id, std::time_t now) {
+    if (!is_valid_timezone(zoneinfo_dir, zone_id)) return {};
+    std::ifstream in(fs::path(zoneinfo_dir) / zone_id, std::ios::binary);
+    if (!in) return {};
+    constexpr size_t kMaxTzif = 65536;
+    std::vector<unsigned char> data;
+    unsigned char chunk[4096];
+    while (in && data.size() < kMaxTzif) {
+        in.read(reinterpret_cast<char*>(chunk), static_cast<std::streamsize>(std::min(sizeof(chunk), kMaxTzif - data.size())));
+        const auto got = in.gcount();
+        if (got <= 0) break;
+        data.insert(data.end(), chunk, chunk + got);
+    }
+    if (data.size() < 44 || std::memcmp(data.data(), "TZif", 4) != 0) return {};
+
+    const unsigned char ver = data[4];
+    uint32_t isut = read_be32(data.data() + 20);
+    uint32_t isstd = read_be32(data.data() + 24);
+    uint32_t leap = read_be32(data.data() + 28);
+    uint32_t timecnt = read_be32(data.data() + 32);
+    uint32_t typecnt = read_be32(data.data() + 36);
+    uint32_t charcnt = read_be32(data.data() + 40);
+    size_t off = 44;
+    const bool v2 = ver == '2' || ver == '3' || ver == '4';
+    if (v2) {
+        const uint64_t skip = uint64_t(timecnt) * 5 + uint64_t(typecnt) * 6 + charcnt + uint64_t(leap) * 8 + isstd + isut;
+        if (skip > data.size() - off) return {};
+        off += static_cast<size_t>(skip);
+        if (data.size() - off < 44 || std::memcmp(data.data() + off, "TZif", 4) != 0) return {};
+        timecnt = read_be32(data.data() + off + 32);
+        typecnt = read_be32(data.data() + off + 36);
+        off += 44;
+    }
+    if (typecnt == 0) return {};
+    const size_t t_size = v2 ? 8 : 4;
+    const uint64_t need = uint64_t(timecnt) * (t_size + 1) + uint64_t(typecnt) * 6;
+    if (need > data.size() - off) return {};
+
+    const size_t times_off = off;
+    const size_t types_off = times_off + size_t(timecnt) * t_size;
+    const size_t tt_off = types_off + timecnt;
+
+    const auto transition_at = [&](uint32_t i) -> int64_t {
+        const unsigned char* p = data.data() + times_off + size_t(i) * t_size;
+        return v2 ? read_be64(p) : static_cast<int32_t>(read_be32(p));
+    };
+
+    size_t type_idx = 0;
+    if (timecnt > 0 && static_cast<int64_t>(now) >= transition_at(0)) {
+        uint32_t lo = 0, hi = timecnt;
+        while (lo < hi) {
+            const uint32_t mid = lo + (hi - lo) / 2;
+            if (transition_at(mid) <= static_cast<int64_t>(now)) lo = mid + 1;
+            else hi = mid;
+        }
+        type_idx = data[types_off + lo - 1];
+    }
+    if (type_idx >= typecnt) return {};
+    return static_cast<int>(static_cast<int32_t>(read_be32(data.data() + tt_off + type_idx * 6)));
 }
 
 RomakaseUi::RomakaseUi(Paths paths, GlRenderer& renderer, FontManager& fonts,
@@ -232,12 +344,19 @@ void RomakaseUi::load_settings(const std::string& initial_scheme_override) {
 
     // On a handheld the launcher starts before romakase-system-setup sets the time zone of the
     // system. The games inherit this variable.
-    const std::string zone = "/usr/share/zoneinfo/" + conf_.get("system", "", "timezone");
-    std::error_code ec;
-    if (fs::is_regular_file(zone, ec)) {
-        setenv("TZ", (":" + zone).c_str(), 1);
-        tzset();
-    }
+    timezone_ = "UTC";
+    const std::string tz = conf_.get("system", "", "timezone");
+    if (!tz.empty()) apply_timezone(tz);
+}
+
+bool RomakaseUi::apply_timezone(const std::string& id) {
+    if (!is_valid_timezone(paths_.zoneinfo_dir, id)) return false;
+    const std::string zone = (fs::path(paths_.zoneinfo_dir) / id).string();
+    setenv("TZ", (":" + zone).c_str(), 1);
+    tzset();
+    timezone_ = id;
+    clock_minute_ = -1;
+    return true;
 }
 
 // Reads the history of the profile and the games, and selects the system of the last time.
@@ -425,6 +544,8 @@ void RomakaseUi::open_menu() {
             clock_12h_ = next_12h;
             clock_minute_ = -1;
         }
+        const std::string next_tz = conf_.get("system", "", "timezone");
+        if (!next_tz.empty() && next_tz != timezone_) apply_timezone(next_tz);
     }
     volume_pct_ = read_volume_percent();
     refresh_access();
@@ -483,7 +604,7 @@ void RomakaseUi::build_menu_rows() {
                         {"Games", {Kind::WebDropQr, Kind::Community, Kind::Rescan}},
                         {"Connections", {Kind::PadQr, Kind::Bluetooth, Kind::Wifi, Kind::Access}},
                         {"Players", {Kind::Profiles, Kind::Kids}},
-                        {"System", {Kind::Update, Kind::Developer, Kind::ClockFormat, Kind::Reboot, Kind::Poweroff, Kind::Quit}}};
+                        {"System", {Kind::Update, Kind::Developer, Kind::ClockFormat, Kind::Timezone, Kind::Reboot, Kind::Poweroff, Kind::Quit}}};
     }
     menu_group_ = menu_cursor_ = 0;
     for (size_t i = 0; i < menu_groups_.size(); ++i) {
@@ -629,6 +750,7 @@ std::string RomakaseUi::menu_row_label(MenuRowKind kind) const {
         case MenuRowKind::Kids:      return "Kids mode";
         case MenuRowKind::Update:    return "System update";
         case MenuRowKind::Developer: return "Developer mode";
+        case MenuRowKind::Timezone:  return "Time zone";
         case MenuRowKind::Rescan:    return "Rescan games";
         case MenuRowKind::Reboot:    return "Restart";
         case MenuRowKind::Poweroff:  return "Power off";
@@ -683,6 +805,7 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
             if (system_update_.state == SystemUpdate::State::Available) return "New: " + system_update_.version + " >";
             return running_version_ + " >";
         case MenuRowKind::Developer: return no_sleep() ? "No sleep >" : "off >";
+        case MenuRowKind::Timezone:  return format_timezone_label(timezone_) + " >";
         case MenuRowKind::Rescan:    return "";
         case MenuRowKind::Reboot:
             return (confirm_armed_ && confirm_kind_ == kind) ? "press A again" : "";
@@ -943,6 +1066,148 @@ void RomakaseUi::handle_developer_action(Action act) {
     save_setting("system", "", "nosleep", no_sleep() ? "0" : "1");
     audio_.play_sfx(SfxKind::Move);
     start_apply_settings();
+}
+
+void RomakaseUi::load_timezones() {
+    tz_regions_.clear();
+    if (is_valid_timezone(paths_.zoneinfo_dir, "UTC")) {
+        tz_regions_.push_back({"UTC", {{"UTC", "UTC", {}}}});
+    }
+
+    std::ifstream in(fs::path(paths_.zoneinfo_dir) / "zone.tab");
+    if (!in) in.open(fs::path(paths_.zoneinfo_dir) / "zone1970.tab");
+
+    std::map<std::string, std::vector<TimezoneEntry>> by_region;
+    std::set<std::string> seen;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        const size_t t1 = line.find('\t');
+        if (t1 == std::string::npos) continue;
+        const size_t t2 = line.find('\t', t1 + 1);
+        if (t2 == std::string::npos) continue;
+        size_t t3 = line.find('\t', t2 + 1);
+        std::string id = line.substr(t2 + 1, t3 == std::string::npos ? std::string::npos : t3 - (t2 + 1));
+        while (!id.empty() && (id.back() == '\r' || id.back() == ' ')) id.pop_back();
+        const size_t slash = id.find('/');
+        if (slash == std::string::npos || !seen.insert(id).second) continue;
+        if (!is_valid_timezone(paths_.zoneinfo_dir, id)) continue;
+        by_region[id.substr(0, slash)].push_back({id, format_timezone_label(id), {}});
+    }
+
+    for (auto& [region, zones] : by_region) {
+        std::sort(zones.begin(), zones.end(), [](const TimezoneEntry& a, const TimezoneEntry& b) {
+            return lowercase_ascii(a.label) < lowercase_ascii(b.label);
+        });
+        tz_regions_.push_back({region, std::move(zones)});
+    }
+    if (tz_regions_.empty()) {
+        tz_regions_.push_back({"UTC", {{"UTC", "UTC", {}}}});
+    }
+}
+
+void RomakaseUi::open_timezone() {
+    if (tz_regions_.empty()) load_timezones();
+    tz_offset_time_ = std::time(nullptr);
+    for (auto& region : tz_regions_) {
+        for (auto& z : region.zones) z.offset.clear();
+    }
+    tz_region_ = -1;
+    tz_region_cursor_ = 0;
+    tz_city_cursor_ = 0;
+
+    const size_t slash = timezone_.find('/');
+    const std::string want_region = slash == std::string::npos ? timezone_ : timezone_.substr(0, slash);
+    for (size_t i = 0; i < tz_regions_.size(); ++i) {
+        if (tz_regions_[i].name == want_region) {
+            tz_region_cursor_ = static_cast<int>(i);
+            break;
+        }
+    }
+    menu_page_ = MenuPage::Timezone;
+}
+
+void RomakaseUi::select_timezone(const std::string& id, double now_sec) {
+    if (!save_setting("system", "", "timezone", id)) return;
+    apply_timezone(id);
+    start_apply_settings();
+    tz_region_ = -1;
+    menu_page_ = MenuPage::Main;
+    toast_text_ = "Time zone: " + format_timezone_label(id) + ", " + clock_text();
+    toast_until_ = now_sec + 3.0;
+    audio_.play_sfx(SfxKind::Accept);
+}
+
+void RomakaseUi::handle_timezone_action(Action act, double now_sec) {
+    if (act == Action::Menu) { close_menu(); return; }
+    if (tz_region_ < 0) {
+        if (act == Action::Back) { leave_page(); return; }
+        const int n = static_cast<int>(tz_regions_.size());
+        if (n == 0) return;
+        if (act == Action::Up || act == Action::Down) {
+            tz_region_cursor_ = wrap_index(tz_region_cursor_ + (act == Action::Up ? -1 : 1), n);
+            audio_.play_sfx(SfxKind::Move);
+        } else if (act == Action::Accept) {
+            const auto& region = tz_regions_[static_cast<size_t>(tz_region_cursor_)];
+            if (region.zones.size() == 1 && region.zones[0].id == region.name) {
+                select_timezone(region.zones[0].id, now_sec);
+                return;
+            }
+            tz_region_ = tz_region_cursor_;
+            tz_city_cursor_ = 0;
+            for (size_t i = 0; i < region.zones.size(); ++i) {
+                if (region.zones[i].id == timezone_) {
+                    tz_city_cursor_ = static_cast<int>(i);
+                    break;
+                }
+            }
+            audio_.play_sfx(SfxKind::Accept);
+        }
+        return;
+    }
+
+    if (act == Action::Back) {
+        tz_region_ = -1;
+        audio_.play_sfx(SfxKind::Back);
+        return;
+    }
+    const auto& zones = tz_regions_[static_cast<size_t>(tz_region_)].zones;
+    const int n = static_cast<int>(zones.size());
+    if (n == 0) return;
+
+    auto first_letter = [&](int idx) -> char {
+        const std::string& label = zones[static_cast<size_t>(idx)].label;
+        return label.empty() ? 0 : static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+    };
+
+    int next = tz_city_cursor_;
+    switch (act) {
+        case Action::Up:    next = wrap_index(tz_city_cursor_ - 1, n); break;
+        case Action::Down:  next = wrap_index(tz_city_cursor_ + 1, n); break;
+        case Action::Left:  next = std::max(tz_city_cursor_ - kListRows, 0); break;
+        case Action::Right: next = std::min(tz_city_cursor_ + kListRows, n - 1); break;
+        case Action::PagePrev: {
+            const char cur = first_letter(next);
+            while (next > 0 && first_letter(next) == cur) --next;
+            const char prev = first_letter(next);
+            while (next > 0 && first_letter(next - 1) == prev) --next;
+            break;
+        }
+        case Action::PageNext: {
+            const char cur = first_letter(next);
+            while (next + 1 < n && first_letter(next) == cur) ++next;
+            if (first_letter(next) == cur) next = tz_city_cursor_;
+            break;
+        }
+        case Action::Accept:
+            select_timezone(zones[static_cast<size_t>(tz_city_cursor_)].id, now_sec);
+            return;
+        default:
+            return;
+    }
+    if (next == tz_city_cursor_) return;
+    tz_city_cursor_ = next;
+    audio_.play_sfx(SfxKind::Move);
 }
 
 // Go back from a page of the menu. The introduction and the picker open single pages, so the menu then closes.
@@ -1498,6 +1763,11 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
         return;
     }
 
+    if (menu_page_ == MenuPage::Timezone) {
+        handle_timezone_action(act, now_sec);
+        return;
+    }
+
     if (menu_page_ == MenuPage::Profiles) {
         handle_profiles_action(act, now_sec);
         return;
@@ -1644,6 +1914,9 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
                     system_update_.state != SystemUpdate::State::Installing) start_update_check();
             } else if (cur == MenuRowKind::Developer) {
                 menu_page_ = MenuPage::Developer;
+                audio_.play_sfx(SfxKind::Accept);
+            } else if (cur == MenuRowKind::Timezone) {
+                open_timezone();
                 audio_.play_sfx(SfxKind::Accept);
             } else if (cur == MenuRowKind::Rescan) {
                 rescan_library();

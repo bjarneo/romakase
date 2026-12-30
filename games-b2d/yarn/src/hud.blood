@@ -1,0 +1,126 @@
+/// What stands over the picture while he plays: the bells, the beads and the name of the level. And the card at the end of a level.
+namespace game
+
+struct Hud {
+    bells: [Spring; 3]
+    beads: Spring
+    t: f32
+    /// The bells and beads that the card shows so far.
+    shown: u32
+    counted: f32
+    menu: rk.Menu
+}
+fn Hud.new() -> Hud { Hud { bells: [Spring { x: 1.0 }; 3], beads: Spring { x: 1.0 }, t: 0.0, shown: 0, counted: 0.0, menu: rk.Menu.new() } }
+
+fn Hud.update(mut h: Hud, w: World, dt: f32) {
+    h.t += dt
+    for i in 0..3u64 { h.bells[i].go(1.0, 220.0, 9.0, dt) }
+    h.beads.go(1.0, 300.0, 14.0, dt)
+    for e in w.evs {
+        if e.what == .Bell { for i in 0..w.bells.len() { if w.bells[i].got && w.bells[i].t < 0.05 && i < 3 { h.bells[i].v = 14.0 } } }
+        if e.what == .Bead { h.beads.v = 5.0 }
+    }
+}
+fn Hud.draw(h: Hud, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, w: World) needs { b2d.Host } {
+    v.hud(mut g)
+    // Bells and beads fly up to the top when the card comes.
+    let away = rk.smooth(rk.clamp((w.over - 1.0) * 3.0, 0.0, 1.0)) * (if w.c.life == .Won { 1.0 } else { 0.0 })
+    let y = 44.0 - away * 110.0
+    for i in 0..w.bells.len() { if i < 3 { let s = h.bells[i].x; small_bell(mut g, a, 46.0 + i.to_f32() * 48.0, y, 1.12 * s, w.bells[i].got) } }
+    g.color(white())
+    g.push()
+    g.move_by(212.0, y)
+    g.scale(h.beads.x, h.beads.x)
+    rk.put_with(mut g, a.thing("bead_b"), 0.0, 0.0, 0.0, 1.5, 1.5)
+    g.pop()
+    rk.words(mut g, l, "${w.got}", 234.0, y - 1.0, 30.0, white(), .Left)
+    // The stars of the last level.
+    if w.l.stars > 0 {
+        let n = if w.stars_on > w.l.stars { w.l.stars } else { w.stars_on }
+        for i in 0..w.l.stars { g.color(white()); rk.put_with(mut g, a.thing(if i < n { "star_on" } else { "star_off" }), v.w - 40.0 - (w.l.stars - 1 - i).to_f32() * 42.0, y, 0.0, 0.5, 0.5) }
+    }
+    // The name comes down on two threads, and goes up again.
+    let k = part_of(h.t, 0.3, 0.8) * (1.0 - part_of(h.t, 2.5, 3.0))
+    if k > 0.0 && w.c.life != .Won {
+        g.font(l.font.sized(40.0))
+        let wide = g.text_width(w.l.name) + 130.0
+        let drop = 118.0 * rk.pop(k)
+        g.push()
+        g.move_by(v.w * 0.5, drop - 40.0)
+        g.turn(sin(h.t * 3.0) * 0.02 * k)
+        g.color(ink())
+        for q in [-0.35f32, 0.35] { g.rect(wide * q - 2.5, -200.0, 5.0, 172.0) }
+        g.color(col(0xFFF3DC))
+        for q in [-0.35f32, 0.35] { g.rect(wide * q - 1.0, -200.0, 2.0, 172.0) }
+        soft(mut g, a, -wide * 0.5, -34.0, wide, 68.0, col([0xE8823Au32, 0x2F9A90, 0x2F86C8, 0x5A4CAE][((w.l.place - 1) % 4).to_u64()]), col(0xFFF3DC).with_alpha(0.8))
+        rk.words(mut g, l, w.l.name, 0.0, -2.0, 40.0, white(), .Middle)
+        g.pop()
+    }
+}
+/// The robin of the second player gets tired: a ring shows how long it can carry.
+fn World.draw_tired(w: World, mut g: b2d.Game) needs { b2d.Host } {
+    if !w.two || w.bird.tired < 0.02 { return }
+    let b = w.bird
+    g.line_width(9.0)
+    g.color(ink())
+    g.circle_line(b.x, b.y - 2.0, 37.0)
+    g.line_width(5.0)
+    g.color(if b.tired > 0.7 { col(0xFF6A5A) } else { col(0x8FE05A) })
+    g.arc(b.x, b.y - 2.0, 34.5, -1.5708, -1.5708 + 6.2831 * (1.0 - b.tired))
+}
+
+/// Nearly all beads give a bow: he does not have to look for the last one.
+fn World.has_bow(w: World) -> bool { w.got * 10 >= w.beads.len().to_u32() * 9 }
+
+/// The card at the end. It returns what he chose: 0 goes on, 1 plays again, 2 is the blanket.
+fn Hud.card(mut h: Hud, g: b2d.Game, w: World, v: rk.View, hand: rk.Hand, dt: f32, mut out: Vec<Did>) -> Option<u64> needs { b2d.Host } {
+    let t = w.over - 1.6
+    if t < 0.0 { h.menu = rk.Menu.new(); h.shown = 0; h.counted = 0.0; return .None }
+    // One bell after the other.
+    let due = rk.clamp((t - 0.35) / 0.34, 0.0, 3.0).to_u32()
+    while h.shown < due { if w.bell_bits() & (1 << h.shown) != 0 { h.bells[h.shown.to_u64()].v = 16.0; out.push(.Bell) }; h.shown += 1 }
+    if h.shown >= 3 && h.counted < w.got.to_f32() {
+        let was = (h.counted / 4.0).to_u32()
+        h.counted = rk.min(w.got.to_f32(), h.counted + dt * rk.max(30.0, w.got.to_f32() * 1.1))
+        if (h.counted / 4.0).to_u32() != was { out.push(.Bead) }
+        if h.counted >= w.got.to_f32() && w.has_bow() { h.beads.v = 14.0; out.push(.Star) }
+    }
+    for i in 0..3u64 { h.bells[i].go(1.0, 220.0, 9.0, dt) }
+    h.beads.go(1.0, 260.0, 10.0, dt)
+    if t < 0.5 { return .None }
+    let chosen = h.menu.update(g, hand, 3)
+    if h.menu.tap(g, v, 3, v.w * 0.5, v.h * 0.5 + 22.0) is .Some(n) { chosen = .Some(n) }
+    chosen
+}
+fn Hud.draw_card(h: Hud, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, w: World, last: bool) needs { b2d.Host } {
+    let t = w.over - 1.6
+    if t < 0.0 { return }
+    veil(mut g, v, 0.35 * rk.min(1.0, t * 3.0))
+    let (cx, cy) = (v.w * 0.5, v.h * 0.5)
+    let k = rk.pop(t * 2.6)
+    g.push()
+    g.move_by(cx, cy - (1.0 - k) * 560.0)
+    g.turn(sin(t * 2.0) * 0.012 * rk.max(0.0, 1.0 - t * 0.3))
+    g.color(ink())
+    for q in [-150.0f32, 150.0] { g.rect(q - 3.0, -700.0, 6.0, 430.0) }
+    g.color(col(0xFFF3DC))
+    for q in [-150.0f32, 150.0] { g.rect(q - 1.4, -700.0, 2.8, 430.0) }
+    soft(mut g, a, -230.0, -272.0, 460.0, 510.0, col(0xFFF1D8), col(0xF08AA8))
+    rk.words(mut g, l, if last { "Home!" } else { "Well done!" }, 0.0, -222.0, 54.0, col(0xF0407A), .Middle)
+    for i in 0..3u64 {
+        let on = i.to_u32() < h.shown && w.bell_bits() & (1 << i.to_u32()) != 0
+        let s = if on { 2.0 * h.bells[i].x } else { 1.8 }
+        g.push()
+        g.move_by((i.to_f32() - 1.0) * 104.0, -140.0)
+        g.turn(if on { sin(t * 5.0 + i.to_f32()) * 0.10 } else { 0.0 })
+        small_bell(mut g, a, 0.0, 0.0, s, on)
+        g.pop()
+    }
+    g.color(white())
+    let bow = w.has_bow() && h.counted >= w.got.to_f32() && h.shown >= 3
+    rk.put_with(mut g, a.thing("bead_b"), -122.0, -64.0, 0.0, 1.9, 1.9)
+    rk.words(mut g, l, "${h.counted.to_u32()} / ${w.beads.len()}", -96.0, -66.0, 34.0, white(), .Left)
+    if bow { g.push(); g.move_by(118.0, -66.0); g.scale(h.beads.x, h.beads.x); g.color(white()); rk.put_with(mut g, a.thing("bow"), 0.0, 0.0, sin(t * 4.0) * 0.1, 1.9, 1.9); g.pop() }
+    g.pop()
+    if t > 0.5 { list(mut g, a, l, h.menu, ["Go on", "Play again", "Blanket"], cx, cy + 22.0) }
+}
