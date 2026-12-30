@@ -113,7 +113,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: h700-kernel.tar.zst
-          key: h700-kernel-${{ hashFiles('kernel/h700/**', 'scripts/build-h700-kernel.sh', 'config/pacman.conf') }}
+          key: h700-kernel-${{ hashFiles('kernel/h700/**', 'scripts/build-h700-kernel.sh', 'config/h700/boards.tsv', 'config/pacman.conf') }}
 
       - name: Build the kernel, the device trees and U-Boot
         if: steps.kernel.outputs.cache-hit != 'true'

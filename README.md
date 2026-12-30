@@ -61,7 +61,12 @@ Both images are captures from `romakase-ui`.
 
 ## Quick start
 
-For a handheld, follow the [Anbernic H700 microSD instructions](docs/anbernic-h700.md).
+For an Anbernic H700 handheld, flash `romakase-h700.img.zst` to a microSD card.
+The release image is set up for the RG35XX Pro. For any other model, replace
+`dtb.img` on the `ROMAKASE` partition with a copy of your model's file from
+`dtbs/` **before the first boot**. See the
+[Anbernic H700 microSD instructions](docs/anbernic-h700.md#flash-and-select-your-board-dtb).
+
 The steps below apply to PCs.
 
 You need:
