@@ -140,6 +140,8 @@ build_uboot() {
     s/^CONFIG_DRAM_SUNXI_(DX_ODT|DX_DRI|CA_DRI|ODT_EN|TPR6|TPR10|TPR11|TPR12)=/CONFIG_DRAM_SUNXI_LPDDR3_\1=/p
     s/^CONFIG_AXP_DCDC3_VOLT=/CONFIG_DRAM_SUNXI_LPDDR3_VOLT=/p
   ' "${base}_lpddr3_defconfig" >>"$auto"
+  # Halt on fatal initialization errors instead of resetting into another probe.
+  echo 'CONFIG_PANIC_HANG=y' >>"$auto"
 
   log "U-Boot: compile with LPDDR4/LPDDR3 detection"
   make --quiet -C u-boot CROSS_COMPILE="$CROSS" romakase_h700_defconfig
@@ -148,7 +150,7 @@ build_uboot() {
     BL31=/build/tf-a/build/sun50i_h616/release/bl31.bin
   local setting
   for setting in CONFIG_SUNXI_DRAM_H616_LPDDR4_OR_LPDDR3=y CONFIG_DRAM_CLK=672 \
-    CONFIG_AXP_DCDC3_VOLT=1100 CONFIG_DRAM_SUNXI_LPDDR3_VOLT=1200; do
+    CONFIG_AXP_DCDC3_VOLT=1100 CONFIG_DRAM_SUNXI_LPDDR3_VOLT=1200 CONFIG_PANIC_HANG=y; do
     grep -qxF "$setting" u-boot/.config || die "U-Boot did not keep $setting"
   done
   while IFS= read -r setting; do
